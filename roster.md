@@ -32,7 +32,7 @@ role-agnostic — any mix of builders, reviewers, and spike agents; the PM does 
 
 | Agent | Backend | Strengths | Watch out |
 |---|---|---|---|
-| `vibe -p` (another Vibe instance, default model) | Vibe CLI 3.1.2 headless (`vibe -p "prompt"`, `--cwd`, `--max-cost`, interrupt timeout) | full agent with editor tools and shell — can build, test, and verify in-repo; same model family as the PM | same model family as the PM means correlated blind spots — pair it with a non-Mistral reviewer; not for reviewing the PM's own work |
+| `vibe -p` (another Vibe instance, default model) | Vibe CLI 3.1.2 headless (`vibe -p "prompt"`, `VIBE_CWD` env for the working directory — there is NO `--cwd` flag, first spawn 2026-12-12 died on it; `--max-cost`, interrupt timeout) | full agent with editor tools and shell — can build, test, and verify in-repo; same model family as the PM | same model family as the PM means correlated blind spots — pair it with a non-Mistral reviewer; not for reviewing the PM's own work |
 | `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reasoning so far; writes thorough reviews; follows multi-part instructions | can be verbose; strictest reviewer — its verdicts raise the bar |
 | `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
 | `google/gemini-3-flash-preview` | opencode | fast confirmation pass | re-raises already-settled findings; verify its citations against the actual files |
@@ -61,6 +61,8 @@ role-agnostic — any mix of builders, reviewers, and spike agents; the PM does 
 |---|---|---|---|
 | 2026-12-12 | `google/gemini-flash-latest` | "high demand" retries, task killed | any time (rate limit, not quota) |
 | 2026-12-12 | `google/gemini-3.5-flash-lite` | input token-per-minute quota (250k) | ~1 min, or next day for volume |
+| 2026-12-12 | `google/gemini-3-flash-preview` | **daily** request quota (20/day) as wave-A reviewer, retry in ~19 h | 2026-12-13; wave-A review swapped to a vibe instance |
+| 2026-12-12 | `opencode/deepseek-v4.1-flash-free` | **daily** free limit reached at wave-B build start (0 output) | 2026-12-13; wave-B re-assigned to a vibe instance |
 
 ## Evaluation notes (append as we go)
 

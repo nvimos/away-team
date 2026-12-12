@@ -129,21 +129,24 @@ make <target> <normalized vars> DRY=1
 
 ### 5.1 Status line and canonical Makefile pattern
 
-Every run, dry and real, ends by printing the status line `remaining work = yes|no [count=N]`. The count is computed **after** the recipe's work in that same run (Sonnet fix); a count read at parse time is stale. The canonical pattern:
+Every run, dry and real, ends by printing the status line `remaining work = yes|no [count=N]`. The count is computed **after** the recipe's work in that same run (Sonnet fix); a count read at parse time is stale.
+
+**Stale-pattern warning (D31, 2026-12-12):** the recursive-`=` pattern below is itself broken on GNU Make 4.4.1, which caches `$(shell)` results per invocation — the last-line expansion reuses the parse-time count, so the line reports the *pre-work* count (proven by `TestStaleCountPatternIsStale` in `tool/harness`). The canonical pattern is the **sub-make** form: do the work, then have the recipe invoke a fresh sub-make to compute and print the count:
 
 ```make
-# Recursive '=' (not ':='): make expands the reference on the last recipe line,
-# after the work command has finished.
 PENDING = $(shell find work -name '*.todo' 2>/dev/null | wc -l)
 
-all:
-	./process-one-job            # one unit of work
+remaining:
 	@n=$(PENDING); \
 	 if [ "$$n" -gt 0 ]; then echo "remaining work = yes [count=$$n]"; \
 	 else echo "remaining work = no [count=0]"; fi
+
+all:
+	./process-one-job            # one unit of work
+	@$(MAKE) -s remaining        # fresh make invocation: uncached count
 ```
 
-A `PENDING := $(shell ...)` at the top of the file, or any use in a prerequisite list or `$(info ...)`, is evaluated at parse time and reports a stale count. Under `DRY=1` the work did not run, so the line reports the pre-work state; a completed real run's line becomes `last_count`.
+A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on make >= 4.4.1, or any use in a prerequisite list or `$(info ...)`, reports a stale count. Under `DRY=1` the work did not run, so the line reports the pre-work state; a completed real run's line becomes `last_count`.
 
 ---
 
