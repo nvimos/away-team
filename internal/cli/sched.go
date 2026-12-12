@@ -14,8 +14,9 @@ import (
 )
 
 // WakeReminder is printed whenever the task's wake-to-run state matters:
-// away cannot set it (read-only, spec section 8).
-const WakeReminder = "note: wake-to-run can only be set in Task Scheduler; away reads it but never changes it"
+// away sets it at enable and preserves the existing value on re-enable,
+// so a manual Task Scheduler tweak survives `away enable` (spec section 8).
+const WakeReminder = "note: wake-to-run is set by away at enable and preserved on re-enable (changeable in Task Scheduler)"
 
 // scheduler builds the Scheduler for enable/disable, honouring the test seam.
 func scheduler(cfg Config) (job.Scheduler, error) {

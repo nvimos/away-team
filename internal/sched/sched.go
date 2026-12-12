@@ -15,7 +15,9 @@
 //     ExecutionTimeLimit PT0S, StartWhenAvailable, -MultipleInstances
 //     IgnoreNew, Hidden. (The XML/CIM names DisallowStartIfOnBatteries,
 //     StopIfGoingOnBatteries, MultipleInstancesPolicy are NOT cmdlet
-//     parameters.) WakeToRun handling: see buildRegisterScript.
+//     parameters.) WakeToRun is set explicitly at creation; on
+//     re-register Enable reads the existing task's WakeToRun and
+//     carries the user's value over (never clobbers the tweak).
 //   - `disable` disables the task; it never deletes it.
 //
 // Every PowerShell invocation is non-profile, non-interactive and bounded by
@@ -140,11 +142,41 @@ func (t *Task) Enable() error {
 			break
 		}
 	}
-	script := buildRegisterScript(name, exe)
+	// WakeToRun (F5/spec section 8): set at creation; on re-register,
+	// read the existing task's value and carry the user's tweak over
+	// instead of clobbering it with a fresh settings object.
+	wake := true // creation default (spec section 8 protective settings)
+	wakeOut, err := t.run(ctx, buildWakeReadScript(name))
+	if err != nil {
+		return fmt.Errorf("sched: read existing task settings: %w", err)
+	}
+	switch strings.TrimSpace(wakeOut) {
+	case "True":
+		wake = true
+	case "False":
+		wake = false
+	case "":
+		// No existing task (or unreadable): creation default stands.
+	default:
+		if strings.EqualFold(strings.TrimSpace(wakeOut), "false") {
+			wake = false
+		}
+	}
+	script := buildRegisterScript(name, exe, wake)
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
 	return nil
+}
+
+// buildWakeReadScript reads the existing task's WakeToRun (empty output
+// when the task does not exist yet).
+func buildWakeReadScript(name string) string {
+	return `
+$ErrorActionPreference = 'Stop'
+$existing = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
+if ($existing) { Write-Output $existing.Settings.WakeToRun }
+`
 }
 
 // Disable disables the task (reversible; never deletes).
@@ -160,8 +192,8 @@ func (t *Task) Disable() error {
 	return nil
 }
 
-// Status reads the task back (Read only): state, last/next run time and
-// whether wake-to-run is set. away never changes WakeToRun.
+// Status reads the task back (read only): state, last/next run time and
+// whether wake-to-run is set.
 func (t *Task) Status() (job.TaskStatus, error) {
 	name, err := t.resolveName(context.Background())
 	if err != nil {
@@ -213,13 +245,17 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 // names are the verified PS 5.1 cmdlet names (D34), NOT the XML/CIM
 // property names. $ErrorActionPreference='Stop' ensures a mid-script
 // cmdlet failure cannot exit 0 behind a later succeeding statement.
-func buildRegisterScript(name, exe string) string {
+func buildRegisterScript(name, exe string, wake bool) string {
+	wakeArg := "-WakeToRun:$false"
+	if wake {
+		wakeArg = "-WakeToRun"
+	}
 	return `
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
-$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
 $a = New-ScheduledTaskAction -Execute ` + quotePS(exe) + ` -Argument 'tick-all'
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `

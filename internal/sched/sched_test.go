@@ -36,10 +36,10 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 	if err := task.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.scripts) != 2 {
-		t.Fatalf("%d scripts, want 2 (probe + register)", len(f.scripts))
+	if len(f.scripts) != 3 {
+		t.Fatalf("%d scripts, want 3 (probe + wake-read + register)", len(f.scripts))
 	}
-	reg := f.scripts[1]
+	reg := f.scripts[2]
 	for _, want := range []string{
 		"$ErrorActionPreference = 'Stop'",
 		"New-ScheduledTaskTrigger -AtLogOn",
@@ -48,6 +48,7 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 		"-DontStopIfGoingOnBatteries",
 		"-ExecutionTimeLimit (New-TimeSpan -Seconds 0)",
 		"-StartWhenAvailable",
+		"-WakeToRun",
 		"-MultipleInstances IgnoreNew",
 		"-Hidden",
 		"New-ScheduledTaskAction -Execute 'C:\\tools\\away.exe' -Argument 'tick-all'",
@@ -81,8 +82,8 @@ func TestEnableFallsBackToUsernameWhenNameTaken(t *testing.T) {
 	if err := task.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	// Second script registers under away-tick-alice (D2).
-	probe, reg := f.scripts[0], f.scripts[1]
+	// Third script registers under away-tick-alice (D2).
+	probe, reg := f.scripts[0], f.scripts[2]
 	if !strings.Contains(probe, "away-tick*") {
 		t.Errorf("probe script: %s", probe)
 	}
@@ -98,8 +99,46 @@ func TestEnableUsesPlainNameWhenFree(t *testing.T) {
 	if err := task.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.scripts[1], "'away-tick'") {
-		t.Errorf("plain name preferred:\n%s", f.scripts[1])
+	if !strings.Contains(f.scripts[2], "'away-tick'") {
+		t.Errorf("plain name preferred:\n%s", f.scripts[2])
+	}
+}
+
+// TestEnablePreservesUserWakeToRun pins F5: task creation sets
+// -WakeToRun; re-register reads the existing task's WakeToRun and
+// carries the user's value over instead of clobbering it.
+func TestEnablePreservesUserWakeToRun(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		wakeOut string
+		want    string
+		notWant string
+	}{
+		{"creation sets WakeToRun", "", "-WakeToRun -MultipleInstances", "-WakeToRun:$false"},
+		{"existing false preserved", "False\n", "-WakeToRun:$false", "-WakeToRun -MultipleInstances"},
+		{"existing true preserved", "True\n", "-WakeToRun -MultipleInstances", "-WakeToRun:$false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakePS{outs: []string{"", tc.wakeOut}}
+			task := newTestTask(f)
+			t.Setenv("USERNAME", "alice")
+			if err := task.Enable(); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.scripts) != 3 {
+				t.Fatalf("%d scripts, want 3", len(f.scripts))
+			}
+			if !strings.Contains(f.scripts[1], "Settings.WakeToRun") {
+				t.Errorf("Enable must read existing WakeToRun before re-register:\n%s", f.scripts[1])
+			}
+			reg := f.scripts[2]
+			if !strings.Contains(reg, tc.want) {
+				t.Errorf("register script lacks %q:\n%s", tc.want, reg)
+			}
+			if strings.Contains(reg, tc.notWant) {
+				t.Errorf("register script wrongly contains %q:\n%s", tc.notWant, reg)
+			}
+		})
 	}
 }
 
@@ -183,12 +222,20 @@ func TestDisableWithoutTaskErrors(t *testing.T) {
 	}
 }
 
-func TestStatusScriptContainsWakeReadAndReminderData(t *testing.T) {
-	// WakeToRun is read back, never set by away: the register script must
-	// not contain -WakeToRun, while the status script reads Settings.WakeToRun.
-	reg := buildRegisterScript("away-tick", `C:\tools\away.exe`)
-	if strings.Contains(reg, "WakeToRun") {
-		t.Error("register script must not set WakeToRun (away cannot change it)")
+func TestRegisterScriptSetsWakeToRun(t *testing.T) {
+	// F5: the register script sets WakeToRun explicitly (true at
+	// creation, or the carried-over user value on re-register).
+	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true)
+	if !strings.Contains(on, "-WakeToRun -MultipleInstances") {
+		t.Errorf("register script (wake=true) lacks bare -WakeToRun:\n%s", on)
+	}
+	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false)
+	if !strings.Contains(off, "-WakeToRun:$false") {
+		t.Errorf("register script (wake=false) lacks -WakeToRun:$false:\n%s", off)
+	}
+	// The wake-read script reads Settings.WakeToRun.
+	if s := buildWakeReadScript("away-tick-alice"); !strings.Contains(s, "Settings.WakeToRun") {
+		t.Errorf("wake-read script lacks Settings.WakeToRun:\n%s", s)
 	}
 }
 
@@ -224,7 +271,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`)
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true)
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {

@@ -33,7 +33,7 @@ func TestEnableDisableWiring(t *testing.T) {
 		t.Fatalf("enable output: %q", out.String())
 	}
 	if !strings.Contains(out.String(), WakeReminder) {
-		t.Fatal("enable must print the wake-to-run reminder (away cannot set it)")
+		t.Fatal("enable must print the wake-to-run reminder (set at enable, preserved on re-enable)")
 	}
 
 	out.Reset()
