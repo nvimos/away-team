@@ -23,8 +23,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   `go.mod` dependency-free where the stdlib suffices, but a well-maintained
   package is allowed when it clearly beats hand-rolling (owner, 2026-12-12).
   State the trade-off in the final report when adding one.
-- **Never** edit text files with heredocs, `python`, `sed`, or `perl` batch
-  rewrites — use editor tools. This has caused repeated stalls.
+- **Strong preference, not a red line:** avoid editing text files with heredocs,
+  `python`, `sed`, or `perl` batch rewrites — agents tend to get stuck on shell
+  quotation. Use editor tools. If a single mechanical substitution is genuinely
+  simpler with one of those, it is allowed; verify by diff afterwards.
 - Wrap every shell command in an explicit timeout.
 - Commit per logical feature. Message trailer: `Built by: <agent>` (plus
   `Co-Authored-By: agent <agent@it-agent.no>` for opencode agents). **Never push.**
