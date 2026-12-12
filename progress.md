@@ -4,9 +4,13 @@
 write only their own review file. Seeded 2026-12-12 from the stage-0 planning by the DeepSeek session
 at the owner's request; the PM session extends it from here.
 
-**Status:** stage 0c — brief v2 written, five reviews in (four brief, one record review), brief v3
-owed, waiting for the owner's final go. Owner has answered UI (D8) and tick lifetime (D11) — see §6.
-No code, no delegation, no spike runs.
+**Status:** stage 0c — brief v3 written, spec v2 synced, reviews folded in, owner decisions
+recorded (D1, D2, D8, D11, D29, D30 — see §3). Waiting for the owner's final go.
+No code, no builder delegation.
+
+**Housekeeping rule (owner, 2026-12-12):** this file stays current. Completed tasks (delegation
+rows, decisions fully landed) are removed once they are more than ~7–14 days old; anything
+unfinished stays regardless of age. History is recoverable from `git log`, not kept here.
 
 ---
 
@@ -159,7 +163,9 @@ next model in the board chain, recorded below.
 | 2026-12-12 11:20 | Spec v2 (editor) | `google/gemini-flash-latest` | pid `process-e5079e4d32ae-0a1a9727b373b0e2e65392a0` | **stopped 11:35** — rate-limited ("high demand", retries), wrong-cwd confusion, and raced the brief editor's archive of `initial-prompt.md` (PM error: parallel spawn over a file dependency). No output |
 | 2026-12-12 11:20 | Meta openspec + backlog | `opencode/muse-ember-1.1-free` | pid `process-e5079e4d32ae-588c3fee83543dbad01deedd` | **done** (exit 0) — proposal + tasks rewritten, backlog TASK-313 created, stamped |
 | 2026-12-12 11:36 | Spec v2 (editor, fallback 2) | `google/gemini-3.5-flash-lite` | pid `process-e5079e4d32ae-5b7a290c1bb30c35cd3faffa` | **done, exit 1** (quota on its verify-read) — wrote away-spec.md v2, but: "short-lived tick-all" against instruction, sections 12–14 dropped, LaTeX markup; repair spawned |
-| 2026-12-12 ~12:05 | Spec v2 repair | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-a7c8755e02efd9c7f324a658` | running — restore long-lived tick-all, sections 12–14, plain-text markup |
+| 2026-12-12 ~12:05 | Spec v2 repair | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-a7c8755e02efd9c7f324a658` | **done** (exit 0) — long-lived tick, sections 12–14 restored, plain-text markup |
+| 2026-12-12 ~12:40 | Spec v2 sync (brief-v3 gaps) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-b1499c7003dec25b16eeb9f5` | **done** (exit 0) — all ten gaps verified in away-spec.md (cap-loop, crash recovery, corrupt store, `Finished`, HIBERNATEIDLE/255, RDP caveat, hook watchdog, D30 portability, D29 PowerShell scheduling, count-after-work pattern) |
+| 2026-12-12 | Swarm board shrink | PM (this session) | — | agent-swarm.md reduced to claims/merge-order/handoffs; ledger and roster own the rest |
 | 2026-12-12 | Brief v3 (editor) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-f12903c3be1da22d1bee3237` | **done** (exit 0) — initial-prompt.md v3 written, v2 archived |
 | 2026-12-12 | Roster | PM | — | `roster.md` created: active/available/poor-work/quota sections, 24 h retry rule, `ask-gemini`/`ask-claude` shims added to `~/.bash_profile.d/ask-ai.fn` |
 
