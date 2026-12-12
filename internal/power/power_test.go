@@ -107,7 +107,12 @@ func TestWarnUnknownOnceIsOnce(t *testing.T) {
 	t.Cleanup(func() { unknownWarnOnce = *new(sync.Once) })
 
 	calls := 0
-	warn := func(msg string) { calls++; if msg == "" { t.Fatal("empty warning") } }
+	warn := func(msg string) {
+		calls++
+		if msg == "" {
+			t.Fatal("empty warning")
+		}
+	}
 	WarnUnknownOnce(warn)
 	WarnUnknownOnce(warn)
 	WarnUnknownOnce(warn)
