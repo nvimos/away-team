@@ -10,11 +10,12 @@
 //     `New-ScheduledTaskTrigger`.
 //   - Triggers: user logon plus a 15-minute repeat (ONIDLE dropped).
 //   - Protective settings are explicit cmdlet parameters on
-//     `New-ScheduledTaskSettingsSet`: battery starts/stops disabled,
-//     ExecutionTimeLimit PT0S, StartWhenAvailable, MultipleInstancesPolicy
-//     IgnoreNew, Hidden. WakeToRun is NOT settable by away: `status` only
-//     reads it back and the CLI prints the reminder to set it in Task
-//     Scheduler.
+//     `New-ScheduledTaskSettingsSet` (verified PS 5.1 parameter names,
+//     D34): -AllowStartIfOnBatteries, -DontStopIfGoingOnBatteries,
+//     ExecutionTimeLimit PT0S, StartWhenAvailable, -MultipleInstances
+//     IgnoreNew, Hidden. (The XML/CIM names DisallowStartIfOnBatteries,
+//     StopIfGoingOnBatteries, MultipleInstancesPolicy are NOT cmdlet
+//     parameters.) WakeToRun handling: see buildRegisterScript.
 //   - `disable` disables the task; it never deletes it.
 //
 // Every PowerShell invocation is non-profile, non-interactive and bounded by
@@ -126,7 +127,7 @@ func (t *Task) Enable() error {
 	ctx := context.Background()
 	// Name resolution: does any away-tick* task exist, and is the plain
 	// name taken?
-	out, err := t.run(ctx, "Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
+	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
 		" -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }")
 	if err != nil {
 		return fmt.Errorf("sched: probe existing tasks: %w", err)
@@ -153,7 +154,7 @@ func (t *Task) Disable() error {
 		return err
 	}
 	if _, err := t.run(context.Background(),
-		"Disable-ScheduledTask -TaskName "+quotePS(name)); err != nil {
+		"$ErrorActionPreference='Stop'; Disable-ScheduledTask -TaskName "+quotePS(name)); err != nil {
 		return fmt.Errorf("sched: disable task %s: %w", name, err)
 	}
 	return nil
@@ -170,12 +171,13 @@ func (t *Task) Status() (job.TaskStatus, error) {
 		return job.TaskStatus{}, err
 	}
 	script := `
+$ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
 if (-not $task) { Write-Output 'EXISTS=no'; exit 0 }
 Write-Output 'EXISTS=yes'
 Write-Output "STATE=$($task.State)"
 Write-Output "WAKE=$($task.Settings.WakeToRun)"
-Write-Output "IGNORENEW=$($task.Settings.MultipleInstancesPolicy)"
+Write-Output "IGNORENEW=$($task.Settings.MultipleInstances)"
 $info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
 if ($info) {
   Write-Output "LAST=$($info.LastRunTime.ToString('o'))"
@@ -192,7 +194,7 @@ if ($info) {
 // resolveName finds which of the two D2 names is registered, for
 // disable/status. Empty result means the task does not exist yet.
 func (t *Task) resolveName(ctx context.Context) (string, error) {
-	out, err := t.run(ctx, "Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
+	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
 		" -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }")
 	if err != nil {
 		return "", fmt.Errorf("sched: probe existing tasks: %w", err)
@@ -207,13 +209,17 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 }
 
 // buildRegisterScript is the one place the cmdlet arguments live; tests
-// assert on it (D29: no XML anywhere, triggers as objects).
+// assert on it (D29: no XML anywhere, triggers as objects). Parameter
+// names are the verified PS 5.1 cmdlet names (D34), NOT the XML/CIM
+// property names. $ErrorActionPreference='Stop' ensures a mid-script
+// cmdlet failure cannot exit 0 behind a later succeeding statement.
 func buildRegisterScript(name, exe string) string {
 	return `
+$ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
-$s = New-ScheduledTaskSettingsSet -DisallowStartIfOnBatteries:$false -StopIfGoingOnBatteries:$false -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstancesPolicy IgnoreNew -Hidden
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden
 $a = New-ScheduledTaskAction -Execute ` + quotePS(exe) + ` -Argument 'tick-all'
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `
