@@ -71,7 +71,7 @@ func TestVersionFallback(t *testing.T) {
 }
 
 // TestSubcommandFlagsStillWork exercises existing flag behaviour through
-// Main: cancel -i, add --max-run=1h, list --json, add VAR=value
+// Main: cancel -i, add --timeout=1h, list --json, add VAR=value
 // positionals, and the negation/`--` forms.
 func TestSubcommandFlagsStillWork(t *testing.T) {
 	t.Run("cancel -i via Main (non-TTY exits 3)", func(t *testing.T) {
@@ -87,8 +87,8 @@ func TestSubcommandFlagsStillWork(t *testing.T) {
 			t.Fatalf("stdout = %q", out.String())
 		}
 	})
-	t.Run("add --max-run=1h parses", func(t *testing.T) {
-		a, err := parseAddArgs([]string{"--max-run=1h", "all", "wet=1", "n=200"})
+	t.Run("add --timeout=1h parses", func(t *testing.T) {
+		a, err := parseAddArgs([]string{"--timeout=1h", "all", "wet=1", "n=200"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,14 +135,14 @@ func TestSubcommandFlagsStillWork(t *testing.T) {
 			t.Fatalf("stdout = %q, want JSON", out.String())
 		}
 	})
-	t.Run("add --max-run via Main reaches admission", func(t *testing.T) {
+	t.Run("add --timeout via Main reaches admission", func(t *testing.T) {
 		var out, errw bytes.Buffer
 		cfg := Config{
-			Args: []string{"add", "--max-run", "1h", "nosuchtarget"}, StateDir: t.TempDir(),
+			Args: []string{"add", "--timeout", "1h", "nosuchtarget"}, StateDir: t.TempDir(),
 			Stdout: &out, Stderr: &errw,
 		}
 		if got := Main(cfg); got != ExitRejected {
-			t.Fatalf("add --max-run 1h = %d, want rejection (stderr: %s)", got, errw.String())
+			t.Fatalf("add --timeout 1h = %d, want rejection (stderr: %s)", got, errw.String())
 		}
 	})
 	t.Run("unknown option is a usage error naming it", func(t *testing.T) {

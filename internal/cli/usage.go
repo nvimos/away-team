@@ -20,7 +20,7 @@ Usage:
   away <subcommand> [flags and arguments]
 
 Scheduling jobs:
-  away add [--ui] [--max-run <duration>] <target> [VAR=value ...]
+  away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
   away resume <id>
   away prune [--older-than <duration>] [--dry-run]
 

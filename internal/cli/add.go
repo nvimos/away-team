@@ -43,14 +43,14 @@ var remainingCap = 60 * time.Second
 var remainingRun = runner.Run
 
 // defaultMaxRunSeconds is the spec section 5 per-run cap default
-// (20 minutes). An explicit --max-run 0 stores 0 = no cap; unset must
+// (20 minutes). An explicit --timeout 0 stores 0 = no cap; unset must
 // never be stored as 0.
 const defaultMaxRunSeconds = 20 * 60
 
 // addArgs is the parsed `away add` invocation.
 type addArgs struct {
 	ui        bool
-	maxRun    string // raw --max-run value, parsed after the target is known
+	maxRun    string // raw --timeout value, parsed after the target is known
 	maxRunSet bool   // distinguishes unset from an explicit (possibly empty or zero) value
 	target    string
 	vars      map[string]string
@@ -66,7 +66,7 @@ func addSpec() args.Spec {
 		StopAtFirstArg: true,
 		Longs: map[string]args.Arity{
 			"ui":      args.NoArg,
-			"max-run": args.RequiredArg,
+			"timeout": args.RequiredArg,
 		},
 	})
 }
@@ -88,7 +88,7 @@ func parseAddArgs(argv []string) (*addArgs, error) {
 	if res.Bool("ui") {
 		a.ui = true
 	}
-	if v, ok := res.Value("max-run"); ok {
+	if v, ok := res.Value("timeout"); ok {
 		a.maxRun, a.maxRunSet = v, true
 	}
 	if len(res.Args) == 0 {
@@ -112,7 +112,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	a, err := parseAddArgs(argv)
 	if err != nil {
 		fmt.Fprintf(errw, "away add: %v\n", err)
-		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
+		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...] (flags before the target)")
 		return ExitUsage
 	}
 	if a.help {
@@ -130,7 +130,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		return code
 	}
 	if code == ExitUsage {
-		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
+		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...] (flags before the target)")
 		return code
 	}
 	if reason != "" {
@@ -200,7 +200,7 @@ func interrupted(ctx context.Context) bool {
 func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io.Writer) (*job.Job, string, int) {
 	j := &job.Job{Target: a.target, Vars: a.vars, UI: a.ui}
 
-	// --max-run must parse before anything expensive runs (usage error,
+	// --timeout must parse before anything expensive runs (usage error,
 	// not a rejection: it is not a property of the job folder). Unset
 	// stores the 20m spec default; an explicit 0/0s stores 0 = no cap;
 	// an explicit empty or unparseable value is a usage error.
@@ -282,7 +282,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return nil, "", ExitSignal
 	}
 
-	// --max-run already validated above.
+	// --timeout already validated above.
 
 	return j, "", ExitOK
 }

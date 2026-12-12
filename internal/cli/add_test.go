@@ -208,7 +208,7 @@ func TestAddStoresUserSpellingVerbatim(t *testing.T) {
 func TestAddAcceptsAndPrintsBareIDLast(t *testing.T) {
 	st := admitFixture(t)
 	writeMakefile(t)
-	code, out, errw := runMain(Config{StateDir: st.Dir}, "add", "--max-run", "20m", "all", "jobs=4", "DRY=1")
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "add", "--timeout", "20m", "all", "jobs=4", "DRY=1")
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
@@ -390,9 +390,10 @@ func TestAddRemainingVariableDefinedRuleIsNotSeeded(t *testing.T) {
 	}
 }
 
-// TestAddMaxRunStoredValue pins the three --max-run sentinels at the
+// TestAddMaxRunStoredValue pins the three --timeout sentinels at the
 // stored level (spec section 5): unset = 20m default, explicit 0/0s =
-// no cap (stored 0), --max-run=<dur> = that duration.
+// no cap (stored 0), --timeout=<dur> = that duration. The storage field
+// stays MaxRun — the frozen internal/job contract owns the name.
 func TestAddMaxRunStoredValue(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -400,10 +401,10 @@ func TestAddMaxRunStoredValue(t *testing.T) {
 		wantSeconds int64
 	}{
 		{"unset defaults to 20m", []string{"all"}, 20 * 60},
-		{"explicit space form", []string{"--max-run", "30m", "all"}, 30 * 60},
-		{"equals form", []string{"--max-run=1h", "all"}, 60 * 60},
-		{"explicit 0 is no cap", []string{"--max-run", "0", "all"}, 0},
-		{"explicit 0s is no cap", []string{"--max-run", "0s", "all"}, 0},
+		{"explicit space form", []string{"--timeout", "30m", "all"}, 30 * 60},
+		{"equals form", []string{"--timeout=1h", "all"}, 60 * 60},
+		{"explicit 0 is no cap", []string{"--timeout", "0", "all"}, 0},
+		{"explicit 0s is no cap", []string{"--timeout", "0s", "all"}, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -435,8 +436,8 @@ func TestAddMaxRunEmptyIsUsage(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"equals empty", []string{"--max-run=", "all"}},
-		{"separate empty arg", []string{"--max-run", "", "all"}},
+		{"equals empty", []string{"--timeout=", "all"}},
+		{"separate empty arg", []string{"--timeout", "", "all"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -610,7 +611,7 @@ func TestAddPreCancelledContextIs130NoPersist(t *testing.T) {
 func TestAddBadMaxRunIsUsage(t *testing.T) {
 	st := admitFixture(t)
 	writeMakefile(t)
-	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "--max-run", "5x", "all")
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "--timeout", "5x", "all")
 	if code != ExitUsage {
 		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitUsage, errw.String())
 	}
@@ -630,7 +631,7 @@ func TestAddLongPathWarnsButAccepts(t *testing.T) {
 	chdir(t, long)
 	writeMakefile(t)
 	var out, errw bytes.Buffer
-	cfg := Config{StateDir: st.Dir, Stdout: &out, Stderr: &errw, Args: []string{"add", "--max-run", "20m", "all"}}
+	cfg := Config{StateDir: st.Dir, Stdout: &out, Stderr: &errw, Args: []string{"add", "--timeout", "20m", "all"}}
 	code := Main(cfg)
 	if !bytes.Contains(errw.Bytes(), []byte("warning:")) || !bytes.Contains(errw.Bytes(), []byte("UTF-16")) {
 		t.Fatalf("stderr = %q, want the long-path warning", errw.String())
