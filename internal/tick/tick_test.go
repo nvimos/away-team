@@ -303,6 +303,44 @@ func TestRunYesToDoneEndToEnd(t *testing.T) {
 	}
 }
 
+// TestRunSeededCountStallsOnThirdRun pins D35c from tick's seat: a
+// job seeded with last_count at add time (probe count) and a
+// count-less job both stall after exactly 3 completed runs — the
+// seed removed the free baseline run counted jobs used to get.
+func TestRunSeededCountStallsOnThirdRun(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		seed  *int
+		count *int
+	}{
+		{"seeded counted job", intp(2), intp(2)},
+		{"count-less job", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := activeJob(t, "seed0001")
+			j.LastCount = tc.seed
+			st, stored := newTestStore(t, j)
+			j = stored[0]
+			runs := 0
+			opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
+				Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+					runs++
+					return res(0, "yes", tc.count, ""), nil
+				}}
+			if err := Run(context.Background(), opts); err != nil {
+				t.Fatal(err)
+			}
+			if runs != 3 {
+				t.Fatalf("runs = %d, want 3 (stall on the 3rd completed run)", runs)
+			}
+			got := findJob(t, st, j.ID)
+			if got.State != job.StateStalled || got.Reason != "no-progress" {
+				t.Fatalf("job = %+v, want stalled/no-progress", got)
+			}
+		})
+	}
+}
+
 // TestRunSettlesAndSeesJobAddedDuringWindow pins D35a settle: with an
 // initially empty queue the supervisor waits briefly and re-loads
 // before exiting, so a job added during the window still runs.

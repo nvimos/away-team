@@ -213,6 +213,61 @@ func TestAddReAddIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestAddSeedsLastCountFromProbe pins D35c: the admission probe's
+// count is kept as the job's last_count seed (instead of discarded),
+// so a zero-progress counted job stalls on the 3rd completed run —
+// the same count as a count-less job. A count-less probe leaves the
+// seed nil; a re-add re-seeds from the fresh probe.
+func TestAddSeedsLastCountFromProbe(t *testing.T) {
+	st := probeFixture(t)
+	count := 5
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{Remaining: "yes", Count: &count}, nil
+	})
+	cfg := Config{StateDir: st.Dir}
+	code, _, errw := runMain(cfg, "add", "all")
+	if code != ExitOK {
+		t.Fatalf("add exit = %d (stderr: %s)", code, errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 {
+		t.Fatalf("store = %+v, want one accepted job", jobs)
+	}
+	if jobs[0].LastCount == nil || *jobs[0].LastCount != 5 {
+		t.Fatalf("last_count = %v, want probe seed 5", jobs[0].LastCount)
+	}
+
+	// Re-add with a moved probe count re-seeds the existing record.
+	count = 3
+	code, _, errw = runMain(cfg, "add", "all")
+	if code != ExitOK {
+		t.Fatalf("re-add exit = %d (stderr: %s)", code, errw.String())
+	}
+	jobs, _ = st.Load()
+	if len(jobs) != 1 || jobs[0].LastCount == nil || *jobs[0].LastCount != 3 {
+		t.Fatalf("after re-add: %+v, want single record re-seeded to 3", jobs)
+	}
+}
+
+// TestAddCountLessProbeLeavesLastCountNil: a count-less probe line
+// seeds nothing (the D1 guard degrades to run counting in tick).
+// (Separate test: a second admitFixture in one test breaks the
+// fakemake build cwd.)
+func TestAddCountLessProbeLeavesLastCountNil(t *testing.T) {
+	st := probeFixture(t)
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{Remaining: "yes", Count: nil}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitOK {
+		t.Fatalf("count-less add exit = %d (stderr: %s)", code, errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].LastCount != nil {
+		t.Fatalf("count-less store = %+v, want one record with nil last_count", jobs)
+	}
+}
+
 // TestAddMaxRunStoredValue pins the three --max-run sentinels at the
 // stored level (spec section 5): unset = 20m default, explicit 0/0s =
 // no cap (stored 0), --max-run=<dur> = that duration.
