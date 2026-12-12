@@ -4,9 +4,13 @@
 write only their own review file. Seeded 2026-12-12 from the stage-0 planning by the DeepSeek session
 at the owner's request; the PM session extends it from here.
 
-**Status:** stage 0c — brief v3 written, spec v2 synced, reviews folded in, owner decisions
-recorded (D1, D2, D8, D11, D29, D30 — see §3). Waiting for the owner's final go.
-No code, no builder delegation.
+**Status:** build phase, waves A–D merged into main (foundation, exec runner, cli vertical
+slice, sched/tick/log — each built, cross-model reviewed, fixed, PM-verified). Harness e2e
+is fully green (add/probe/tick/status/cancel, exit 0). Wave E (real power/idle sources,
+gate wiring) in progress on `PR-io`. Hooks/UI remain v1.1 spike-gated (Q3–Q5 owner-gated
+live tests in `tool/spike/CHECKLISTS.md`). Remaining to `v1-multi-culti`: wave E review+fix,
+reviewer pass over minors F10–F16 backlog, owner's §12 verification runs. Working rules
+for all sessions: see `CLAUDE.md`.
 
 **Housekeeping rule (owner, 2026-12-12):** this file stays current. Completed tasks (delegation
 rows, decisions fully landed) are removed once they are more than ~7–14 days old; anything

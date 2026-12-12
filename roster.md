@@ -24,9 +24,10 @@ role-agnostic — any mix of builders, reviewers, and spike agents; the PM does 
 | Agent | Backend | Since | On |
 |---|---|---|---|
 | PM / integrator | this Vibe session (Mistral) | 2026-12-12 | coordination, ledger, merges |
-| Brief editor | `opencode/deepseek-v4.1-flash-free` | 2026-12-12 | brief v3 (done, exit 0) |
-| Spec repair | `opencode/deepseek-v4.1-flash-free` | 2026-12-12 | spec v2 repair (running) |
-| Planning writer | `opencode/muse-ember-1.1-free` | 2026-12-12 | meta openspec + TASK-313 (done, exit 0) |
+| wave-E builder (power/idle/gates) | `vibe -p` (Mistral, headless) | 2026-12-12 ~16:45 | internal/power + internal/idle on PR-io, process-e5079e4d32ae-5888155a8507549d59f5755f |
+
+All other slots idle. Planning-era agents (brief editor, spec repair, planning writer)
+finished 2026-12-12 and are recorded in `progress.md` §4.
 
 ## Available (tested, ready to spawn)
 

@@ -1,0 +1,58 @@
+# CLAUDE.md — Away Team (`away`)
+
+Rules for any agent session working in this repo. Read `progress.md` (§3 decision
+ledger is the single source of truth) and `away-spec.md` before doing anything.
+
+## Roles
+
+- One PM (the main Vibe session) owns merges, the decision ledger, spec amendments,
+  and the delegation log. Everything the owner asks for is delegated to an agent;
+  the PM verifies, merges, and records.
+- Max 4 concurrent agent slots, role-agnostic (build / review / spike). The PM
+  occupies none. Spawning is via `vibe -p` (set `VIBE_CWD`, there is NO `--cwd`
+  flag) or `opencode run -m <provider>/<model>` (model ref needs the provider
+  prefix, e.g. `opencode/muse-ember-1.1-free`).
+- Every spawn is logged in `progress.md` §4 delegation log with **date, role,
+  model, process id, and result**. Roster/performance notes go in `roster.md`.
+
+## Hard rules for spawned agents (put these in every prompt)
+
+- Own only the paths in your scope. `internal/job` is a frozen contract — never
+  edit it; report a deviation instead. Spec changes go through the PM only.
+- **Never** edit text files with heredocs, `python`, `sed`, or `perl` batch
+  rewrites — use editor tools. This has caused repeated stalls.
+- Wrap every shell command in an explicit timeout.
+- Commit per logical feature. Message trailer: `Built by: <agent>` (plus
+  `Co-Authored-By: agent <agent@it-agent.no>` for opencode agents). **Never push.**
+- Final report is deviations-first: deviations, what you built, test results
+  (commands run and output read, not claims).
+
+## Workflow (builder → reviewer → fixer → merge)
+
+1. PM creates a worktree + branch `PR-<lane>` from main, tags `pre-join-<lane>`
+   before any rebase. One lane at a time merges: foundation → exec → cli → sched → io.
+2. Builder implements; PM independently verifies (`go vet ./...`, `go test ./...`).
+3. A *different* model reviews, writing `review.<lane>.<model>.md` in the main
+   repo (reviewers never edit code or each other's reviews). Cross-model review
+   is mandatory — same-family review pairs have correlated blind spots.
+4. Blockers are fixed on the same branch by a fixer, re-verified, then merged
+   `--no-ff` by the PM with a merge message naming the review. Worktree and
+   branch are deleted after merge.
+
+## Testing discipline
+
+- Tests must prove behaviour (real processes, real make) not restate code.
+  No test writes to the user's real `%LOCALAPPDATA%\away` — override
+  `LOCALAPPDATA` in e2e. `AWAY_FAKE_IDLE=1` is the frozen fake-idle seam (D32).
+- Slow real-process tests live behind the `slow` build tag.
+- Free-tier quota failures are retriable after ~24h (record in `roster.md`).
+
+## State files
+
+| File | Role |
+|---|---|
+| `progress.md` | decision ledger (§3), streams, delegation log (§4); completed items pruned after ~7–14 days, history lives in `git log` |
+| `roster.md` | agents: active, available, poor-work, quota incidents, evaluation notes |
+| `agent-swarm.md` | claims / merge order only (PM-owned) |
+| `away-spec.md` | the spec; PM amends, changes logged as D-numbered decisions |
+| `.archive/` | dated snapshots of folded-in feedback files (gitignored) |
