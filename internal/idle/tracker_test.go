@@ -70,21 +70,30 @@ func TestTrackerShouldStopAfterConfiguredDuration(t *testing.T) {
 	tr := NewTracker(src)
 
 	// Continuous user activity: the input timestamp advances with
-	// every poll, so the run stays current. ActivityStopAfter (5
-	// minutes) is measured from the run's first event.
+	// every poll, so the run stays current. The stop boundary is
+	// pinned with LITERAL durations (spec 7.3: 5-minute activity-run
+	// grace): 299 s of continuous activity must NOT fire, 300 s must.
+	// The run's first event is t0 itself.
+	tr.Observe(t0)
 	step := 10 * time.Second
-	last := t0.Add(ActivityStopAfter - step)
-	for p := t0.Add(step); !p.After(last); p = p.Add(step) {
+	for p := t0.Add(step); !p.After(t0.Add(299 * time.Second)); p = p.Add(step) {
 		src.at = p
 		tr.Observe(p)
 	}
-	if tr.ShouldStop(last) {
-		t.Fatal("ShouldStop fired before ActivityStopAfter of continuous activity")
+	if tr.ShouldStop(t0.Add(299 * time.Second)) {
+		t.Fatal("ShouldStop fired at 299 s of continuous activity, want no stop before 5 minutes")
 	}
-	end := t0.Add(ActivityStopAfter + step) // first event was at t0+step
+	end := t0.Add(300 * time.Second)
 	src.at = end
 	if !tr.ShouldStop(end) {
-		t.Fatal("ShouldStop at ActivityStopAfter of continuous activity, want stop (killed_by=activity)")
+		t.Fatal("ShouldStop at 300 s (5 minutes) of continuous activity, want stop (killed_by=activity)")
+	}
+
+	// The constants must keep matching the literal boundary the spec
+	// requires (drift alarm, not a restatement: the behavioural pins
+	// above are the proof).
+	if ActivityStopAfter != 5*time.Minute {
+		t.Fatalf("ActivityStopAfter = %v, spec 7.3 says 5 minutes", ActivityStopAfter)
 	}
 }
 

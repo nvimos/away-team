@@ -11,6 +11,9 @@ import (
 // Source returns the production job.IdleSource on non-Windows hosts.
 func Source() job.IdleSource { return stubSource{} }
 
+// sourceMode names the non-Windows implementation for gate_mode logging.
+func sourceMode() string { return "stub_always_idle" }
+
 // stubSource is the non-Windows IdleSource (D30): it always reports a
 // far-past input time, which the tick gates read as "idle". There is no
 // portable last-input API; on non-Windows hosts away effectively runs

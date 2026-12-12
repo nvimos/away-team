@@ -22,15 +22,19 @@
 //     consumes no stall ticks, not failed, and re-checked every cycle
 //     (F4: blocked jobs are re-picked and run once reachable again)
 //
-// IdleSource and PowerChecker are the frozen job seams (implementations are
-// wave E); they are injected via Options and consulted before each job. The
+// IdleSource and PowerChecker are the frozen job seams (implemented by
+// internal/idle and internal/power); they are injected via Options and
+// consulted before each job. The
 // caller's context is honoured between jobs and before each start.
 //
 // Test-only seam (D32): when the environment variable AWAY_FAKE_IDLE=1 is
 // set, the CLI (internal/cli) wires a FakeIdleSource that always reports
 // idle, so the tick start gate passes without real input. The variable
 // is honoured only at that CLI seam; the seam exists for tests and the
-// e2e harness. Without it the CLI wires fail-closed placeholders (D35b).
+// e2e harness. Without it the CLI wires the real sources (wave E), and
+// their fail-closed runtime states stay loud per job (gate_idle /
+// gate_power_error / gate_power_unknown) plus a per-start gate_mode
+// line naming the wired implementations.
 //
 // All persisted timestamps are UTC (D14).
 package tick
@@ -90,8 +94,10 @@ func RealRun(ctx context.Context, j job.Job) (runner.RunResult, error) {
 // Options carries the injected seams for one tick session. Store is
 // required; Runner defaults to RealRun; Idle and Power default to nil,
 // which means "no restriction" (library/test use; the production CLI
-// wires fail-closed placeholders, D35b, and wave E plugs the real
-// sources into these same fields).
+// wires the real sources — idle.Source()/power.Checker() — and their
+// per-job fail-closed states are logged as gate_idle /
+// gate_power_error / gate_power_unknown, with a gate_mode line naming
+// the wired implementations at every tick-all start).
 type Options struct {
 	Store  *store.Store
 	Runner RunFunc
@@ -298,18 +304,19 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		}
 	}
 
-	// Power start gate (§7.1): on battery below 35% (and not charging,
-	// and percent known) no run starts. Unknown power (255/unreadable
-	// reported via Unknown) is no restriction. A checker ERROR is
-	// different from an unknown reading: fail closed and stop the
-	// cycle (D35b) rather than falling through to an ungated run.
+	// Power start gate (section 7.1): one policy, the power package's
+	// own StartAllowed (on battery below 35% and not charging and
+	// percent known, no run starts; unknown percent is no restriction).
+	// A checker ERROR is different from an unknown reading: fail
+	// closed and stop the cycle (D35b) rather than falling through to
+	// an ungated run.
 	if opts.Power != nil {
 		ps, err := opts.Power.Status()
 		if err != nil {
 			opts.logf("gate_power_error", j.ID, job.KV{Key: "error", Value: err.Error()})
 			return true, false, nil
 		}
-		allowed := ps.OnAC || ps.Charging || ps.Unknown || ps.Percent >= 35
+		allowed := power.StartAllowed(ps)
 		if ps.Unknown {
 			// Unknown battery percent (255): exempt from the percent
 			// rules, but warned once per session (spec section 7.1).
@@ -355,9 +362,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	if monDone != nil {
 		<-monDone
 	}
-	if cause := stopCause(causeCh); cause != "" && ctx.Err() == nil && res.KilledBy == runner.KilledByCancel {
-		res.KilledBy = cause
-	}
+	res.KilledBy = relabelKilledBy(res.KilledBy, stopCause(causeCh), ctx.Err() == nil)
 	end := opts.now()
 	opts.logf("run_end", j.ID,
 		job.KV{Key: "exit", Value: fmt.Sprint(res.ExitCode)},

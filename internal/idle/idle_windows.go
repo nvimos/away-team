@@ -13,6 +13,9 @@ import (
 // Source returns the production job.IdleSource on Windows.
 func Source() job.IdleSource { return windowsSource{} }
 
+// sourceMode names the Windows implementation for gate_mode logging.
+func sourceMode() string { return "lastinput_info" }
+
 // windowsSource reports the time of the last real (physical or
 // injected — see the package comment) input event via GetLastInputInfo.
 type windowsSource struct{}
@@ -50,6 +53,12 @@ func (windowsSource) LastRealInput() time.Time {
 	// The input tick is a 32-bit ms-since-boot counter; uint32
 	// subtraction against the truncated 64-bit uptime is exact for
 	// sessions shorter than 49.7 days and wraps consistently beyond.
+	// dwTime == 0 (no input event recorded since boot) deliberately
+	// maps to "idle since boot", NOT to the zero/unknown sentinel:
+	// boot is a truthful last-input time for a never-touched session,
+	// and reporting unknown there would fail a run start on an
+	// untouched machine (fail closed) — the opposite of the intended
+	// gate. The zero sentinel is reserved for call FAILURES below.
 	idleMs := uint32(up) - li.dwTime
 	return time.Now().Add(-time.Duration(idleMs) * time.Millisecond)
 }

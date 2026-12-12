@@ -27,7 +27,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
+	"reflect"
 	"time"
 
 	"away/internal/idle"
@@ -39,10 +39,16 @@ import (
 )
 
 // newIdleSource / newPowerSource resolve the production seams; package
-// vars so tests can substitute deterministic fakes.
+// vars so tests can substitute deterministic fakes. realIdleSource /
+// realPowerSource are fixed references to the constructors: the
+// gate_mode reporters use them to decide whether the wired source is
+// the platform's real implementation, even when a test has swapped
+// newIdleSource/newPowerSource.
 var (
-	newIdleSource  = idle.Source
-	newPowerSource = power.Checker
+	newIdleSource   = idle.Source
+	newPowerSource  = power.Checker
+	realIdleSource  = idle.Source
+	realPowerSource = power.Checker
 )
 
 // runTickAll runs one tick session to completion.
@@ -76,14 +82,15 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer) int {
 	idleSrc := idleSource()
 	pwSrc := powerSource()
 	// Loud, once per start: which gate implementations are wired —
-	// away.log must never be ambivalent about gating. Modes name the
-	// actual implementation (real per-platform source, stub, or the
-	// D32 fake seam); runtime fail-closed states stay loud per job
-	// (gate_idle / gate_power_error / gate_power_unknown).
-	idleMode, powerMode := idlePowerModes()
+	// away.log must never be ambivalent about gating. Modes are
+	// derived from the ACTUAL wired implementation (the D32 fake seam,
+	// the constructor-reported platform source, or — for a substituted
+	// test source — the concrete type); runtime fail-closed states
+	// stay loud per job (gate_idle / gate_power_error /
+	// gate_power_unknown).
 	logger.Log("gate_mode", "",
-		job.KV{Key: "idle", Value: idleMode},
-		job.KV{Key: "power", Value: powerMode})
+		job.KV{Key: "idle", Value: idleMode(idleSrc)},
+		job.KV{Key: "power", Value: powerMode(pwSrc)})
 	opts := tick.Options{
 		Store: st,
 		Log:   logger,
@@ -104,17 +111,30 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer) int {
 // fakeIdleEnv reports the D32 test seam switch.
 func fakeIdleEnv() bool { return os.Getenv("AWAY_FAKE_IDLE") == "1" }
 
-// idlePowerModes names the wired implementations for the gate_mode log
-// line: the D32 fake seams when AWAY_FAKE_IDLE=1 (the fake wins over
-// the real sources), otherwise the platform's real source or stub.
-func idlePowerModes() (idleMode, powerMode string) {
-	if fakeIdleEnv() {
-		return "fake_idle_seam", "fake_power_seam"
+// idleMode names the wired idle implementation for the gate_mode log:
+// the D32 fake seam, the constructor-reported platform mode when the
+// real source is wired, or the concrete type for any other (test)
+// source — the log names what is actually running, never a GOOS/env
+// guess.
+func idleMode(src job.IdleSource) string {
+	if _, ok := src.(tick.FakeIdleSource); ok {
+		return "fake_idle_seam"
 	}
-	if runtime.GOOS == "windows" {
-		return "lastinput_info", "get_system_power_status"
+	if reflect.TypeOf(src) == reflect.TypeOf(realIdleSource()) {
+		return idle.SourceMode()
 	}
-	return "stub_always_idle", "stub_unknown"
+	return fmt.Sprintf("%T", src)
+}
+
+// powerMode is idleMode's counterpart for the power checker.
+func powerMode(src job.PowerChecker) string {
+	if _, ok := src.(fakeAllowPower); ok {
+		return "fake_power_seam"
+	}
+	if reflect.TypeOf(src) == reflect.TypeOf(realPowerSource()) {
+		return power.CheckerMode()
+	}
+	return fmt.Sprintf("%T", src)
 }
 
 // idleSource resolves the idle seam: AWAY_FAKE_IDLE=1 selects the

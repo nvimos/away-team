@@ -38,8 +38,16 @@ type Tracker struct {
 	lastEvent time.Time
 }
 
-// NewTracker builds a Tracker over src.
+// NewTracker builds a Tracker over src. src must be non-nil: a nil
+// source is a programming error (there is no meaningful "no input"
+// default — the frozen contract defines the zero time as unknown, and
+// a nil source cannot even report that), so this panics. The tick
+// loop only builds a tracker when its idle seam is wired (tick.go:
+// newActivityTracker); production never passes nil.
 func NewTracker(src job.IdleSource) *Tracker {
+	if src == nil {
+		panic("idle: NewTracker called with a nil IdleSource (programming error; the tick loop guards this with opts.Idle != nil)")
+	}
 	return &Tracker{src: src}
 }
 

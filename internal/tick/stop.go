@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"away/internal/idle"
+	"away/internal/job"
 	"away/internal/power"
+	"away/internal/runner"
 )
 
 // Stop-side tunables.
@@ -78,6 +80,15 @@ func (o *Options) startStopMonitor(ctx context.Context, tracker *idle.Tracker) (
 				}
 				if o.Power != nil {
 					ps, err := o.Power.Status()
+					if ps.Unknown && err == nil {
+						// Warn-once covers the monitor path too: an
+						// unknown percent can first appear mid-run
+						// (spec section 7.1 wants one warning per
+						// session, not only at the start gate).
+						power.WarnUnknownOnce(func(msg string) {
+							o.logf("gate_power_unknown", "", job.KV{Key: "note", Value: msg})
+						})
+					}
 					if power.LowReading(ps, err) {
 						low++
 						if low >= LowReadingsToStop {
@@ -95,8 +106,7 @@ func (o *Options) startStopMonitor(ctx context.Context, tracker *idle.Tracker) (
 }
 
 // stopCause drains the monitor's cause channel after the run returned:
-// non-empty only when a monitor fired. The parent ctx must not be the
-// reason: a supervisor shutdown (cancel/stop condition) stays "cancel".
+// non-empty only when a monitor fired.
 func stopCause(ch <-chan string) string {
 	if ch == nil {
 		return ""
@@ -109,6 +119,19 @@ func stopCause(ch <-chan string) string {
 	}
 }
 
+// relabelKilledBy is the whole killed_by relabel decision (spec
+// section 9, never inferred): a confirmed monitor cause replaces the
+// runner's "cancel" ONLY when the parent context is still alive (a
+// supervisor shutdown stays "cancel") and only on the runner's cancel
+// label — a runner "cap" kill is never relabelled. cause is "" when no
+// monitor fired.
+func relabelKilledBy(runnerLabel, cause string, parentAlive bool) string {
+	if cause == "" || !parentAlive || runnerLabel != runner.KilledByCancel {
+		return runnerLabel
+	}
+	return cause
+}
+
 func (o *Options) stopPoll() time.Duration {
 	if o.StopPoll > 0 {
 		return o.StopPoll
@@ -117,8 +140,11 @@ func (o *Options) stopPoll() time.Duration {
 }
 
 // newActivityTracker builds the activity-run tracker for one Run
-// session when the idle seam is wired; the tracker lives across jobs
-// because an activity run belongs to the user, not to a job.
+// cycle when the idle seam is wired. It is recreated every cycle (and
+// every Run), not kept across cycles: the 10-minute idle START gate
+// already blocks runs until the user has been idle that long, so any
+// pre-cycle activity run is expired by construction, and activity
+// tracking only needs cycle-local memory.
 func newActivityTracker(opts Options) *idle.Tracker {
 	if opts.Idle == nil {
 		return nil

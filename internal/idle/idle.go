@@ -26,3 +26,9 @@
 //	HookIdleSource can replace the GetLastInputInfo source without
 //	touching the tick gates or the activity-run logic.
 package idle
+
+// SourceMode names the implementation Source() wires on this host, for
+// the CLI's gate_mode log line (away.log must never be ambivalent
+// about gating). Reported by the constructor's platform file, never
+// derived from GOOS/env at the call site.
+func SourceMode() string { return sourceMode() }
