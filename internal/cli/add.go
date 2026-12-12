@@ -130,21 +130,33 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string)
 	// A re-add of a previously rejected (or finished) record keeps its
 	// old state in store.Add's idempotent update; admission just passed,
 	// so revive it to active (spec section 6.1: re-add after rejected).
-	if stored.State != job.StateActive {
-		stored.Reason = ""
-		stored.Finished = nil
-		stored.State = job.StateActive
+	// store.Add likewise keeps an existing record's last_count, so a
+	// fresh probe seed (D35c) that differs must be synced here too —
+	// for a brand-new record Add already stored it verbatim.
+	seedDiffers := j.LastCount != nil &&
+		(stored.LastCount == nil || *stored.LastCount != *j.LastCount)
+	if stored.State != job.StateActive || seedDiffers {
 		if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
 			for i := range cur {
-				if cur[i].ID == stored.ID {
+				if cur[i].ID != stored.ID {
+					continue
+				}
+				if cur[i].State != job.StateActive {
+					// Revive: fresh guard state for the re-admitted job.
 					cur[i].State = job.StateActive
 					cur[i].Reason = ""
 					cur[i].KilledBy = ""
 					cur[i].RunningSince = nil
 					cur[i].RunPID = 0
-					store.ApplyState(&cur[i], nowUTC())
-					break
+					cur[i].StallTicks = 0
+					cur[i].ConsecutiveTimeouts = 0
 				}
+				if j.LastCount != nil {
+					c := *j.LastCount
+					cur[i].LastCount = &c
+				}
+				store.ApplyState(&cur[i], nowUTC())
+				break
 			}
 			return cur, nil
 		}); err != nil {
@@ -331,6 +343,16 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	}
 
 	// --max-run already validated above.
+
+	// D35c: seed last_count from the probe's count so counted jobs
+	// and count-less jobs stall on the same run count (otherwise the
+	// first real run silently becomes a free baseline and counted
+	// jobs stall one run late). The probe count was previously
+	// discarded here.
+	if res.Count != nil {
+		c := *res.Count
+		j.LastCount = &c
+	}
 
 	return j, "", ExitOK
 }

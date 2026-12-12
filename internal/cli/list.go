@@ -134,10 +134,10 @@ func runStatus(cfg Config, out, errw io.Writer, args []string) int {
 	if len(jobs) == 0 {
 		fmt.Fprintln(out, "  none")
 	}
-	// Wave D/E seams: real data arrives with the scheduler and power
-	// packages. Print the section headers with TODO markers, never fake
+	// Task section is real now (Scheduler seam, read-only); battery and
+	// sleep stay wave E seams: headers with TODO markers, never fake
 	// values.
-	fmt.Fprintln(out, "task:   TODO (wave D: scheduled task state via the Scheduler seam)")
+	runStatusTask(cfg, out)
 	fmt.Fprintln(out, "battery: TODO (wave E: power checks via the PowerChecker seam)")
 	fmt.Fprintln(out, "sleep:  TODO (wave E: sleep/wake warnings)")
 	return ExitOK
