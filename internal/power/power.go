@@ -11,6 +11,15 @@
 // internal/tick/stop.go). Charging and unknown/255 readings are exempt
 // from both percent rules; an unknown percent warns once per session
 // (WarnUnknownOnce).
+//
+// TODO(sleep warnings, away-spec.md sections 7.1/7.2 and 12 item 7):
+// the HIBERNATEIDLE/STANDBYIDLE/LIDACTION queries and the warn-only
+// sleep/lid warnings at `away add`/`away status` are NOT implemented.
+// A first cut (a powercfg-prose parser) was removed as dead, untested,
+// and spec-noncompliant ("never parse localized powercfg prose"). The
+// frozen job.PowerStatus.HibernateIdleSeconds stays 0 until this is
+// wired properly via CallNtPowerInformation or registry GUID/value
+// reads, with real tests.
 package power
 
 import (

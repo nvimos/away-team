@@ -6,3 +6,6 @@ package power
 // names windowsChecker for the real source on Windows (power_windows.go);
 // here it aliases the D30 stub so the frozen seam builds portably.
 type windowsChecker = stubChecker
+
+// checkerMode names the non-Windows implementation for gate_mode logging.
+func checkerMode() string { return "stub_unknown" }
