@@ -369,7 +369,7 @@ func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		age = d
 	}
-	if len(res.Args) > 0 || len(res.Opts) > 0 {
+	if len(res.Args) > 0 {
 		fmt.Fprintln(errw, "usage: "+usage)
 		return ExitUsage
 	}
