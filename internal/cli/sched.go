@@ -27,7 +27,10 @@ func scheduler(cfg Config) (job.Scheduler, error) {
 }
 
 // runEnable registers (or refreshes) the scheduled task.
-func runEnable(cfg Config, out, errw io.Writer, _ []string) int {
+func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
+	if code := noArgsCmd("enable", argv, "away enable", out, errw); code != -1 {
+		return code
+	}
 	s, err := scheduler(cfg)
 	if err != nil {
 		fmt.Fprintln(errw, err)
@@ -43,7 +46,10 @@ func runEnable(cfg Config, out, errw io.Writer, _ []string) int {
 }
 
 // runDisable disables the scheduled task (reversible, never deletes).
-func runDisable(cfg Config, out, errw io.Writer, _ []string) int {
+func runDisable(cfg Config, out, errw io.Writer, argv []string) int {
+	if code := noArgsCmd("disable", argv, "away disable", out, errw); code != -1 {
+		return code
+	}
 	s, err := scheduler(cfg)
 	if err != nil {
 		fmt.Fprintln(errw, err)

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"away/internal/args"
 	"away/internal/dur"
 	"away/internal/job"
 	"away/internal/makefile"
@@ -53,59 +54,70 @@ type addArgs struct {
 	maxRunSet bool   // distinguishes unset from an explicit (possibly empty or zero) value
 	target    string
 	vars      map[string]string
+	help      bool
 }
 
-// parseAddArgs splits add arguments into flags (before the target), the
-// target, and VAR=value pairs. Flags after the target, a second non-var
-// argument, or a malformed VAR argument is a usage error (nil return).
-func parseAddArgs(args []string) (*addArgs, int) {
+// addSpec is the `away add` option set. StopAtFirstArg preserves the
+// long-standing rule that flags come before the target and everything
+// after the target is taken verbatim (VAR=value pairs must survive
+// intact; `=` is only special after an option name).
+func addSpec() args.Spec {
+	return withHelp(args.Spec{
+		StopAtFirstArg: true,
+		Longs: map[string]args.Arity{
+			"ui":      args.NoArg,
+			"max-run": args.RequiredArg,
+		},
+	})
+}
+
+// parseAddArgs splits add arguments into options, the target, and
+// VAR=value pairs. Flags after the target, a second non-var argument,
+// or a malformed VAR argument is an error. A help request (-h/--help)
+// is not an error: addArgs.help reports it.
+func parseAddArgs(argv []string) (*addArgs, error) {
 	a := &addArgs{vars: map[string]string{}}
-	i := 0
-	for ; i < len(args); i++ {
-		s := args[i]
-		switch {
-		case s == "--ui":
-			a.ui = true
-		case s == "--max-run":
-			if i+1 >= len(args) {
-				return nil, ExitUsage
-			}
-			i++
-			a.maxRun = args[i]
-			a.maxRunSet = true
-		case strings.HasPrefix(s, "--max-run="):
-			a.maxRun = strings.TrimPrefix(s, "--max-run=")
-			a.maxRunSet = true
-		case strings.HasPrefix(s, "--"):
-			return nil, ExitUsage
-		default:
-			goto target
-		}
+	res, err := addSpec().Parse(argv)
+	if err != nil {
+		return nil, err
 	}
-target:
-	if i >= len(args) {
-		return nil, ExitUsage
+	if res.Help() {
+		a.help = true
+		return a, nil
 	}
-	a.target = args[i]
-	i++
-	for ; i < len(args); i++ {
-		name, value, ok := strings.Cut(args[i], "=")
+	if res.Bool("ui") {
+		a.ui = true
+	}
+	if v, ok := res.Value("max-run"); ok {
+		a.maxRun, a.maxRunSet = v, true
+	}
+	if len(res.Args) == 0 {
+		return nil, errors.New("missing target")
+	}
+	a.target = res.Args[0]
+	for _, v := range res.Args[1:] {
+		name, value, ok := strings.Cut(v, "=")
 		if !ok || name == "" {
-			return nil, ExitUsage
+			return nil, fmt.Errorf("invalid variable argument %q (want VAR=value)", v)
 		}
 		a.vars[name] = value
 	}
-	return a, ExitOK
+	return a, nil
 }
 
 // resolveJobDir is unused placeholder removal; the working directory is the
 // job folder.
 
-func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string) int {
-	a, code := parseAddArgs(args)
-	if a == nil {
+func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string) int {
+	a, err := parseAddArgs(argv)
+	if err != nil {
+		fmt.Fprintf(errw, "away add: %v\n", err)
 		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
-		return code
+		return ExitUsage
+	}
+	if a.help {
+		printHelp(out)
+		return ExitOK
 	}
 	st, err := openStore(cfg)
 	if err != nil {

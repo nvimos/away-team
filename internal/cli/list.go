@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 
+	"away/internal/args"
 	"away/internal/job"
 	"away/internal/pathutil"
 	"away/internal/store"
@@ -18,22 +18,26 @@ var stateOrder = []job.State{
 	job.StateFailed, job.StateDone, job.StateCancelled, job.StateRejected,
 }
 
-func runList(cfg Config, out, errw io.Writer, args []string) int {
-	jsonOut := false
+func runList(cfg Config, out, errw io.Writer, argv []string) int {
+	res := parseSub("list", withHelp(args.Spec{
+		Longs: map[string]args.Arity{"json": args.NoArg},
+	}), argv, "away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]", errw)
+	if res == nil {
+		return ExitUsage
+	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
+	jsonOut := res.Bool("json")
 	var filter string
-	for _, a := range args {
-		switch {
-		case a == "--json":
-			jsonOut = true
-		case strings.HasPrefix(a, "--"):
-			fmt.Fprintf(errw, "away list: unknown flag %q\n", a)
-			return ExitUsage
-		case filter == "":
-			filter = a
-		default:
-			fmt.Fprintln(errw, "usage: away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]")
-			return ExitUsage
-		}
+	switch len(res.Args) {
+	case 0:
+	case 1:
+		filter = res.Args[0]
+	default:
+		fmt.Fprintln(errw, "usage: away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]")
+		return ExitUsage
 	}
 	st, err := openStore(cfg)
 	if err != nil {
@@ -106,8 +110,16 @@ func knownState(s string) bool {
 	return false
 }
 
-func runStatus(cfg Config, out, errw io.Writer, args []string) int {
-	if len(args) > 0 {
+func runStatus(cfg Config, out, errw io.Writer, argv []string) int {
+	res := parseSub("status", withHelp(args.Spec{}), argv, "away status", errw)
+	if res == nil {
+		return ExitUsage
+	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
+	if len(res.Args) > 0 || len(res.Opts) > 0 {
 		fmt.Fprintln(errw, "usage: away status")
 		return ExitUsage
 	}

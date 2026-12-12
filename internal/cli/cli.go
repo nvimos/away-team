@@ -64,6 +64,9 @@ type Config struct {
 	// (and the task section of status). Nil means the real
 	// PowerShell-cmdlet scheduler (internal/sched).
 	Scheduler job.Scheduler
+	// Version is the binary version string (cmd/away injects it; empty
+	// falls back to VersionFallback for `away -V`/`--version`).
+	Version string
 }
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -80,8 +83,18 @@ func Main(cfg Config) int {
 		cfg.Stdin = os.Stdin
 	}
 	if len(cfg.Args) == 0 {
-		fmt.Fprintln(errw, "usage: away <target> [VAR=value ...] | away <subcommand> (see away-spec.md section 3)")
+		fmt.Fprintln(errw, "usage: away <target> [VAR=value ...] | away <subcommand> (see away-spec.md section 3; run: away help)")
 		return ExitUsage
+	}
+	// Global synonyms (owner request, 2026-12-12): -h/--help/help print
+	// the same help and exit 0; -V/--version print the version line.
+	switch cmd := cfg.Args[0]; cmd {
+	case "help", "-h", "--help":
+		printHelp(out)
+		return ExitOK
+	case "-V", "--version":
+		printVersion(out, cfg.Version)
+		return ExitOK
 	}
 	cmd := cfg.Args[0]
 	rest := cfg.Args[1:]
@@ -113,7 +126,7 @@ func Main(cfg Config) int {
 	case "disable":
 		return runDisable(cfg, out, errw, rest)
 	case "tick-all":
-		return runTickAll(ctx, cfg, out, errw)
+		return runTickAll(ctx, cfg, out, errw, rest)
 	case "stop":
 		// Wave E seam: routing exists; the implementation does not.
 		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")
