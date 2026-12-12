@@ -80,7 +80,10 @@ func cancelJob(st *store.Store, id string, by string) (job.Job, error) {
 			if cur[i].ID != id {
 				continue
 			}
-			if cur[i].State.Terminal() {
+			switch cur[i].State {
+			case job.StateDone, job.StateCancelled, job.StateRejected:
+				// Genuinely finished; `failed` and `stalled` stay
+				// cancellable (section 3.2 lists failed as cancellable).
 				return nil, fmt.Errorf("job %s is already %s", id, cur[i].State)
 			}
 			cur[i].State = job.StateCancelled
@@ -198,6 +201,12 @@ func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, tim
 		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
 		return ExitTimeout
 	}
+	return applyParsedSelection(st, list, line, out, errw)
+}
+
+// applyParsedSelection cancels the listed jobs selected by the parsed
+// selection line; a failed line does not stop the others (exit 1 if any).
+func applyParsedSelection(st *store.Store, list []job.Job, line string, out, errw io.Writer) int {
 	nums, err := ParseSelection(line)
 	if err != nil {
 		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
