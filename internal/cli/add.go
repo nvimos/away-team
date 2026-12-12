@@ -1,9 +1,15 @@
-// add: admission per away-spec.md section 4, in the owner-mandated order:
-// folder+Makefile check, make target existence (make -pn), variable
-// normalization via internal/makefile, long-path WARN only, then the probe.
-// The probe calls internal/runner.Run directly with DRY=1 and the 5-minute
-// probe cap — not the job.Runner adapter (the adapter's lossy mapping is for
-// the supervisor, not admission).
+// add: admission per away-spec.md section 4, owner decisions D36/D37
+// (2026-12-12): folder+Makefile check, target existence via `make -pn`,
+// then count seeding from a literal `remaining` target. Variables are
+// stored verbatim (D36: away cannot assume the Makefile default is
+// right; arbitrary VAR=value pairs are accepted and passed on the make
+// command line at run time); malformed VAR args (no `=`) are usage
+// errors as before. add NEVER runs the job target (D37: a batch can
+// run for hours and admission cannot wait) — the old probe path is
+// gone; last_count is seeded by running the `remaining` polling target
+// when the Makefile defines it as a literal, variable-free rule
+// (section 4.4 status-line regex, ~60 s cap; failure or timeout means
+// a count-less job, never a rejection).
 package cli
 
 import (
@@ -12,6 +18,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -24,16 +32,14 @@ import (
 	"away/internal/store"
 )
 
-// probeCap is the fixed 5-minute probe timeout (spec section 4.4). A
-// var seam so tests can shorten it instead of waiting 5 minutes.
-var probeCap = 5 * time.Minute
+// remainingCap bounds the count-seeding run of the `remaining` polling
+// target (D37): a quick cap so a broken remaining rule cannot stall
+// admission. A timeout or failure means no count, not a rejection.
+var remainingCap = 60 * time.Second
 
-// probeRun runs the probe (runner.Run, D33) behind a var seam so probe
-// classification tests can fabricate cap/cancel/kill-failed outcomes
-// deterministically.
-var probeRun = runner.Run
-
-// rejection is unused placeholder removal (rejections are plain strings).
+// remainingRun runs the `remaining` target (runner.Run) behind a var
+// seam so count-seeding tests can fabricate outcomes deterministically.
+var remainingRun = runner.Run
 
 // defaultMaxRunSeconds is the spec section 5 per-run cap default
 // (20 minutes). An explicit --max-run 0 stores 0 = no cap; unset must
@@ -175,50 +181,6 @@ func interrupted(ctx context.Context) bool {
 	return errors.Is(ctx.Err(), context.Canceled)
 }
 
-// classifyProbe maps a probe outcome to a rejection reason and exit
-// code (spec section 3: 130 = Ctrl-C, 3 = probe timeout). ExitSignal
-// means interrupted: the caller persists nothing and prints no
-// rejection. Classification uses only the runner's confirmed KilledBy
-// and errors.Is(err, runner.ErrKillFailed) — never substring matching
-// on error text, and never an inferred killed_by (spec section 9: a
-// kill is recorded only when confirmed; ErrKillFailed leaves
-// Killed/KilledBy unset by design and is its own infra rejection,
-// never a fabricated "probe timed out").
-func classifyProbe(ctx context.Context, res runner.RunResult, err error) (string, int) {
-	if interrupted(ctx) {
-		return "", ExitSignal
-	}
-	if err != nil {
-		switch {
-		case errors.Is(err, runner.ErrKillFailed):
-			return fmt.Sprintf("probe kill attempted but not confirmed: %v", err), ExitRejected
-		case res.KilledBy == runner.KilledByCancel:
-			return "", ExitSignal
-		case res.KilledBy == runner.KilledByCap:
-			return fmt.Sprintf("probe timed out after %s", probeCap), ExitTimeout
-		default:
-			return fmt.Sprintf("probe could not start: %v", err), ExitRejected
-		}
-	}
-	switch {
-	case res.KilledBy == runner.KilledByCancel:
-		return "", ExitSignal
-	case res.KilledBy == runner.KilledByCap:
-		return fmt.Sprintf("probe timed out after %s", probeCap), ExitTimeout
-	case res.Killed:
-		// Killed with no confirmed cause: the runner invariant says
-		// this cannot happen; never infer a timeout from it.
-		return "probe killed with unconfirmed cause", ExitRejected
-	case res.ExitCode != 0:
-		return fmt.Sprintf("probe exited %d: %s", res.ExitCode, strings.Join(res.Tail, "; ")), ExitRejected
-	case res.Remaining == "unknown":
-		return "probe printed no \"remaining work = yes|no\" status line", ExitRejected
-	case res.Remaining == "no":
-		return fmt.Sprintf("probe reported no remaining work (count=%d)", derefOrZero(res.Count)), ExitRejected
-	}
-	return "", ExitOK
-}
-
 // admit runs the admission steps in order. On rejection it writes a
 // rejected record when a folder+target identity exists, and returns the
 // reason plus an exit code. On acceptance it returns the job (state unset;
@@ -277,36 +239,16 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return fail("no Makefile in folder (looked for GNUmakefile, makefile, Makefile)", ExitRejected)
 	}
 
-	// Job identity (spec section 4.1) is over normalized vars, so
-	// discover + normalize as soon as a Makefile is available — before
-	// the target check can reject — and let early rejections persist
-	// under the normalized identity. Errors are deferred and reported
-	// after the target check, preserving the previous reporting order
-	// (target errors win over discovery/normalization errors).
-	//
-	// Identity deferral, explicitly: where normalization is impossible
-	// (no folder/Makefile above, or discovery/normalization itself
-	// fails, e.g. an unknown variable), the rejected record persists
-	// under the raw user vars because the Makefile spelling is
-	// unknowable without a successful discovery. A later re-add that
-	// reaches normalization computes the normalized id, so fixing the
-	// folder/Makefile and re-adding may orphan a record persisted
-	// under a deferred (raw-vars) identity. Persisting the rejection
-	// under the deferred identity is kept — rather than dropping the
-	// record — because failed admissions are expected to leave a
-	// rejected record (existing store consumers rely on it).
-	disc, discErr := makefile.Discover(ctx, folder, "")
-	var normErr error
-	if discErr == nil {
-		var norm map[string]string
-		norm, normErr = makefile.NormalizeVars(a.vars, disc)
-		if normErr == nil {
-			j.Vars = norm
-		}
-	}
+	// D36: user variables are stored verbatim (only DRY is stripped,
+	// spec section 4.1: DRY is never stored). No Makefile-spelling
+	// normalization and no unknown-variable rejection: away cannot
+	// assume the Makefile default is right, and make receives the vars
+	// on its command line at run time (spec section 5).
+	j.Vars = userVars(a.vars)
 
 	// Step 2 (owner order): target existence via make -pn, classified by
-	// exit code only.
+	// exit code only. Reject only when the target does not exist (D37
+	// step 1); the job's own target is never run here (D37 step 3).
 	exists, err := makefile.CheckTarget(ctx, folder, "", a.target)
 	if err != nil {
 		return fail(fmt.Sprintf("target check failed: %v", err), ExitRejected)
@@ -314,47 +256,94 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	if !exists {
 		return fail(fmt.Sprintf("target %q has no rule in the Makefile", a.target), ExitRejected)
 	}
-	if discErr != nil {
-		return fail(fmt.Sprintf("variable discovery failed: %v", discErr), ExitRejected)
-	}
-	if normErr != nil {
-		return fail(normErr.Error(), ExitRejected)
-	}
 
-	// Step 5: the probe — `make <target> <normalized vars> DRY=1` under a
-	// 5-minute cap, run directly through runner.Run (not the job.Runner
-	// adapter). TODO(wave B/D seams): the 20s/60s progress markers and
-	// the snapshot tripwire (directory mtimes + file count) belong to the
-	// runner/probe layer and are not wired yet; the probe here relies on
-	// the runner's status-line parse (D1) only.
-	res, err := probeRun(ctx, runner.Options{
-		Dir:    folder,
-		Target: a.target,
-		Vars:   runner.SortedVars(j.Vars),
-		Probe:  true,
-		Cap:    probeCap,
-	})
-	reason, pcode := classifyProbe(ctx, res, err)
-	if pcode == ExitSignal {
-		return nil, "", ExitSignal
+	// D37 step 2 (count seeding, keeping D35c's spirit): when the
+	// Makefile defines a literal `remaining` polling target, run it
+	// (cheap, no batch work) and seed last_count from its count via the
+	// full section 4.4 status-line regex. No remaining target, a failed
+	// run, or a timeout leaves the job count-less (last_count nil) —
+	// never a rejection.
+	if c, ok := remainingCount(ctx, folder); ok {
+		j.LastCount = &c
 	}
-	if reason != "" {
-		return fail(reason, pcode)
+	if interrupted(ctx) {
+		return nil, "", ExitSignal
 	}
 
 	// --max-run already validated above.
 
-	// D35c: seed last_count from the probe's count so counted jobs
-	// and count-less jobs stall on the same run count (otherwise the
-	// first real run silently becomes a free baseline and counted
-	// jobs stall one run late). The probe count was previously
-	// discarded here.
-	if res.Count != nil {
-		c := *res.Count
-		j.LastCount = &c
-	}
-
 	return j, "", ExitOK
+}
+
+// userVars returns a copy of the parsed VAR=value pairs with DRY (any
+// case) removed. Everything else is kept verbatim (D36).
+func userVars(vars map[string]string) map[string]string {
+	out := make(map[string]string, len(vars))
+	for k, v := range vars {
+		if makefile.IsDryName(k) {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// remainingTargetIsLiteral reports whether one of the Makefile-set files
+// defines a literal, variable-free `remaining` rule (a column-0
+// `remaining:` line, recipes and comments excluded). D37 step 2 guards
+// the seeding run against targets that only exist through variable
+// expansion or pattern rules, which away cannot invoke safely bare.
+// Includes are not followed (documented makefile-package limitation);
+// a false negative only costs the count, a false positive is caught by
+// the run below failing (also count-less).
+func remainingTargetIsLiteral(folder string) bool {
+	for _, name := range makefile.MakefileNames {
+		data, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // fixed names joined to the job folder
+		if err != nil {
+			continue
+		}
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSuffix(raw, "\r")
+			if strings.HasPrefix(line, "\t") {
+				continue // recipe line
+			}
+			if idx := strings.Index(line, "#"); idx >= 0 {
+				line = line[:idx]
+			}
+			if remainingRuleRe.MatchString(line) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// remainingRuleRe matches a literal `remaining` rule header at column 0.
+var remainingRuleRe = regexp.MustCompile(`^remaining\s*:`)
+
+// remainingCount runs the `remaining` polling target and returns its
+// count. Any failure — make could not start, the run failed, it was
+// killed by the ~60 s cap, or no status line printed — is count-less
+// (ok=false), never an error and never a rejection (D37 step 2).
+func remainingCount(ctx context.Context, folder string) (int, bool) {
+	if !remainingTargetIsLiteral(folder) {
+		return 0, false
+	}
+	res, err := remainingRun(ctx, runner.Options{
+		Dir:    folder,
+		Target: "remaining",
+		Cap:    remainingCap,
+	})
+	if err != nil {
+		return 0, false
+	}
+	if res.KilledBy == runner.KilledByCap || res.Killed {
+		return 0, false
+	}
+	if res.Count != nil {
+		return *res.Count, true
+	}
+	return 0, false
 }
 
 // rejectReason stores a rejected record for the identity (best effort: a
@@ -387,13 +376,6 @@ func rejectReason(st *store.Store, j *job.Job, reason string) string {
 		}
 	}
 	return reason
-}
-
-func derefOrZero(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
 }
 
 // sortedVarString renders vars for list output.
