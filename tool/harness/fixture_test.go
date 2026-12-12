@@ -36,6 +36,19 @@ func runMake(t *testing.T, dir string, dry bool, ctx context.Context) runResult 
 	}
 	cmd := exec.Command("make", args...)
 	cmd.Dir = dir
+	// D5 strip list: inherited make state must not alter fixture runs (a
+	// stray -n in MAKEFLAGS would turn a "real" run into a no-op). The
+	// environment is set explicitly, not inherited by default.
+	env := []string{}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "MAKEFLAGS", "MFLAGS", "MAKELEVEL":
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = env
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	if err := cmd.Start(); err != nil {
