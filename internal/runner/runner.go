@@ -15,7 +15,6 @@
 package runner
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -107,17 +106,20 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	cmd.Dir = opts.Dir
 	cmd.Env = scrubEnv(opts.Env)
 	cmd.Stdin = nil // no real input injection: make reads nothing from away
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return RunResult{}, fmt.Errorf("%w: %v", ErrIncomplete, err)
-	}
-	cmd.Stderr = cmd.Stdout // combined capture
+	// Combined capture: os/exec copies both streams into one buffer on its
+	// own goroutines, which WaitDelay bounds even when a hung grandchild
+	// keeps the pipe open (D22).
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
 	setSysProcAttr(cmd)
 	cmd.WaitDelay = WaitDelay
 
 	res := RunResult{ExitCode: -1, Remaining: "unknown"}
 	start := time.Now()
 
+	// The kill watcher is always armed: it fires on the per-run cap
+	// deadline and on caller cancellation alike.
 	runCtx := ctx
 	var cancel context.CancelFunc
 	capped := opts.Cap > 0
@@ -130,46 +132,27 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		return RunResult{}, fmt.Errorf("%w: %v", ErrIncomplete, err)
 	}
 
-	// Output is consumed on this goroutine so a full pipe never blocks make.
-	var buf bytes.Buffer
-	lineCh := make(chan string, 64)
+	watchDone := make(chan struct{})
 	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for sc.Scan() {
-			line := strings.TrimRight(sc.Text(), "\r")
-			lineCh <- line
+		defer close(watchDone)
+		<-runCtx.Done()
+		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			killTree(cmd, &res, KilledByCap)
+		} else {
+			killTree(cmd, &res, KilledByCancel)
 		}
-		close(lineCh)
 	}()
-	drain := func() {
-		for line := range lineCh {
-			buf.WriteString(line)
-			buf.WriteByte('\n')
-			noteLine(&res, line)
-		}
-	}
-
-	killed := make(chan struct{})
-	if capped {
-		go func() {
-			<-runCtx.Done()
-			select {
-			case <-killed:
-			default:
-				if errors.Is(runCtx.Err(), context.DeadlineExceeded) &&
-					ctx.Err() == nil {
-					killTree(cmd, &res, KilledByCap)
-				} else if runCtx.Err() != nil {
-					killTree(cmd, &res, KilledByCancel)
-				}
-				close(killed)
-			}
-		}()
-	}
 
 	waitErr := cmd.Wait()
-	drain()
+	// Wait returns as soon as the process dies, possibly before the watcher
+	// has finished recording the kill; when the context fired, give the
+	// watcher a bounded window to record it.
+	if runCtx.Err() != nil {
+		select {
+		case <-watchDone:
+		case <-time.After(10 * time.Second):
+		}
+	}
 	res.Duration = time.Since(start)
 
 	if waitErr != nil {
@@ -177,22 +160,44 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		if errors.As(waitErr, &ee) {
 			res.ExitCode = ee.ExitCode()
 		}
-		// A killed run or a drained-after-kill pipe surfaces as
-		// "signal: killed" (exit -1) or ErrWaitDelay; neither is an error
-		// when away did the killing (D22).
+		// A killed run surfaces as "signal: killed"/taskkill's exit code or
+		// ErrWaitDelay; neither is an error when away did the killing (D22).
 		if !res.Killed && !errors.Is(waitErr, exec.ErrWaitDelay) &&
 			ctx.Err() == nil && capped && runCtx.Err() != nil {
-			// Timeout raced Wait: mark the kill the watcher may have missed.
+			// Deadline raced Wait: mark the kill the watcher may have missed.
 			res.Killed = true
 			res.KilledBy = KilledByCap
 		}
-		if !res.Killed && waitErr != nil && res.ExitCode < 0 && !errors.Is(waitErr, exec.ErrWaitDelay) {
+		if !res.Killed && res.ExitCode < 0 && !errors.Is(waitErr, exec.ErrWaitDelay) {
 			return res, waitErr
 		}
 	} else {
 		res.ExitCode = 0
 	}
+
+	// Parse and tail from the captured output after Wait: with Stdout/Stderr
+	// writers, Wait guarantees the copy is complete.
+	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\r\n"), "\n") {
+		noteLine(&res, strings.TrimRight(line, "\r"))
+	}
+	res.Tail = tailLines(buf.String(), 10)
 	return res, nil
+}
+
+// tailLines returns the last n non-ragged lines of s, with \r trimmed.
+func tailLines(s string, n int) []string {
+	s = strings.TrimRight(s, "\r\n")
+	if s == "" {
+		return nil
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, "\r")
+	}
+	return lines
 }
 
 // killTree kills the whole process tree behind cmd and records the kill.
@@ -239,7 +244,26 @@ func scrubEnv(env []string) []string {
 		}
 		stripped = append(stripped, e)
 	}
+	if runtimeGOOS == "windows" {
+		// A Windows child without SystemRoot/SystemDrive hangs at startup.
+		stripped = ensureEnv(stripped, "SystemRoot")
+		stripped = ensureEnv(stripped, "SystemDrive")
+	}
 	return stripped
+}
+
+// ensureEnv copies name from the current environment when env lacks it.
+func ensureEnv(env []string, name string) []string {
+	prefix := name + "="
+	for _, e := range env {
+		if strings.HasPrefix(strings.ToLower(e), strings.ToLower(prefix)) {
+			return env
+		}
+	}
+	if v := os.Getenv(name); v != "" {
+		return append(env, prefix+v)
+	}
+	return env
 }
 
 // SortedVars renders a job's variables as normalized VAR=value arguments in
