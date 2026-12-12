@@ -27,9 +27,10 @@
 // caller's context is honoured between jobs and before each start.
 //
 // Test-only seam (D32): when the environment variable AWAY_FAKE_IDLE=1 is
-// set, the CLI wires a FakeIdleSource that always reports idle, so the tick
-// start gate passes without real input. Production code ignores the
-// variable; the seam exists only for tests and the e2e harness.
+// set, the CLI (internal/cli) wires a FakeIdleSource that always reports
+// idle, so the tick start gate passes without real input. The variable
+// is honoured only at that CLI seam; the seam exists for tests and the
+// e2e harness. Without it the CLI wires fail-closed placeholders (D35b).
 //
 // All persisted timestamps are UTC (D14).
 package tick
@@ -291,18 +292,21 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	}
 
 	// Power start gate (§7.1): on battery below 35% (and not charging,
-	// and percent known) no run starts. Unknown power is no restriction.
+	// and percent known) no run starts. Unknown power (255/unreadable
+	// reported via Unknown) is no restriction. A checker ERROR is
+	// different from an unknown reading: fail closed and stop the
+	// cycle (D35b) rather than falling through to an ungated run.
 	if opts.Power != nil {
 		ps, err := opts.Power.Status()
 		if err != nil {
 			opts.logf("gate_power_error", j.ID, job.KV{Key: "error", Value: err.Error()})
-		} else {
-			allowed := ps.OnAC || ps.Charging || ps.Unknown || ps.Percent >= 35
-			opts.logf("gate_power", j.ID, job.KV{Key: "allowed", Value: fmt.Sprint(allowed)},
-				job.KV{Key: "percent", Value: fmt.Sprint(ps.Percent)})
-			if !allowed {
-				return true, false, nil // battery floor: stop the cycle
-			}
+			return true, false, nil
+		}
+		allowed := ps.OnAC || ps.Charging || ps.Unknown || ps.Percent >= 35
+		opts.logf("gate_power", j.ID, job.KV{Key: "allowed", Value: fmt.Sprint(allowed)},
+			job.KV{Key: "percent", Value: fmt.Sprint(ps.Percent)})
+		if !allowed {
+			return true, false, nil // battery floor: stop the cycle
 		}
 	}
 

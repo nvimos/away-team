@@ -395,6 +395,36 @@ func TestRunGatesStopThePass(t *testing.T) {
 	}
 }
 
+type errPower struct{}
+
+func (errPower) Status() (job.PowerStatus, error) {
+	return job.PowerStatus{}, errors.New("checker offline")
+}
+
+// TestRunPowerErrorFailsClosed pins D35b: a power-checker error (as
+// opposed to a successful Unknown/255 reading) blocks the run instead
+// of falling through open.
+func TestRunPowerErrorFailsClosed(t *testing.T) {
+	j := activeJob(t, "pwerr001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	called := false
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: errPower{}, SettleDelay: time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			called = true
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("runner ran despite a power-checker error (must fail closed)")
+	}
+	if got := findJob(t, st, j.ID); got.LastRun != nil || got.State != job.StateActive {
+		t.Fatalf("job = %+v, want untouched active", got)
+	}
+}
+
 func TestRunContextCancellationHonoured(t *testing.T) {
 	j := activeJob(t, "ctx00001")
 	st, stored := newTestStore(t, j)

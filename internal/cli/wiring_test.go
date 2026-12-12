@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"away/internal/job"
 	"away/internal/store"
@@ -86,6 +89,45 @@ func TestTickAllSecondInstanceRefuses(t *testing.T) {
 	}
 }
 
+// TestTickAllProductionGatesFailClosed pins D35b through the real
+// CLI path: without AWAY_FAKE_IDLE the wired placeholders block the
+// run (job untouched) and the start is logged as gate_unwired.
+func TestTickAllProductionGatesFailClosed(t *testing.T) {
+	t.Setenv("AWAY_FAKE_IDLE", "")
+	stateDir := t.TempDir()
+	jobDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(jobDir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{Dir: stateDir}
+	seeded, _, err := st.Add(job.Job{
+		Dir: jobDir, Target: "all", State: job.StateActive, Created: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	cfg := Config{Args: []string{"tick-all"}, StateDir: stateDir, Stdout: &out, Stderr: &errw, Context: context.Background()}
+	if got := Main(cfg); got != ExitOK {
+		t.Fatalf("tick-all exit = %d, want %d (stderr %s)", got, ExitOK, errw.String())
+	}
+	jobs, err := st.Load()
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("load: %v (%+v)", err, jobs)
+	}
+	got := jobs[0]
+	if got.ID != seeded.ID || got.State != job.StateActive || got.LastRun != nil {
+		t.Fatalf("job = %+v, want untouched active (fail-closed placeholders must not run it)", got)
+	}
+	logData, err := os.ReadFile(filepath.Join(stateDir, "away.log"))
+	if err != nil {
+		t.Fatalf("read away.log: %v", err)
+	}
+	if !strings.Contains(string(logData), "gate_unwired") {
+		t.Fatalf("away.log lacks the gate_unwired start line:\n%s", logData)
+	}
+}
+
 func TestTickAllCtxCancelledIs130(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -105,8 +147,25 @@ func TestIdleSourceFakeEnv(t *testing.T) {
 	if idle.LastRealInput().IsZero() {
 		t.Fatal("fake idle must report a non-zero past timestamp")
 	}
+	// D35b: without the seam the placeholders fail closed — zero-time
+	// idle (never "idle") and a power checker that errors, never an
+	// open nil gate.
 	t.Setenv("AWAY_FAKE_IDLE", "")
-	if idleSource() != nil {
-		t.Fatal("without AWAY_FAKE_IDLE the idle seam stays open for wave E")
+	idle = idleSource()
+	if idle == nil {
+		t.Fatal("without AWAY_FAKE_IDLE the idle placeholder must be wired (fail-closed), got nil")
+	}
+	if !idle.LastRealInput().IsZero() {
+		t.Fatal("placeholder idle must report zero time (unknown -> fails closed)")
+	}
+	pw := powerSource(nil)
+	if _, err := pw.Status(); err == nil {
+		t.Fatal("placeholder power checker must error (fail-closed), got nil error")
+	}
+	// Under the seam the fake power checker allows runs (harness).
+	t.Setenv("AWAY_FAKE_IDLE", "1")
+	ps, err := powerSource(nil).Status()
+	if err != nil || !ps.OnAC {
+		t.Fatalf("fake power under AWAY_FAKE_IDLE = %+v, %v; want on-AC allow", ps, err)
 	}
 }
