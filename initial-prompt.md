@@ -560,6 +560,13 @@ Binding for the PM and every agent. Every spawn prompt repeats the report duty.
   (PM records durations in `progress.md` instead — the cheap version), the meta repo's
   auto-push rule, "work directly on main, no branches" (superseded here: multi-agent forks
   are the whole point), audible-wizard (only if the owner asks at a batch boundary).
+- **Owner rule (2026-12-12) — no scripting for text edits, ever.** Agents must not use Python,
+  heredocs, sed/side-effect scripts, or any interpreter round-trip to edit or create text files:
+  use the editor tools (read + edit + write). A heredoc always feels like a good option; it is
+  not one. Text-file edits take seconds; a hung interpreter takes minutes and has stalled this
+  project repeatedly. If a change seems to need a script (mechanical change over many files),
+  ask the PM first. Every shell command runs with a timeout well under the tool maximum; a
+  command that can hang gets `timeout --foreground`, never a bare call.
 
 ---
 
