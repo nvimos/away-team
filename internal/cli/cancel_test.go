@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,112 @@ func TestCancelInteractiveSelectionBad(t *testing.T) {
 	}
 	if !strings.Contains(errw.String(), "no such line 99") {
 		t.Fatalf("stderr = %q", errw.String())
+	}
+}
+
+// firstCancellableID returns the id of the first job `cancel -i` would
+// list (store order, cancellable states only).
+func firstCancellableID(t *testing.T, st *store.Store) string {
+	t.Helper()
+	jobs, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range jobs {
+		if cancellableStates[j.State] {
+			return j.ID
+		}
+	}
+	t.Fatal("no cancellable job seeded")
+	return ""
+}
+
+// forceTTYGate makes the interactive gate pass: a pipe is not a TTY, but
+// the pipe integration tests must still reach the read/parse path. The
+// production gate (isTTY) is unchanged and covered by the non-TTY tests.
+func forceTTYGate(t *testing.T) {
+	t.Helper()
+	old := stdinIsTTY
+	stdinIsTTY = func(io.Reader) bool { return true }
+	t.Cleanup(func() { stdinIsTTY = old })
+}
+
+func stateOf(t *testing.T, st *store.Store, id string) job.State {
+	t.Helper()
+	jobs, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range jobs {
+		if j.ID == id {
+			return j.State
+		}
+	}
+	t.Fatalf("job %s not in store", id)
+	return ""
+}
+
+// TestCancelInteractiveThroughStdinPipe drives `cancel -i` end to end
+// through Main with a real *os.File pipe as stdin and a CRLF-terminated
+// selection line (what a Windows console sends on Enter).
+func TestCancelInteractiveThroughStdinPipe(t *testing.T) {
+	st, _, _, _ := seedJobs(t)
+	wantID := firstCancellableID(t, st)
+	forceTTYGate(t)
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := w.WriteString("1\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	code, out, errw := runMain(Config{StateDir: st.Dir, Stdin: r}, "cancel", "-i", "-t", "5s")
+	if code != ExitOK {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitOK, errw.String())
+	}
+	if !strings.Contains(out.String(), "cancelled "+wantID) {
+		t.Fatalf("out = %q, want cancellation of %s", out.String(), wantID)
+	}
+	if got := stateOf(t, st, wantID); got != job.StateCancelled {
+		t.Fatalf("first listed job state = %s, want cancelled", got)
+	}
+}
+
+// TestMainDefaultsStdinToOsStdin pins the production wiring: with no
+// Stdin in Config, Main defaults it to os.Stdin (and cmd/away passes
+// os.Stdin explicitly), so `away cancel -i` can read the terminal.
+func TestMainDefaultsStdinToOsStdin(t *testing.T) {
+	st, _, _, _ := seedJobs(t)
+	wantID := firstCancellableID(t, st)
+	forceTTYGate(t)
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := w.WriteString("1\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	oldStdin := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = oldStdin })
+
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "cancel", "-i", "-t", "5s")
+	if code != ExitOK {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitOK, errw.String())
+	}
+	if !strings.Contains(out.String(), "cancelled "+wantID) {
+		t.Fatalf("out = %q, want cancellation of %s", out.String(), wantID)
+	}
+	if got := stateOf(t, st, wantID); got != job.StateCancelled {
+		t.Fatalf("first listed job state = %s, want cancelled", got)
 	}
 }
 

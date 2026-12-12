@@ -71,6 +71,9 @@ func Main(cfg Config) int {
 	if errw == nil {
 		errw = os.Stderr
 	}
+	if cfg.Stdin == nil {
+		cfg.Stdin = os.Stdin
+	}
 	if len(cfg.Args) == 0 {
 		fmt.Fprintln(errw, "usage: away <target> [VAR=value ...] | away <subcommand> (see away-spec.md section 3)")
 		return ExitUsage

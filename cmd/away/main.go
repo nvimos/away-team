@@ -22,7 +22,7 @@ func main() {
 		case <-done:
 		}
 	}()
-	code := cli.Main(cli.Config{Args: os.Args[1:], Context: ctx})
+	code := cli.Main(cli.Config{Args: os.Args[1:], Context: ctx, Stdin: os.Stdin})
 	close(done)
 	os.Exit(code)
 }

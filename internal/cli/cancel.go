@@ -190,7 +190,7 @@ func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, tim
 	}
 	fmt.Fprintf(out, "cancel which? (e.g. 1-4, 2,3 10-20; timeout %s) ", dur.Duration{Seconds: int64(timeout / time.Second)}.String())
 
-	if !isTTY(cfg.Stdin) {
+	if !stdinIsTTY(cfg.Stdin) {
 		// Section 3.2: non-TTY stdin exits immediately with an error.
 		fmt.Fprintln(errw, "away cancel -i: stdin is not a terminal (interactive selection needs a TTY)")
 		return ExitTimeout
@@ -232,6 +232,11 @@ func applyParsedSelection(st *store.Store, list []job.Job, line string, out, err
 	}
 	return ExitOK
 }
+
+// stdinIsTTY is the TTY gate for `cancel -i`, as a var so tests can
+// drive the interactive flow over a real pipe (CI hosts have no TTY).
+// Production always uses isTTY.
+var stdinIsTTY = isTTY
 
 // isTTY reports whether r is an interactive terminal. A nil reader is
 // treated as non-interactive.

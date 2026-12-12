@@ -8,16 +8,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ParseSelection parses a selection string into 1-based line numbers.
-// Tokens are separated by commas and/or spaces; each token is a single
-// number or an inclusive range N-M (M<N is normalized). Anything else,
-// zero, or a malformed range is an error.
+// Tokens are separated by commas and/or whitespace (spaces, tabs, and
+// the CR/LF that terminates a line read from stdin, so an
+// Enter-terminated line parses exactly like a space-separated one);
+// each token is a single number or an inclusive range N-M (M<N is
+// normalized). Anything else, zero, or a malformed range is an error.
 func ParseSelection(s string) ([]int, error) {
 	var out []int
 	seen := map[int]bool{}
-	for _, tok := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+	for _, tok := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
 		if a, b, ok := strings.Cut(tok, "-"); ok {
 			lo, err1 := strconv.Atoi(a)
 			hi, err2 := strconv.Atoi(b)

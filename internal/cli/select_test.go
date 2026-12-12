@@ -27,6 +27,10 @@ func TestParseSelection(t *testing.T) {
 		{"trailing dash", "3-", nil, true},
 		{"negative", "-3", nil, true},
 		{"empty", "", nil, false}, // empty selection cancels nothing
+		{"newline terminated", "4\n", []int{4}, false},
+		{"CRLF terminated", "4\r\n", []int{4}, false},
+		{"newline as separator", "1 2\n3", []int{1, 2, 3}, false},
+		{"trailing spaces and CRLF", "1-2, 3 \r\n", []int{1, 2, 3}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
