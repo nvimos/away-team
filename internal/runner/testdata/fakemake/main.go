@@ -13,11 +13,15 @@
 //	FAKE_CHILD     set only in the spawned child (by execCommand)
 //	FAKE_HEARTBEAT in the child: append a tick every 50ms to this file
 //	               instead of sleeping silently (tree-death test)
+//	FAKE_HOLD_PIPE spawn the child with stdout/stderr inherited, so it
+//	               holds the output pipe after the parent exits
+//	               (ErrWaitDelay test); FAKE_CHILD_SLEEP is its sleep
 package main
 
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +54,12 @@ func main() {
 	if os.Getenv("FAKE_SPAWN") == "1" {
 		exe, err := os.Executable()
 		if err == nil {
-			cmd := execCommand(exe)
+			var cmd *exec.Cmd
+			if os.Getenv("FAKE_HOLD_PIPE") == "1" {
+				cmd = execCommandHold(exe)
+			} else {
+				cmd = execCommand(exe)
+			}
 			if cmd != nil {
 				_ = cmd.Start()
 			}
@@ -70,6 +79,24 @@ func main() {
 		}
 	}
 	os.Exit(code)
+}
+
+// execCommandHold builds a child that inherits this process's stdout and
+// stderr (the same pipes away is capturing), so the child keeps the pipe
+// open after the parent exits and Wait trips ErrWaitDelay (F6 test). The
+// child prints nothing and sleeps FAKE_CHILD_SLEEP seconds (default 3).
+func execCommandHold(exe string) *exec.Cmd {
+	sleep := os.Getenv("FAKE_CHILD_SLEEP")
+	if sleep == "" {
+		sleep = "3"
+	}
+	cmd := exec.Command(exe)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Env = append(os.Environ(),
+		"FAKE_SPAWN=0", "FAKE_HOLD_PIPE=0", "FAKE_SLEEP="+sleep,
+		"FAKE_LINES=", "FAKE_STDERR=", "FAKE_FLOOD=", "FAKE_EXIT=0")
+	return cmd
 }
 
 // sleepWithHeartbeat ticks into path every 50ms for the FAKE_SLEEP

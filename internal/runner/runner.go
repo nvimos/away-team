@@ -38,7 +38,9 @@ const (
 
 // WaitDelay bounds how long exec.Cmd.Wait waits for output pipes to drain
 // after the process exits, so a hung grandchild holding a pipe cannot block
-// shutdown (D22: ignore ErrWaitDelay when we killed it).
+// shutdown (D22). When it expires Wait returns exec.ErrWaitDelay; Run
+// preserves the leader's true exit code from ProcessState in that case
+// instead of losing it or reporting the run as a generic failure.
 const WaitDelay = 2 * time.Second
 
 // Options describe one run.
@@ -62,8 +64,9 @@ type Options struct {
 
 // RunResult reports the outcome of one run.
 type RunResult struct {
-	// ExitCode is the make exit code (-1 if the process was killed or never
-	// produced a wait status).
+	// ExitCode is the make exit code (-1 when no wait status was produced
+	// or the process died by signal, which is how a killed run reports on
+	// unix; windows killed runs report taskkill's exit code 1).
 	ExitCode int
 	// Killed reports whether away killed the process tree.
 	Killed bool
@@ -132,7 +135,9 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	}
 
 	if err := cmd.Start(); err != nil {
-		return RunResult{}, fmt.Errorf("%w: %v", ErrIncomplete, err)
+		// Keep the documented -1/unknown shape: a zero RunResult would
+		// look like a completed exit-0 run to a caller that ignores err.
+		return RunResult{ExitCode: -1, Remaining: "unknown"}, fmt.Errorf("%w: %v", ErrIncomplete, err)
 	}
 
 	watchDone := make(chan struct{})
@@ -158,35 +163,40 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	}
 	res.Duration = time.Since(start)
 
-	if waitErr != nil {
-		var ee *exec.ExitError
-		if errors.As(waitErr, &ee) {
-			res.ExitCode = ee.ExitCode()
-		}
-		// A killed run surfaces as "signal: killed"/taskkill's exit code or
-		// ErrWaitDelay; neither is an error when away did the killing (D22).
-		if !res.Killed && !errors.Is(waitErr, exec.ErrWaitDelay) &&
-			ctx.Err() == nil && capped && runCtx.Err() != nil {
-			// Deadline raced Wait: mark the kill the watcher may have missed.
-			res.Killed = true
-			res.KilledBy = KilledByCap
-		}
-		if !res.Killed && res.ExitCode < 0 && !errors.Is(waitErr, exec.ErrWaitDelay) {
-			return res, waitErr
-		}
-	} else {
+	// The true exit code comes from ProcessState whenever the leader was
+	// reaped — including the ErrWaitDelay case (the leader exited but a
+	// surviving grandchild held the output pipe past WaitDelay), where
+	// Wait returns no *exec.ExitError and the old code lost the code
+	// behind the initial -1 (F6).
+	if cmd.ProcessState != nil {
+		res.ExitCode = cmd.ProcessState.ExitCode()
+	} else if waitErr == nil {
 		res.ExitCode = 0
 	}
+	if waitErr != nil && !res.Killed && !errors.Is(waitErr, exec.ErrWaitDelay) &&
+		ctx.Err() == nil && capped && runCtx.Err() != nil {
+		// Deadline raced Wait: mark the kill the watcher may have missed.
+		res.Killed = true
+		res.KilledBy = KilledByCap
+	}
 
-	// Status and tail come from the bounded capture after Wait. The
-	// capture tracked the status line as lines completed; snapshot also
-	// considers an unterminated final line.
+	// Status and tail are always parsed, on every completed path
+	// (including ErrWaitDelay), so a partial result is never discarded
+	// by an early return. The capture tracked the status line as lines
+	// completed; snapshot also considers an unterminated final line.
 	output, rem, cnt, hasStatus := capture.snapshot()
 	if hasStatus {
 		res.Remaining = rem
 		res.Count = cnt
 	}
 	res.Tail = tailLines(output, 10)
+
+	// Only a wait that produced no status at all (and is not the
+	// ErrWaitDelay reap above) is an error; completed runs — nonzero
+	// exit, kill, ErrWaitDelay — return the result with a nil error.
+	if waitErr != nil && cmd.ProcessState == nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
+		return res, waitErr
+	}
 	return res, nil
 }
 
