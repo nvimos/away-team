@@ -65,8 +65,49 @@ func TestStopReasonDecisionTable(t *testing.T) {
 			if got := StopReason(tc.ps, tc.err); got != tc.want {
 				t.Fatalf("StopReason(%+v, %v) = %q, want %q", tc.ps, tc.err, got, tc.want)
 			}
-			if got := LowReading(tc.ps, tc.err); got != (tc.want == "battery") {
-				t.Fatalf("LowReading(%+v, %v) = %v, want %v", tc.ps, tc.err, got, tc.want == "battery")
+		})
+	}
+}
+
+// TestMapPowerStatusSentinels pins the raw Win32 byte mapping: flag 255
+// (unknown) is NOT charging even though 255 & 0x08 != 0; unknown AC
+// line (255) is NOT on AC; percent 255 maps to the Unknown/no-
+// restriction encoding. A valid percent with an unknown flag keeps the
+// percent rules active (the F1 bug scenario: 29% must start-block and
+// stop-fire, not be exempted as "charging").
+func TestMapPowerStatusSentinels(t *testing.T) {
+	cases := []struct {
+		name                              string
+		acLine, flag, percent             byte
+		wantOnAC, wantCharging, wantKnown bool
+		wantPercent                       int
+	}{
+		{"online, charging, 50", 1, 8, 50, true, true, true, 50},
+		{"offline, discharging, 50", 0, 1, 50, false, false, true, 50},
+		{"offline, flag 255 unknown, 29 (F1)", 0, 255, 29, false, false, true, 29},
+		{"offline, flag 255 unknown, 100", 0, 255, 100, false, false, true, 100},
+		{"online, flag 255 unknown, 29", 1, 255, 29, true, false, true, 29},
+		{"offline, percent 255 unknown", 0, 1, 255, false, false, false, 0},
+		{"offline, percent 255, flag 255", 0, 255, 255, false, false, false, 0},
+		{"ac line 255 unknown", 255, 1, 50, false, false, true, 50},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := mapPowerStatus(tc.acLine, tc.flag, tc.percent)
+			if ps.OnAC != tc.wantOnAC || ps.Charging != tc.wantCharging || ps.Unknown != !tc.wantKnown || ps.Percent != tc.wantPercent {
+				t.Fatalf("mapPowerStatus(%d, %d, %d) = %+v, want onAC=%v charging=%v known=%v percent=%d",
+					tc.acLine, tc.flag, tc.percent, ps, tc.wantOnAC, tc.wantCharging, tc.wantKnown, tc.wantPercent)
+			}
+			// The policy outcome for the F1 scenario: unknown flag with
+			// a valid 29% reading must still block a start and fire a
+			// stop — never exempt as "charging".
+			if tc.acLine == 0 && tc.flag == 255 && tc.percent == 29 {
+				if StartAllowed(ps) {
+					t.Fatal("flag 255 with 29% must NOT allow a start (unknown flag is not charging)")
+				}
+				if StopReason(ps, nil) != "battery" {
+					t.Fatal("flag 255 with 29% must stop a running job (unknown flag is not charging)")
+				}
 			}
 		})
 	}

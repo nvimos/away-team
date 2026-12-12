@@ -13,6 +13,9 @@ import (
 // syscall (no golang.org/x/sys dependency; go.mod stays dependency-free).
 type windowsChecker struct{}
 
+// checkerMode names the Windows implementation for gate_mode logging.
+func checkerMode() string { return "get_system_power_status" }
+
 var (
 	kernel32           = syscall.NewLazyDLL("kernel32.dll")
 	getSystemPowerStat = kernel32.NewProc("GetSystemPowerStatus")
@@ -29,8 +32,8 @@ type systemPowerStatus struct {
 	BatteryFullLifeTime uint32
 }
 
-// batteryCharging reports the win32 charging flag (BATTERY_FLAG_CHARGING = 8).
-func (s systemPowerStatus) batteryCharging() bool { return s.BatteryFlag&0x08 != 0 }
+// batteryCharging is gone: the flag/percent sentinel mapping lives in
+// mapPowerStatus (power.go), so the 255 cases are table-testable.
 
 // Status implements job.PowerChecker via GetSystemPowerStatus. A
 // percent of 255 (or a failed call) maps to job.PowerStatus.Unknown,
@@ -41,16 +44,7 @@ func (windowsChecker) Status() (job.PowerStatus, error) {
 	if r == 0 {
 		return job.PowerStatus{Unknown: true}, &unavailableError{cause: err}
 	}
-	ps := job.PowerStatus{
-		OnAC:     s.ACLineStatus == 1,
-		Charging: s.batteryCharging(),
-	}
-	if s.BatteryLifePercent <= 100 {
-		ps.Percent = int(s.BatteryLifePercent)
-	} else {
-		ps.Unknown = true // 255 = unknown: no restriction (spec section 7.1)
-	}
-	return ps, nil
+	return mapPowerStatus(s.ACLineStatus, s.BatteryFlag, s.BatteryLifePercent), nil
 }
 
 // unavailableError wraps the syscall error for the fail-closed gate log.

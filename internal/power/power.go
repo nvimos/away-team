@@ -36,6 +36,35 @@ const (
 // this error stops the cycle rather than allowing an ungated run.
 var ErrUnavailable = errors.New("power: power status unavailable on this platform")
 
+// mapPowerStatus is the pure Win32 SYSTEM_POWER_STATUS -> job.PowerStatus
+// mapping (extracted so the sentinel cases are table-testable on every
+// platform; power_windows.go calls it with the raw bytes).
+//
+// Sentinels, per the Win32 docs and spec section 7.1:
+//   - ACLineStatus 1 = online, 0 = offline, 255 = unknown. Unknown AC is
+//     deliberately NOT treated as AC: the "no restriction" exemption is
+//     for a confirmed AC/charging/unknown-percent reading, and erring
+//     toward on-battery is the safe direction for both the start and
+//     the stop rule.
+//   - BatteryFlag 8 = charging, 255 = unknown. 255 must NOT be read as
+//     a bitmask (255 & 0x08 != 0 would claim "confirmed charging" for
+//     an unknown flag); unknown flag means not charging, and the
+//     percent exemption below still applies.
+//   - BatteryLifePercent 255 = unknown percent -> Unknown (the frozen
+//     "no restriction" encoding).
+func mapPowerStatus(acLineStatus, batteryFlag, batteryLifePercent byte) job.PowerStatus {
+	ps := job.PowerStatus{
+		OnAC:     acLineStatus == 1,
+		Charging: batteryFlag != 255 && batteryFlag&0x08 != 0,
+	}
+	if batteryLifePercent <= 100 {
+		ps.Percent = int(batteryLifePercent)
+	} else {
+		ps.Unknown = true // 255 = unknown: no restriction (spec section 7.1)
+	}
+	return ps
+}
+
 // Checker is the production job.PowerChecker for the host OS.
 func Checker() job.PowerChecker {
 	if runtime.GOOS == "windows" {
@@ -43,6 +72,11 @@ func Checker() job.PowerChecker {
 	}
 	return stubChecker{}
 }
+
+// CheckerMode names the implementation Checker() wires on this host,
+// for the CLI's gate_mode log line. Reported by the platform file,
+// never derived from GOOS/env at the call site.
+func CheckerMode() string { return checkerMode() }
 
 // stubChecker is the non-Windows checker (D30): it reports Unknown,
 // which every consumer treats as "no restriction". Power policy stays
