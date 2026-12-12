@@ -1,0 +1,574 @@
+// Author: Muse Ember 1.1 Free (opencode/muse-ember-1.1-free)
+//
+// Package makefile discovers Makefile variable names for admission
+// (brief D14/D21): primarily via `make -pq` — never a bare `-p`, which
+// would also build the default target — parsed from the variable dump
+// with origin info, with a regex-over-file fallback used only when
+// make itself fails. Rejection of a user variable requires make to
+// report it undefined AND (on the fallback path) absent from the file
+// text; on the make path the dump is authoritative.
+//
+// Exit-code facts relied on (GNU make, verified against 4.4.1):
+//   - `make -pq` prints the full database, builds nothing, and exits
+//     1 when the default goal is out of date (the usual case),
+//     0 when up to date, 2 on error (a partial dump may still print).
+//     Discovery therefore accepts exit 0 or 1 with a parseable dump
+//     and treats exit >= 2 (or a spawn failure, or an unparseable dump)
+//     as make failure -> regex fallback.
+//   - `make -pn <target>` exits 0 when the target exists (recipes are
+//     printed, nothing runs) and 2 when it does not. Missing-rule
+//     classification uses ONLY the exit code, never localized text
+//     (stderr is quoted in errors for humans). Caveat: other make
+//     errors (e.g. a parse error) also exit 2 and would read as
+//     "missing"; run discovery first, which succeeds only on a
+//     parseable Makefile, before classifying a target.
+//
+// Discovery still evaluates $(shell ...) lines at parse time, exactly
+// like any make invocation: callers must run it inside the probe
+// tripwire (W2) and must not point it at an untrusted tree bare.
+// The default runner strips MAKEFLAGS/MFLAGS/MAKELEVEL/MAKE_TERMOUT/
+// MAKE_TERMERR (an inherited -n would corrupt results), keeps the
+// rest of the environment (env-only variables such as JOBS are
+// legitimately discoverable), and forces LC_ALL=C/LANGUAGE=C so dump
+// origin words ("environment", "makefile (from ...)") are stable.
+//
+// Known limitations (documented, pinned by tests):
+//   - Multi-line variable values in the dump: only the first line's
+//     name is reliably captured; the value is truncated there.
+//   - The regex fallback scans the Makefile set in the job folder
+//     only. It does not follow `include` directives (make -pq does),
+//     and does not see target-specific assignments ("tgt: VAR=v").
+//     That is the fallback path only; make success needs neither.
+package makefile
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Discovery sources.
+const (
+	SourceMake  = "make"
+	SourceRegex = "regex"
+)
+
+// Variable origins (normalized from the dump's origin comments).
+const (
+	OriginFile        = "file"
+	OriginEnvironment = "environment"
+	OriginCommandLine = "command line"
+	OriginOverride    = "override"
+	OriginDefault     = "default"
+	OriginAutomatic   = "automatic"
+	OriginInternal    = "internal" // bare "# makefile" entries (MAKEFLAGS...)
+	OriginUnknown     = ""
+)
+
+// VarInfo is one discovered variable.
+type VarInfo struct {
+	Name   string // Makefile spelling
+	Value  string // dump value (first line only; see limitations)
+	Origin string // one of the Origin* constants
+	Source string // e.g. "Makefile:3", "environment", raw origin text
+}
+
+// Discovery is the result of Discover.
+type Discovery struct {
+	Vars     []VarInfo // every discovered variable, sorted by name
+	Source   string    // SourceMake or SourceRegex
+	MakeExit int       // exit code of the make invocation (-1 if spawn failed); 0 for pure regex calls
+	Stderr   string    // make's stderr (capped), for the user-facing error text
+	MakeErr  error     // why make failed, when Source == SourceRegex (nil on the make path)
+}
+
+// internalNames are never user-matchable even when the dump classifies
+// them as file/environment (they describe this make run, not knobs).
+var internalNames = map[string]bool{
+	"MAKEFLAGS": true, "MFLAGS": true, "MAKELEVEL": true,
+	"GNUMAKEFLAGS": true, "MAKE_COMMAND": true, "MAKEFILE_LIST": true,
+	"CURDIR": true, "MAKE": true, "MAKE_TERMOUT": true, "MAKE_TERMERR": true,
+}
+
+// Matchable reports whether v is a user variable away may accept:
+// defined in a Makefile, on the command line, via override, or in the
+// environment — excluding dot-names, automatics, defaults and
+// make-internal names.
+func (v VarInfo) Matchable() bool {
+	if strings.HasPrefix(v.Name, ".") || internalNames[v.Name] {
+		return false
+	}
+	switch v.Origin {
+	case OriginFile, OriginEnvironment, OriginCommandLine, OriginOverride:
+		return true
+	}
+	return false
+}
+
+// MatchableVars returns the user-matchable subset of d.Vars.
+func (d Discovery) MatchableVars() []VarInfo {
+	var out []VarInfo
+	for _, v := range d.Vars {
+		if v.Matchable() {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// SortedNames returns the sorted matchable names (for error text).
+func (d Discovery) SortedNames() []string {
+	seen := map[string]bool{}
+	var names []string
+	for _, v := range d.MatchableVars() {
+		if !seen[v.Name] {
+			seen[v.Name] = true
+			names = append(names, v.Name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Lookup finds a variable by exact spelling first, else by a unique
+// case-insensitive match. Ambiguous fold matches return ok=false.
+func (d Discovery) Lookup(name string) (VarInfo, bool) {
+	var foldHit *VarInfo
+	for i := range d.Vars {
+		v := d.Vars[i]
+		if !v.Matchable() {
+			continue
+		}
+		if v.Name == name {
+			return v, true
+		}
+		if strings.EqualFold(v.Name, name) {
+			if foldHit != nil {
+				return VarInfo{}, false
+			}
+			hit := v
+			foldHit = &hit
+		}
+	}
+	if foldHit != nil {
+		return *foldHit, true
+	}
+	return VarInfo{}, false
+}
+
+// Runner executes make (or a fake in tests). Implementations report a
+// non-nil err ONLY for spawn failures; a process that ran and exited
+// nonzero returns err == nil with its exit code.
+type Runner interface {
+	Run(ctx context.Context, dir, exe string, args ...string) (stdout, stderr string, exitCode int, err error)
+}
+
+// execRunner is the real Runner.
+type execRunner struct{}
+
+func (execRunner) Run(ctx context.Context, dir, exe string, args ...string) (string, string, int, error) {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Dir = dir
+	cmd.Env = discoveryEnv()
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		if cmd.ProcessState != nil {
+			// Process ran and exited (possibly nonzero/signaled).
+			return outBuf.String(), errBuf.String(), cmd.ProcessState.ExitCode(), nil
+		}
+		return outBuf.String(), errBuf.String(), -1, err
+	}
+	return outBuf.String(), errBuf.String(), 0, nil
+}
+
+// discoveryEnv strips inherited make-control variables and pins the
+// locale so dump origin words stay English.
+func discoveryEnv() []string {
+	strip := map[string]bool{
+		"MAKEFLAGS": true, "MFLAGS": true, "MAKELEVEL": true,
+		"MAKE_TERMOUT": true, "MAKE_TERMERR": true,
+		"LC_ALL": true, "LANGUAGE": true,
+	}
+	out := make([]string, 0, 64)
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !strip[k] {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "LC_ALL=C", "LANGUAGE=C")
+}
+
+// Discover runs `make -pq` in dir via the real runner, falling back
+// to the regex file scan only when make fails. An empty makeExe means
+// "make" (resolved on PATH by exec). Caller duties: tripwire (see
+// package notes) and a live context.
+func Discover(ctx context.Context, dir, makeExe string) (Discovery, error) {
+	return DiscoverWithRunner(ctx, dir, makeExe, execRunner{})
+}
+
+// DiscoverWithRunner is Discover with an injected Runner (tests).
+func DiscoverWithRunner(ctx context.Context, dir, makeExe string, r Runner) (Discovery, error) {
+	if dir == "" {
+		return Discovery{}, fmt.Errorf("makefile: empty directory")
+	}
+	if r == nil {
+		r = execRunner{}
+	}
+	if makeExe == "" {
+		makeExe = "make"
+	}
+	stdout, stderr, code, rerr := r.Run(ctx, dir, makeExe, "-pq")
+	disc := Discovery{MakeExit: code, Stderr: truncate(stderr, 4096)}
+	if ctx.Err() != nil {
+		return Discovery{}, fmt.Errorf("makefile: discovery interrupted: %w", ctx.Err())
+	}
+	var makeErr error
+	if rerr != nil {
+		makeErr = fmt.Errorf("make -pq failed to run: %w", rerr)
+		disc.MakeExit = -1
+	} else if code != 0 && code != 1 {
+		makeErr = fmt.Errorf("make -pq exited %d", code)
+	}
+	if makeErr == nil {
+		vars, perr := ParseDump(stdout)
+		if perr != nil {
+			makeErr = fmt.Errorf("make -pq output unparseable: %v", perr)
+		} else {
+			sortVars(vars)
+			disc.Vars = vars
+			disc.Source = SourceMake
+			return disc, nil
+		}
+	}
+	// Make failed: regex fallback over the Makefile set.
+	disc.MakeErr = makeErr
+	scan, ferr := ScanFiles(dir)
+	if ferr != nil {
+		return Discovery{}, fmt.Errorf("makefile: %v; file scan fallback failed: %v", makeErr, ferr)
+	}
+	scan.MakeErr = makeErr
+	scan.MakeExit = disc.MakeExit
+	scan.Stderr = disc.Stderr
+	return scan, nil
+}
+
+func sortVars(vars []VarInfo) {
+	sort.SliceStable(vars, func(i, j int) bool {
+		if vars[i].Name != vars[j].Name {
+			return vars[i].Name < vars[j].Name
+		}
+		return vars[i].Origin < vars[j].Origin
+	})
+}
+
+func truncate(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > max {
+		return s[:max] + "...(truncated)"
+	}
+	return s
+}
+
+// ParseDump parses a `make -p` variable dump (the "# Variables"
+// section, up to the hash-table stats trailer). It returns variables
+// in dump order with normalized origins. An error is returned when no
+// Variables section is present at all.
+func ParseDump(out string) ([]VarInfo, error) {
+	varRe := regexp.MustCompile(`^(\S+)\s*(:=|=)\s?(.*)$`)
+	inVars := false
+	seenVars := false
+	pendingRaw := ""
+	pendingHas := false
+	var vars []VarInfo
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		t := strings.TrimSpace(line)
+		if !inVars {
+			if t == "# Variables" {
+				inVars = true
+				seenVars = true
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "# variable set hash-table stats") ||
+			strings.HasPrefix(t, "# Pattern-specific") {
+			break
+		}
+		if strings.HasPrefix(t, "#") {
+			pendingRaw = strings.TrimSpace(strings.TrimPrefix(t, "#"))
+			pendingHas = true
+			continue
+		}
+		if t == "" {
+			continue
+		}
+		m := varRe.FindStringSubmatch(line)
+		if m == nil {
+			pendingHas = false
+			continue
+		}
+		origin, source := OriginUnknown, ""
+		if pendingHas {
+			origin, source = classifyOrigin(pendingRaw)
+		}
+		vars = append(vars, VarInfo{Name: m[1], Value: m[3], Origin: origin, Source: source})
+		pendingHas = false
+	}
+	if !seenVars {
+		return nil, fmt.Errorf("makefile: no '# Variables' section in make dump")
+	}
+	return vars, nil
+}
+
+func classifyOrigin(raw string) (origin, source string) {
+	switch {
+	case strings.Contains(raw, "override"):
+		return OriginOverride, extractFrom(raw)
+	case strings.HasPrefix(raw, "environment"):
+		return OriginEnvironment, "environment"
+	case strings.HasPrefix(raw, "command line"):
+		return OriginCommandLine, "command line"
+	case strings.HasPrefix(raw, "automatic"):
+		return OriginAutomatic, "automatic"
+	case strings.HasPrefix(raw, "default"):
+		return OriginDefault, "default"
+	case strings.HasPrefix(raw, "makefile (from"):
+		return OriginFile, extractFrom(raw)
+	case raw == "makefile":
+		return OriginInternal, "makefile"
+	default:
+		return OriginUnknown, raw
+	}
+}
+
+// extractFrom turns "(from 'Makefile', line 3)" into "Makefile:3".
+// Anchored on "(from" because override origins quote their keyword
+// first: "'override' directive (from 'Makefile', line 6)".
+func extractFrom(raw string) string {
+	fromIdx := strings.Index(raw, "(from '")
+	if fromIdx < 0 {
+		return raw
+	}
+	rest := raw[fromIdx+len("(from '"):]
+	q2 := strings.IndexByte(rest, '\'')
+	if q2 < 0 {
+		return raw
+	}
+	file := rest[:q2]
+	tail := rest[q2+1:]
+	if _, line, ok := strings.Cut(tail, ", line "); ok {
+		line = strings.TrimSpace(line)
+		line = strings.TrimSuffix(line, ")")
+		return file + ":" + line
+	}
+	return file
+}
+
+// MakefileNames in GNU make precedence order.
+var MakefileNames = []string{"GNUmakefile", "makefile", "Makefile"}
+
+// FindMakefile returns the Makefile GNU make would read in dir.
+func FindMakefile(dir string) (string, error) {
+	for _, name := range MakefileNames {
+		p := filepath.Join(dir, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("makefile: no Makefile (looked for %s in %s)", strings.Join(MakefileNames, ", "), dir)
+}
+
+var (
+	assignRe = regexp.MustCompile(`^\s*(?:export\s+|override\s+)*([A-Za-z_][A-Za-z0-9_.\-]*)\s*(?::=|\+=|\?=|!=|=)`)
+	defineRe = regexp.MustCompile(`^\s*define\s+([A-Za-z_][A-Za-z0-9_.\-]*)`)
+	bareExRe = regexp.MustCompile(`^\s*export\s+([A-Za-z_][A-Za-z0-9_.\-]*)\s*$`)
+)
+
+// ScanFiles is the regex fallback: it scans every Makefile-set file
+// present in dir (GNUmakefile, makefile, Makefile) for variable
+// definitions. It does not follow include directives and does not see
+// target-specific assignments (documented limitations). Duplicate
+// exact names keep the first spelling in precedence order;
+// case-variant twins are both kept for NormalizeVars to disambiguate.
+func ScanFiles(dir string) (Discovery, error) {
+	found := false
+	seen := map[string]bool{}
+	var vars []VarInfo
+	for _, name := range MakefileNames {
+		p := filepath.Join(dir, name)
+		data, err := os.ReadFile(p) //nolint:gosec // path is dir-joined from fixed names
+		if err != nil {
+			continue
+		}
+		found = true
+		for i, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSuffix(raw, "\r")
+			if strings.HasPrefix(line, "\t") {
+				continue // recipe line
+			}
+			code := line
+			if idx := strings.Index(code, "#"); idx >= 0 {
+				code = code[:idx]
+			}
+			var varName string
+			if m := defineRe.FindStringSubmatch(code); m != nil {
+				varName = m[1]
+			} else if m := assignRe.FindStringSubmatch(code); m != nil {
+				varName = m[1]
+			} else if m := bareExRe.FindStringSubmatch(code); m != nil {
+				varName = m[1]
+			} else {
+				continue
+			}
+			if seen[varName] {
+				continue
+			}
+			seen[varName] = true
+			vars = append(vars, VarInfo{
+				Name:   varName,
+				Origin: OriginFile,
+				Source: fmt.Sprintf("%s:%d", name, i+1),
+			})
+		}
+	}
+	if !found {
+		return Discovery{}, fmt.Errorf("makefile: no Makefile (looked for %s in %s)", strings.Join(MakefileNames, ", "), dir)
+	}
+	sortVars(vars)
+	return Discovery{Vars: vars, Source: SourceRegex}, nil
+}
+
+// CheckTarget reports whether target has a rule, via `make -pn
+// <target>` classified ONLY by exit code (0 = exists, 2 = missing).
+// See the package caveat about exit 2. Stderr text is never inspected
+// for the decision, only quoted in errors.
+func CheckTarget(ctx context.Context, dir, makeExe, target string) (bool, error) {
+	return CheckTargetWithRunner(ctx, dir, makeExe, target, execRunner{})
+}
+
+// CheckTargetWithRunner is CheckTarget with an injected Runner.
+func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r Runner) (bool, error) {
+	if dir == "" {
+		return false, fmt.Errorf("makefile: empty directory")
+	}
+	if target == "" || strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\r\n") {
+		return false, fmt.Errorf("makefile: invalid target name %q", target)
+	}
+	if r == nil {
+		r = execRunner{}
+	}
+	if makeExe == "" {
+		makeExe = "make"
+	}
+	_, stderr, code, rerr := r.Run(ctx, dir, makeExe, "-pn", target)
+	if ctx.Err() != nil {
+		return false, fmt.Errorf("makefile: target check interrupted: %w", ctx.Err())
+	}
+	if rerr != nil {
+		return false, fmt.Errorf("makefile: make -pn %s failed to run: %w", target, rerr)
+	}
+	switch code {
+	case 0:
+		return true, nil
+	case 2:
+		return false, nil
+	default:
+		return false, fmt.Errorf("makefile: make -pn %s exited %d: %s", target, code, truncate(stderr, 500))
+	}
+}
+
+// UnknownVarError is returned by NormalizeVars for a variable make
+// does not define. Defined lists the matchable discovered names.
+type UnknownVarError struct {
+	Name    string
+	Defined []string
+}
+
+func (e *UnknownVarError) Error() string {
+	list := "(none defined)"
+	if len(e.Defined) > 0 {
+		list = strings.Join(e.Defined, ", ")
+	}
+	return fmt.Sprintf("unknown variable %q: not defined by Makefile; defined variables: %s", e.Name, list)
+}
+
+// AmbiguousVarError is returned when case-insensitive matching finds
+// more than one discovered spelling and the user's spelling matches
+// none of them exactly.
+type AmbiguousVarError struct {
+	Name       string
+	Candidates []string
+}
+
+func (e *AmbiguousVarError) Error() string {
+	return fmt.Sprintf("ambiguous variable %q: matches multiple Makefile spellings: %s", e.Name, strings.Join(e.Candidates, ", "))
+}
+
+// IsDryName reports whether name is DRY in any case (never stored).
+func IsDryName(name string) bool {
+	return strings.EqualFold(name, "dry")
+}
+
+// NormalizeVars maps user variable names to their discovered Makefile
+// spelling (case-insensitive match; exact-case match wins over fold
+// twins). DRY in any case is stripped silently. Unknown names are
+// rejected with an UnknownVarError listing the defined variables.
+// Two user names mapping to one discovered spelling is an error, as
+// are empty names and names containing '=' or whitespace. Values are
+// passed through unchanged.
+func NormalizeVars(user map[string]string, d Discovery) (map[string]string, error) {
+	byExact := map[string]VarInfo{}
+	byFold := map[string][]VarInfo{}
+	for _, v := range d.MatchableVars() {
+		byExact[v.Name] = v
+		k := strings.ToLower(v.Name)
+		byFold[k] = append(byFold[k], v)
+	}
+	keys := make([]string, 0, len(user))
+	for k := range user {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	out := map[string]string{}
+	for _, k := range keys {
+		if k == "" {
+			return nil, fmt.Errorf("makefile: empty variable name")
+		}
+		if strings.ContainsAny(k, "= \t") {
+			return nil, fmt.Errorf("makefile: invalid variable name %q", k)
+		}
+		if IsDryName(k) {
+			continue
+		}
+		var hit VarInfo
+		if exact, ok := byExact[k]; ok {
+			hit = exact
+		} else if cands := byFold[strings.ToLower(k)]; len(cands) == 1 {
+			hit = cands[0]
+		} else if len(cands) > 1 {
+			names := make([]string, 0, len(cands))
+			for _, c := range cands {
+				names = append(names, c.Name)
+			}
+			sort.Strings(names)
+			return nil, &AmbiguousVarError{Name: k, Candidates: names}
+		} else {
+			return nil, &UnknownVarError{Name: k, Defined: d.SortedNames()}
+		}
+		if _, dup := out[hit.Name]; dup {
+			return nil, fmt.Errorf("makefile: multiple user spellings map to variable %q", hit.Name)
+		}
+		out[hit.Name] = user[k]
+	}
+	return out, nil
+}
