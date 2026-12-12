@@ -6,11 +6,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"away/internal/idle"
 	"away/internal/job"
+	"away/internal/power"
 	"away/internal/store"
 	"away/internal/tick"
 )
@@ -89,42 +92,120 @@ func TestTickAllSecondInstanceRefuses(t *testing.T) {
 	}
 }
 
-// TestTickAllProductionGatesFailClosed pins D35b through the real
-// CLI path: without AWAY_FAKE_IDLE the wired placeholders block the
-// run (job untouched) and the start is logged as gate_unwired.
-func TestTickAllProductionGatesFailClosed(t *testing.T) {
+// zeroIdleSource is a deterministic fail-closed idle source for tests:
+// the frozen contract defines the zero time as unknown -> "not idle".
+type zeroIdleSource struct{}
+
+func (zeroIdleSource) LastRealInput() time.Time { return time.Time{} }
+
+// errPowerChecker is a deterministic fail-closed power checker for
+// tests: checker errors fail closed (D35b).
+type errPowerChecker struct{}
+
+func (errPowerChecker) Status() (job.PowerStatus, error) {
+	return job.PowerStatus{}, errors.New("injected checker failure")
+}
+
+// TestTickAllFailClosedSourcesPin pins the fail-closed behaviour through
+// the real CLI path with injected unknown-reading sources: the job is
+// untouched and the per-job gate lines are loud in away.log.
+func TestTickAllFailClosedSourcesPin(t *testing.T) {
+	// Clear the ambient fake-idle switch: these scenarios wire their
+	// own sources explicitly.
+	t.Setenv("AWAY_FAKE_IDLE", "")
+	// Scenario 1: unknown last-input time fails the idle start gate
+	// closed; the cycle stops there, so the log shows gate_idle (and
+	// the job is untouched).
+	newIdleSource = func() job.IdleSource { return zeroIdleSource{} }
+	t.Cleanup(func() { newIdleSource, newPowerSource = idle.Source, power.Checker })
+	runTickAllUntouchedJob := func(t *testing.T) string {
+		t.Helper()
+		stateDir := t.TempDir()
+		jobDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(jobDir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		st := &store.Store{Dir: stateDir}
+		seeded, _, err := st.Add(job.Job{
+			Dir: jobDir, Target: "all", State: job.StateActive, Created: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errw bytes.Buffer
+		cfg := Config{Args: []string{"tick-all"}, StateDir: stateDir, Stdout: &out, Stderr: &errw, Context: context.Background()}
+		if got := Main(cfg); got != ExitOK {
+			t.Fatalf("tick-all exit = %d, want %d (stderr %s)", got, ExitOK, errw.String())
+		}
+		jobs, err := st.Load()
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("load: %v (%+v)", err, jobs)
+		}
+		got := jobs[0]
+		if got.ID != seeded.ID || got.State != job.StateActive || got.LastRun != nil {
+			t.Fatalf("job = %+v, want untouched active (unknown readings must fail closed)", got)
+		}
+		logData, err := os.ReadFile(filepath.Join(stateDir, "away.log"))
+		if err != nil {
+			t.Fatalf("read away.log: %v", err)
+		}
+		return string(logData)
+	}
+
+	logText := runTickAllUntouchedJob(t)
+	// gate_mode must be honest about the substituted source: the log
+	// names the actual wired idle type, never a real idle mode it is
+	// not running. Power is still the real checker here, so its
+	// constructor-reported mode is correct.
+	if !strings.Contains(logText, "gate_mode") ||
+		!strings.Contains(logText, "idle=cli.zeroIdleSource") ||
+		strings.Contains(logText, "idle=lastinput_info") ||
+		!strings.Contains(logText, "power="+power.CheckerMode()) {
+		t.Fatalf("away.log gate_mode must name the substituted idle type and the real power mode:\n%s", logText)
+	}
+	if !strings.Contains(logText, "gate_idle") {
+		t.Fatalf("away.log must keep the fail-closed idle state loud (gate_idle):\n%s", logText)
+	}
+
+	// Scenario 2: a checker ERROR (as opposed to an unknown reading)
+	// fails closed too — with the idle gate open the cycle reaches the
+	// power gate and logs gate_power_error.
+	newIdleSource = func() job.IdleSource { return tick.FakeIdleSource{} }
+	newPowerSource = func() job.PowerChecker { return errPowerChecker{} }
+	logText = runTickAllUntouchedJob(t)
+	if !strings.Contains(logText, "gate_power_error") {
+		t.Fatalf("away.log must keep the fail-closed power state loud (gate_power_error):\n%s", logText)
+	}
+	if !strings.Contains(logText, "idle=fake_idle_seam") ||
+		!strings.Contains(logText, "power=cli.errPowerChecker") {
+		t.Fatalf("gate_mode must name the wired fake seam and the substituted checker:\n%s", logText)
+	}
+}
+
+// TestTickAllGateModeNamesRealSources runs the default (no fake env)
+// path with the real source constructors against an empty queue and
+// asserts the gate_mode line names the platform's real modes.
+func TestTickAllGateModeNamesRealSources(t *testing.T) {
 	t.Setenv("AWAY_FAKE_IDLE", "")
 	stateDir := t.TempDir()
-	jobDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(jobDir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	st := &store.Store{Dir: stateDir}
-	seeded, _, err := st.Add(job.Job{
-		Dir: jobDir, Target: "all", State: job.StateActive, Created: time.Now().UTC(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var out, errw bytes.Buffer
 	cfg := Config{Args: []string{"tick-all"}, StateDir: stateDir, Stdout: &out, Stderr: &errw, Context: context.Background()}
 	if got := Main(cfg); got != ExitOK {
-		t.Fatalf("tick-all exit = %d, want %d (stderr %s)", got, ExitOK, errw.String())
-	}
-	jobs, err := st.Load()
-	if err != nil || len(jobs) != 1 {
-		t.Fatalf("load: %v (%+v)", err, jobs)
-	}
-	got := jobs[0]
-	if got.ID != seeded.ID || got.State != job.StateActive || got.LastRun != nil {
-		t.Fatalf("job = %+v, want untouched active (fail-closed placeholders must not run it)", got)
+		t.Fatalf("tick-all exit = %d, stderr %s", got, errw.String())
 	}
 	logData, err := os.ReadFile(filepath.Join(stateDir, "away.log"))
 	if err != nil {
 		t.Fatalf("read away.log: %v", err)
 	}
-	if !strings.Contains(string(logData), "gate_unwired") {
-		t.Fatalf("away.log lacks the gate_unwired start line:\n%s", logData)
+	logText := string(logData)
+	// Platform-independent: the mode names come from the constructors'
+	// own reporters, compared against what the constructors report on
+	// THIS host (no GOOS branching).
+	wantIdle, wantPower := idle.SourceMode(), power.CheckerMode()
+	if !strings.Contains(logText, "gate_mode") ||
+		!strings.Contains(logText, "idle="+wantIdle) ||
+		!strings.Contains(logText, "power="+wantPower) {
+		t.Fatalf("away.log gate_mode = want idle=%s power=%s, got:\n%s", wantIdle, wantPower, logText)
 	}
 }
 
@@ -140,32 +221,48 @@ func TestTickAllCtxCancelledIs130(t *testing.T) {
 
 func TestIdleSourceFakeEnv(t *testing.T) {
 	t.Setenv("AWAY_FAKE_IDLE", "1")
-	idle := idleSource()
-	if _, ok := idle.(tick.FakeIdleSource); !ok {
-		t.Fatalf("AWAY_FAKE_IDLE=1 must select tick.FakeIdleSource, got %T", idle)
+	src := idleSource()
+	if _, ok := src.(tick.FakeIdleSource); !ok {
+		t.Fatalf("AWAY_FAKE_IDLE=1 must select tick.FakeIdleSource, got %T", src)
 	}
-	if idle.LastRealInput().IsZero() {
+	if src.LastRealInput().IsZero() {
 		t.Fatal("fake idle must report a non-zero past timestamp")
 	}
-	// D35b: without the seam the placeholders fail closed — zero-time
-	// idle (never "idle") and a power checker that errors, never an
-	// open nil gate.
-	t.Setenv("AWAY_FAKE_IDLE", "")
-	idle = idleSource()
-	if idle == nil {
-		t.Fatal("without AWAY_FAKE_IDLE the idle placeholder must be wired (fail-closed), got nil")
-	}
-	if !idle.LastRealInput().IsZero() {
-		t.Fatal("placeholder idle must report zero time (unknown -> fails closed)")
-	}
-	pw := powerSource(nil)
-	if _, err := pw.Status(); err == nil {
-		t.Fatal("placeholder power checker must error (fail-closed), got nil error")
-	}
-	// Under the seam the fake power checker allows runs (harness).
-	t.Setenv("AWAY_FAKE_IDLE", "1")
-	ps, err := powerSource(nil).Status()
-	if err != nil || !ps.OnAC {
+	if ps, err := powerSource().Status(); err != nil || !ps.OnAC {
 		t.Fatalf("fake power under AWAY_FAKE_IDLE = %+v, %v; want on-AC allow", ps, err)
+	}
+
+	// Without the seam the REAL sources are wired (wave E): the same
+	// dynamic types idle.Source()/power.Checker() return, per platform.
+	t.Setenv("AWAY_FAKE_IDLE", "")
+	src = idleSource()
+	if src == nil {
+		t.Fatal("without AWAY_FAKE_IDLE the real idle source must be wired, got nil")
+	}
+	if reflect.TypeOf(src) != reflect.TypeOf(newIdleSource()) {
+		t.Fatalf("idle source = %T, want the real idle.Source() type %T", src, newIdleSource())
+	}
+	pw := powerSource()
+	if pw == nil {
+		t.Fatal("without AWAY_FAKE_IDLE the real power source must be wired, got nil")
+	}
+	if reflect.TypeOf(pw) != reflect.TypeOf(newPowerSource()) {
+		t.Fatalf("power source = %T, want the real power.Checker() type %T", pw, newPowerSource())
+	}
+
+	// The mode names follow the wired implementation on this host, and
+	// the D32 fake wins over the real sources in the mode log too.
+	if got := idleMode(idleSource()); got != idle.SourceMode() {
+		t.Fatalf("real idle mode = %q, want the constructor-reported %q", got, idle.SourceMode())
+	}
+	if got := powerMode(powerSource()); got != power.CheckerMode() {
+		t.Fatalf("real power mode = %q, want the constructor-reported %q", got, power.CheckerMode())
+	}
+	t.Setenv("AWAY_FAKE_IDLE", "1")
+	if got := idleMode(idleSource()); got != "fake_idle_seam" {
+		t.Fatalf("fake idle mode = %q, want fake_idle_seam (D32 fake must win)", got)
+	}
+	if got := powerMode(powerSource()); got != "fake_power_seam" {
+		t.Fatalf("fake power mode = %q, want fake_power_seam (D32 fake must win)", got)
 	}
 }

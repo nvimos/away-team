@@ -22,15 +22,19 @@
 //     consumes no stall ticks, not failed, and re-checked every cycle
 //     (F4: blocked jobs are re-picked and run once reachable again)
 //
-// IdleSource and PowerChecker are the frozen job seams (implementations are
-// wave E); they are injected via Options and consulted before each job. The
+// IdleSource and PowerChecker are the frozen job seams (implemented by
+// internal/idle and internal/power); they are injected via Options and
+// consulted before each job. The
 // caller's context is honoured between jobs and before each start.
 //
 // Test-only seam (D32): when the environment variable AWAY_FAKE_IDLE=1 is
 // set, the CLI (internal/cli) wires a FakeIdleSource that always reports
 // idle, so the tick start gate passes without real input. The variable
 // is honoured only at that CLI seam; the seam exists for tests and the
-// e2e harness. Without it the CLI wires fail-closed placeholders (D35b).
+// e2e harness. Without it the CLI wires the real sources (wave E), and
+// their fail-closed runtime states stay loud per job (gate_idle /
+// gate_power_error / gate_power_unknown) plus a per-start gate_mode
+// line naming the wired implementations.
 //
 // All persisted timestamps are UTC (D14).
 package tick
@@ -45,7 +49,9 @@ import (
 	"sort"
 	"time"
 
+	"away/internal/idle"
 	"away/internal/job"
+	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -88,8 +94,10 @@ func RealRun(ctx context.Context, j job.Job) (runner.RunResult, error) {
 // Options carries the injected seams for one tick session. Store is
 // required; Runner defaults to RealRun; Idle and Power default to nil,
 // which means "no restriction" (library/test use; the production CLI
-// wires fail-closed placeholders, D35b, and wave E plugs the real
-// sources into these same fields).
+// wires the real sources — idle.Source()/power.Checker() — and their
+// per-job fail-closed states are logged as gate_idle /
+// gate_power_error / gate_power_unknown, with a gate_mode line naming
+// the wired implementations at every tick-all start).
 type Options struct {
 	Store  *store.Store
 	Runner RunFunc
@@ -109,6 +117,9 @@ type Options struct {
 	// SettleDelay overrides the empty-queue settle re-check;
 	// <= 0 means DefaultSettleDelay.
 	SettleDelay time.Duration
+	// StopPoll overrides the stop-side polling cadence during a run
+	// (battery + activity monitors, stop.go); <= 0 means StopPoll.
+	StopPoll time.Duration
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -216,11 +227,12 @@ func Run(ctx context.Context, opts Options) error {
 			pick = uiOnly(pick)
 		}
 		cycleProgress := false
+		tracker := newActivityTracker(opts)
 		for _, j := range pick {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			stop, progress, rerr := runOne(ctx, opts, run, j, infra)
+			stop, progress, rerr := runOne(ctx, opts, run, j, infra, tracker)
 			if rerr != nil {
 				opts.logf("tick_error", j.ID, job.KV{Key: "error", Value: rerr.Error()})
 				return rerr // fatal store-level error: stop condition (§6.2)
@@ -244,8 +256,9 @@ func Run(ctx context.Context, opts Options) error {
 // gate closed for every remaining job this cycle; progress reports
 // that the job's record materially changed (or an infra error was
 // counted) so the supervisor should run another cycle. err is a
-// fatal store-level failure.
-func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int) (stop bool, progress bool, err error) {
+// fatal store-level failure. tracker, when non-nil, feeds the
+// stop-side activity monitor (stop.go).
+func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int, tracker *idle.Tracker) (stop bool, progress bool, err error) {
 	now := opts.now()
 
 	// Reachability (D12, F4): unreachable folder or make -> blocked,
@@ -291,18 +304,26 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		}
 	}
 
-	// Power start gate (§7.1): on battery below 35% (and not charging,
-	// and percent known) no run starts. Unknown power (255/unreadable
-	// reported via Unknown) is no restriction. A checker ERROR is
-	// different from an unknown reading: fail closed and stop the
-	// cycle (D35b) rather than falling through to an ungated run.
+	// Power start gate (section 7.1): one policy, the power package's
+	// own StartAllowed (on battery below 35% and not charging and
+	// percent known, no run starts; unknown percent is no restriction).
+	// A checker ERROR is different from an unknown reading: fail
+	// closed and stop the cycle (D35b) rather than falling through to
+	// an ungated run.
 	if opts.Power != nil {
 		ps, err := opts.Power.Status()
 		if err != nil {
 			opts.logf("gate_power_error", j.ID, job.KV{Key: "error", Value: err.Error()})
 			return true, false, nil
 		}
-		allowed := ps.OnAC || ps.Charging || ps.Unknown || ps.Percent >= 35
+		allowed := power.StartAllowed(ps)
+		if ps.Unknown {
+			// Unknown battery percent (255): exempt from the percent
+			// rules, but warned once per session (spec section 7.1).
+			power.WarnUnknownOnce(func(msg string) {
+				opts.logf("gate_power_unknown", j.ID, job.KV{Key: "note", Value: msg})
+			})
+		}
 		opts.logf("gate_power", j.ID, job.KV{Key: "allowed", Value: fmt.Sprint(allowed)},
 			job.KV{Key: "percent", Value: fmt.Sprint(ps.Percent)})
 		if !allowed {
@@ -326,7 +347,22 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	j = cur
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
 
-	res, rerr := run(ctx, j)
+	// Stop monitors (stop.go): the run gets its own context so a
+	// battery or activity stop condition can kill the tree without
+	// taking down the supervisor. The confirmed monitor cause
+	// relabels the runner's "cancel" to killed_by=battery|activity —
+	// supervisor-owned (spec section 9), and only when the PARENT
+	// context is still alive (a real shutdown stays "cancel").
+	runCtx, cancelRun, causeCh, monDone := opts.startStopMonitor(ctx, tracker)
+
+	res, rerr := run(runCtx, j)
+	if cancelRun != nil {
+		cancelRun()
+	}
+	if monDone != nil {
+		<-monDone
+	}
+	res.KilledBy = relabelKilledBy(res.KilledBy, stopCause(causeCh), ctx.Err() == nil)
 	end := opts.now()
 	opts.logf("run_end", j.ID,
 		job.KV{Key: "exit", Value: fmt.Sprint(res.ExitCode)},
