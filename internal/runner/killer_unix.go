@@ -76,6 +76,13 @@ func verifyProcIdentity(id procIdentity) error {
 		}
 		return fmt.Errorf("runner: probe process group %d: %w", id.PID, err)
 	}
+	// A still-live leader must still own the group captured at Start;
+	// a recycled PID in someone else's group is a mismatch, not a target.
+	if err := syscall.Kill(id.PID, 0); err == nil {
+		if pgid, err := syscall.Getpgid(id.PID); err == nil && pgid != id.PID {
+			return errIdentityMismatch
+		}
+	}
 	return nil
 }
 
