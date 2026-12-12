@@ -433,16 +433,20 @@ func TestResume(t *testing.T) {
 }
 
 func TestPruneAgesFromFinished(t *testing.T) {
-	st, _, _, _ := seedJobs(t)
+	st, _, _, idC := seedJobs(t)
 	old := time.Now().UTC().Add(-40 * 24 * time.Hour)
 	// A terminal job finished 40 days ago is pruned at the default 30d;
 	// an active job of the same age is not (terminal states only).
+	// Load sorts by ID (hash of a random temp dir), so locate the
+	// cancelled job by ID, never by position.
 	if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
 		for i := range cur {
 			cur[i].Created = old
+			if cur[i].ID == idC {
+				cur[i].State = job.StateFailed
+				cur[i].Finished = &old
+			}
 		}
-		cur[2].State = job.StateFailed
-		cur[2].Finished = &old
 		return cur, nil
 	}); err != nil {
 		t.Fatal(err)
