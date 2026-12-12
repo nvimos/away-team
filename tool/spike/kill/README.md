@@ -26,7 +26,7 @@ we call `TerminateJobObject` and when the process that owns the job handle dies.
 ## Proof tests
 
 ```
-go test ./internal/spike/kill -v -count=1
+go test ./tool/spike/kill -v -count=1
 ```
 
 | Test | Proves |

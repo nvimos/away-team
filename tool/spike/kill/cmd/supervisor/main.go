@@ -13,7 +13,7 @@ import (
 	"os"
 	"time"
 
-	"away/internal/spike/kill"
+	"away/tool/spike/kill"
 )
 
 func main() {

@@ -1,5 +1,9 @@
 # W0 spike — owner-gated live checklists
 
+> **Q3-Q5 NOT BUILT:** The injected-flag (keyboard, mouse), hook-interaction,
+> and activity-grace checks from spec section 12 items 1-3 and 6 remain open
+> and are delegated to wave E.
+
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
 **Status: built, NOT run.** Every check below takes over the owner's machine
@@ -25,8 +29,8 @@ Rules for whoever runs a check:
 thread keep the machine from sleeping for the run, while deliberately not
 keeping the display on, and does `Release` restore normal sleep?
 
-**Code built (not run):** `internal/spike/sleep/sleep_windows.go` and
-`internal/spike/sleep/cmd/hold`.
+**Code built (not run):** `tool/spike/sleep/sleep_windows.go` and
+`tool/spike/sleep/cmd/hold`.
 
 ### Preconditions and setup
 
@@ -48,7 +52,7 @@ keeping the display on, and does `Release` restore normal sleep?
    ```
 5. Build the holder:
    ```powershell
-   go build -o "$env:TEMP\away-spike-sleep-hold.exe" ./internal/spike/sleep/cmd/hold
+   go build -o "$env:TEMP\away-spike-sleep-hold.exe" ./tool/spike/sleep/cmd/hold
    ```
 
 ### Run

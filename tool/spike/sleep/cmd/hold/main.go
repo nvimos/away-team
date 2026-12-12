@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"time"
 
-	"away/internal/spike/sleep"
+	"away/tool/spike/sleep"
 )
 
 func main() {
