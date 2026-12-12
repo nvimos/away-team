@@ -1,0 +1,409 @@
+// cancel (direct, by dir+target, and interactive -i), resume, prune and
+// logs (away-spec.md sections 3 and 3.2).
+package cli
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"away/internal/dur"
+	"away/internal/job"
+	"away/internal/pathutil"
+	"away/internal/store"
+)
+
+// interactiveDefaultTimeout is the default `cancel -i` prompt timeout
+// (section 3.2).
+const interactiveDefaultTimeout = 180 * time.Second
+
+// cancellableStates are the jobs `cancel -i` lists (section 3.2).
+var cancellableStates = map[job.State]bool{
+	job.StateActive: true, job.StateStalled: true, job.StateFailed: true,
+}
+
+func runCancel(ctx context.Context, cfg Config, out, errw io.Writer, args []string) int {
+	interactive := false
+	var timeout time.Duration
+	rest := args[:0:0]
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-i":
+			interactive = true
+		case a == "-t":
+			if i+1 >= len(args) {
+				fmt.Fprintln(errw, "usage: away cancel -i [-t <duration>]")
+				return ExitUsage
+			}
+			i++
+			d, err := dur.Parse(args[i])
+			if err != nil || d.IsZero() {
+				fmt.Fprintf(errw, "away cancel: invalid -t duration %q\n", args[i])
+				return ExitUsage
+			}
+			timeout = d.Std()
+		case len(a) > 1 && a[0] == '-' && a != "--":
+			fmt.Fprintf(errw, "away cancel: unknown flag %q\n", a)
+			return ExitUsage
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if interactive {
+		if len(rest) != 0 {
+			fmt.Fprintln(errw, "usage: away cancel -i [-t <duration>] (no id with -i)")
+			return ExitUsage
+		}
+		return cancelInteractive(ctx, cfg, out, errw, timeout)
+	}
+	switch len(rest) {
+	case 1:
+		return cancelByID(cfg, out, errw, rest[0])
+	case 2:
+		return cancelByDirTarget(cfg, out, errw, rest[0], rest[1])
+	default:
+		fmt.Fprintln(errw, "usage: away cancel <id> | away cancel <dir> <target> | away cancel -i [-t <duration>]")
+		return ExitUsage
+	}
+}
+
+// cancelJob flips one stored job to cancelled under the jobs lock.
+func cancelJob(st *store.Store, id string, by string) (job.Job, error) {
+	var cancelled job.Job
+	err := st.Update(func(cur []job.Job) ([]job.Job, error) {
+		for i := range cur {
+			if cur[i].ID != id {
+				continue
+			}
+			if cur[i].State.Terminal() {
+				return nil, fmt.Errorf("job %s is already %s", id, cur[i].State)
+			}
+			cur[i].State = job.StateCancelled
+			cur[i].KilledBy = by
+			cur[i].RunningSince = nil
+			cur[i].RunPID = 0
+			store.ApplyState(&cur[i], time.Now().UTC())
+			cancelled = cur[i]
+			return cur, nil
+		}
+		return nil, fmt.Errorf("no job with id %s", id)
+	})
+	return cancelled, err
+}
+
+func cancelByID(cfg Config, out, errw io.Writer, id string) int {
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	j, err := findJob(st, id)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	if _, err := cancelJob(st, j.ID, "cancel"); err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	fmt.Fprintf(out, "cancelled %s\n", j.ID)
+	return ExitOK
+}
+
+func cancelByDirTarget(cfg Config, out, errw io.Writer, dir, target string) int {
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	fold, err := resolveFoldDir(dir)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitUsage
+	}
+	for _, j := range jobs {
+		if pathutil.Fold(j.Dir) == fold && j.Target == target {
+			return cancelByID(cfg, out, errw, j.ID)
+		}
+	}
+	fmt.Fprintf(errw, "away cancel: no job for dir %s target %s\n", pathutil.ToReport(dir), target)
+	return ExitRejected
+}
+
+// resolveFoldDir normalizes a user-supplied dir (relative resolves against
+// the working directory, like add) to its folded comparison form.
+func resolveFoldDir(dir string) (string, error) {
+	n, err := pathutil.Normalize(dir)
+	if err == nil {
+		return pathutil.Fold(n), nil
+	}
+	cwd, cerr := os.Getwd()
+	if cerr != nil {
+		return "", err
+	}
+	n, err = pathutil.Normalize(filepath.Join(cwd, dir))
+	if err != nil {
+		return "", err
+	}
+	return pathutil.Fold(n), nil
+}
+
+func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, timeout time.Duration) int {
+	if timeout == 0 {
+		timeout = interactiveDefaultTimeout
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel: %v\n", err)
+		return ExitRejected
+	}
+	var list []job.Job
+	for _, j := range jobs {
+		if cancellableStates[j.State] {
+			list = append(list, j)
+		}
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(out, "no cancellable jobs")
+		return ExitOK
+	}
+	for i, j := range list {
+		fmt.Fprintf(out, "%2d) %-8s %-40s %s\n", i+1, j.State, pathutil.ToReport(j.Dir), j.Target)
+	}
+	fmt.Fprintf(out, "cancel which? (e.g. 1-4, 2,3 10-20; timeout %s) ", dur.Duration{Seconds: int64(timeout / time.Second)}.String())
+
+	if !isTTY(cfg.Stdin) {
+		// Section 3.2: non-TTY stdin exits immediately with an error.
+		fmt.Fprintln(errw, "away cancel -i: stdin is not a terminal (interactive selection needs a TTY)")
+		return ExitTimeout
+	}
+
+	line, err := readLineWithTimeout(ctx, cfg.Stdin, timeout)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
+		return ExitTimeout
+	}
+	nums, err := ParseSelection(line)
+	if err != nil {
+		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
+		return ExitUsage
+	}
+	failed := 0
+	for _, n := range nums {
+		if n > len(list) {
+			fmt.Fprintf(errw, "away cancel -i: no such line %d\n", n)
+			failed++
+			continue
+		}
+		j := list[n-1]
+		if _, err := cancelJob(st, j.ID, "cancel"); err != nil {
+			fmt.Fprintf(errw, "away cancel -i: %v\n", err)
+			failed++
+			continue
+		}
+		fmt.Fprintf(out, "cancelled %s\n", j.ID)
+	}
+	if failed > 0 {
+		return ExitRejected
+	}
+	return ExitOK
+}
+
+// isTTY reports whether r is an interactive terminal. A nil reader is
+// treated as non-interactive.
+func isTTY(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+
+// readLineWithTimeout reads one line from r, giving up after timeout
+// (section 3.2: the interactive prompt timeout).
+func readLineWithTimeout(ctx context.Context, r io.Reader, timeout time.Duration) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		line, err := bufio.NewReader(r).ReadString('\n')
+		ch <- result{line, err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		if res.err != nil && res.line == "" {
+			return "", fmt.Errorf("reading selection: %w", res.err)
+		}
+		return res.line, nil
+	case <-timer.C:
+		return "", errors.New("selection timed out")
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func runResume(cfg Config, out, errw io.Writer, args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(errw, "usage: away resume <id>")
+		return ExitUsage
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away resume: %v\n", err)
+		return ExitRejected
+	}
+	j, err := findJob(st, args[0])
+	if err != nil {
+		fmt.Fprintf(errw, "away resume: %v\n", err)
+		return ExitRejected
+	}
+	if j.State == job.StateActive {
+		fmt.Fprintf(out, "already active %s\n", j.ID)
+		return ExitOK
+	}
+	err = st.Update(func(cur []job.Job) ([]job.Job, error) {
+		for i := range cur {
+			if cur[i].ID == j.ID {
+				cur[i].State = job.StateActive
+				cur[i].Reason = ""
+				cur[i].KilledBy = ""
+				cur[i].RunningSince = nil
+				cur[i].RunPID = 0
+				store.ApplyState(&cur[i], time.Now().UTC())
+				return cur, nil
+			}
+		}
+		return nil, fmt.Errorf("no job with id %s", j.ID)
+	})
+	if err != nil {
+		fmt.Fprintf(errw, "away resume: %v\n", err)
+		return ExitRejected
+	}
+	fmt.Fprintf(out, "resumed %s\n", j.ID)
+	return ExitOK
+}
+
+// pruneDefaultAge is the default --older-than (open question 7).
+const pruneDefaultAge = 30 * 24 * time.Hour
+
+func runPrune(cfg Config, out, errw io.Writer, args []string) int {
+	age := dur.Duration{Seconds: int64(pruneDefaultAge / time.Second)}
+	dryRun := false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--dry-run":
+			dryRun = true
+		case a == "--older-than":
+			if i+1 >= len(args) {
+				fmt.Fprintln(errw, "usage: away prune [--older-than <duration>] [--dry-run]")
+				return ExitUsage
+			}
+			i++
+			d, err := dur.Parse(args[i])
+			if err != nil || d.IsZero() {
+				fmt.Fprintf(errw, "away prune: invalid --older-than %q (must be positive)\n", args[i])
+				return ExitUsage
+			}
+			age = d
+		default:
+			fmt.Fprintln(errw, "usage: away prune [--older-than <duration>] [--dry-run]")
+			return ExitUsage
+		}
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away prune: %v\n", err)
+		return ExitRejected
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		fmt.Fprintf(errw, "away prune: %v\n", err)
+		return ExitRejected
+	}
+	cutoff := time.Now().UTC().Add(-age.Std())
+	var keep []job.Job
+	var pruned []job.Job
+	for _, j := range jobs {
+		if !j.State.Terminal() {
+			keep = append(keep, j)
+			continue
+		}
+		anchor := j.Created
+		if j.Finished != nil {
+			anchor = *j.Finished
+		}
+		if anchor.Before(cutoff) {
+			pruned = append(pruned, j)
+			continue
+		}
+		keep = append(keep, j)
+	}
+	if len(pruned) == 0 {
+		fmt.Fprintln(out, "nothing to prune")
+		return ExitOK
+	}
+	for _, j := range pruned {
+		fmt.Fprintf(out, "prune %s (%s, %s)\n", j.ID, j.State, pathutil.ToReport(j.Dir))
+	}
+	if dryRun {
+		fmt.Fprintf(out, "dry run: %d job(s) would be pruned\n", len(pruned))
+		return ExitOK
+	}
+	if err := st.Save(keep); err != nil {
+		fmt.Fprintf(errw, "away prune: %v\n", err)
+		return ExitRejected
+	}
+	fmt.Fprintf(out, "pruned %d job(s)\n", len(pruned))
+	return ExitOK
+}
+
+func runLogs(cfg Config, out, errw io.Writer, args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(errw, "usage: away logs <id>")
+		return ExitUsage
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", err)
+		return ExitRejected
+	}
+	j, err := findJob(st, args[0])
+	if err != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", err)
+		return ExitRejected
+	}
+	if j.LastRunLog == "" {
+		fmt.Fprintln(out, "no run log recorded for "+j.ID)
+		return ExitOK
+	}
+	data, err := os.ReadFile(j.LastRunLog)
+	if err != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", err)
+		return ExitRejected
+	}
+	_, _ = out.Write(data)
+	return ExitOK
+}

@@ -1,0 +1,276 @@
+// add: admission per away-spec.md section 4, in the owner-mandated order:
+// folder+Makefile check, make target existence (make -pn), variable
+// normalization via internal/makefile, long-path WARN only, then the probe.
+// The probe calls internal/runner.Run directly with DRY=1 and the 5-minute
+// probe cap — not the job.Runner adapter (the adapter's lossy mapping is for
+// the supervisor, not admission).
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"away/internal/dur"
+	"away/internal/job"
+	"away/internal/makefile"
+	"away/internal/pathutil"
+	"away/internal/runner"
+	"away/internal/store"
+)
+
+// probeCap is the fixed 5-minute probe timeout (spec section 4.4).
+const probeCap = 5 * time.Minute
+
+// rejection is unused placeholder removal (rejections are plain strings).
+
+// addArgs is the parsed `away add` invocation.
+type addArgs struct {
+	ui     bool
+	maxRun string // raw --max-run value ("" = unset), parsed after the target is known
+	target string
+	vars   map[string]string
+}
+
+// parseAddArgs splits add arguments into flags (before the target), the
+// target, and VAR=value pairs. Flags after the target, a second non-var
+// argument, or a malformed VAR argument is a usage error (nil return).
+func parseAddArgs(args []string) (*addArgs, int) {
+	a := &addArgs{vars: map[string]string{}}
+	i := 0
+	for ; i < len(args); i++ {
+		s := args[i]
+		switch {
+		case s == "--ui":
+			a.ui = true
+		case s == "--max-run":
+			if i+1 >= len(args) {
+				return nil, ExitUsage
+			}
+			i++
+			a.maxRun = args[i]
+		case strings.HasPrefix(s, "--max-run="):
+			a.maxRun = strings.TrimPrefix(s, "--max-run=")
+		case strings.HasPrefix(s, "--"):
+			return nil, ExitUsage
+		default:
+			goto target
+		}
+	}
+target:
+	if i >= len(args) {
+		return nil, ExitUsage
+	}
+	a.target = args[i]
+	i++
+	for ; i < len(args); i++ {
+		name, value, ok := strings.Cut(args[i], "=")
+		if !ok || name == "" {
+			return nil, ExitUsage
+		}
+		a.vars[name] = value
+	}
+	return a, ExitOK
+}
+
+// resolveJobDir is unused placeholder removal; the working directory is the
+// job folder.
+
+func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string) int {
+	a, code := parseAddArgs(args)
+	if a == nil {
+		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
+		return code
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away add: %v\n", err)
+		return ExitRejected
+	}
+	j, reason, code := admit(ctx, st, cfg, a, errw)
+	if code == ExitUsage {
+		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
+		return code
+	}
+	if reason != "" {
+		fmt.Fprintf(errw, "rejected: %s\n", reason)
+		return code
+	}
+	// Accept (spec section 4.3 step 6): store as active; print the bare
+	// id as the last line (owner rule: the e2e harness takes the last
+	// hex token of the output as the job id).
+	stored, _, err := st.Add(*j)
+	if err != nil {
+		fmt.Fprintf(errw, "away add: store: %v\n", err)
+		return ExitRejected
+	}
+	// A re-add of a previously rejected (or finished) record keeps its
+	// old state in store.Add's idempotent update; admission just passed,
+	// so revive it to active (spec section 6.1: re-add after rejected).
+	if stored.State != job.StateActive {
+		stored.Reason = ""
+		stored.Finished = nil
+		stored.State = job.StateActive
+		if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
+			for i := range cur {
+				if cur[i].ID == stored.ID {
+					cur[i].State = job.StateActive
+					cur[i].Reason = ""
+					cur[i].Finished = nil
+					break
+				}
+			}
+			return cur, nil
+		}); err != nil {
+			fmt.Fprintf(errw, "away add: store: %v\n", err)
+			return ExitRejected
+		}
+	}
+	fmt.Fprintf(out, "accepted %s (%s)\n", pathutil.ToReport(stored.Dir), stored.Target)
+	fmt.Fprintln(out, stored.ID)
+	return ExitOK
+}
+
+// admit runs the admission steps in order. On rejection it writes a
+// rejected record when a folder+target identity exists, and returns the
+// reason plus an exit code. On acceptance it returns the job (state unset;
+// store.Add assigns active) with an empty reason.
+func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io.Writer) (*job.Job, string, int) {
+	j := &job.Job{Target: a.target, Vars: a.vars, UI: a.ui}
+
+	// --max-run must parse before anything expensive runs (usage error,
+	// not a rejection: it is not a property of the job folder).
+	var maxRun dur.Duration
+	if a.maxRun != "" {
+		d, err := dur.Parse(a.maxRun)
+		if err != nil {
+			return nil, "", ExitUsage
+		}
+		maxRun = d
+	}
+	j.MaxRun = maxRun
+
+	// Step 1: folder exists and contains a Makefile. away is always run
+	// inside the job folder (spec section 1), so the folder is the
+	// process working directory.
+	folder, err := os.Getwd()
+	if err != nil {
+		return nil, rejectReason(st, j, fmt.Sprintf("cannot determine the working directory: %v", err)), ExitRejected
+	}
+	if nfolder, err := pathutil.Normalize(folder); err == nil {
+		folder = nfolder
+	}
+	j.Dir = folder
+
+	// Long paths WARN, never reject (owner rule / spec section 4.3 step
+	// 3). Emitted early so the warning survives a later step's failure.
+	if w, warn := pathutil.LongPathWarning(folder); warn {
+		fmt.Fprintf(errw, "warning: %s\n", w)
+	}
+
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return nil, rejectReason(st, j, fmt.Sprintf("folder does not exist: %s", pathutil.ToReport(folder))), ExitRejected
+	}
+	if _, err := makefile.FindMakefile(folder); err != nil {
+		return nil, rejectReason(st, j, "no Makefile in folder (looked for GNUmakefile, makefile, Makefile)"), ExitRejected
+	}
+
+	// Step 2 (owner order): target existence via make -pn, classified by
+	// exit code only.
+	exists, err := makefile.CheckTarget(ctx, folder, "", a.target)
+	if err != nil {
+		return nil, rejectReason(st, j, fmt.Sprintf("target check failed: %v", err)), ExitRejected
+	}
+	if !exists {
+		return nil, rejectReason(st, j, fmt.Sprintf("target %q has no rule in the Makefile", a.target)), ExitRejected
+	}
+
+	// Step 3 (owner order): variable normalization (case-insensitive
+	// match, Makefile spelling, DRY never stored).
+	disc, err := makefile.Discover(ctx, folder, "")
+	if err != nil {
+		return nil, rejectReason(st, j, fmt.Sprintf("variable discovery failed: %v", err)), ExitRejected
+	}
+	norm, err := makefile.NormalizeVars(a.vars, disc)
+	if err != nil {
+		return nil, rejectReason(st, j, err.Error()), ExitRejected
+	}
+	j.Vars = norm
+
+	// Step 5: the probe — `make <target> <normalized vars> DRY=1` under a
+	// 5-minute cap, run directly through runner.Run (not the job.Runner
+	// adapter). TODO(wave B/D seams): the 20s/60s progress markers and
+	// the snapshot tripwire (directory mtimes + file count) belong to the
+	// runner/probe layer and are not wired yet; the probe here relies on
+	// the runner's status-line parse (D1) only.
+	res, err := runner.Run(ctx, runner.Options{
+		Dir:    folder,
+		Target: a.target,
+		Vars:   runner.SortedVars(norm),
+		Probe:  true,
+		Cap:    probeCap,
+	})
+	if err != nil {
+		if res.Killed || strings.Contains(err.Error(), "kill") {
+			return nil, rejectReason(st, j, fmt.Sprintf("probe timed out after %s", probeCap)), ExitTimeout
+		}
+		return nil, rejectReason(st, j, fmt.Sprintf("probe could not start: %v", err)), ExitRejected
+	}
+	switch {
+	case res.Killed:
+		return nil, rejectReason(st, j, fmt.Sprintf("probe timed out after %s", probeCap)), ExitTimeout
+	case res.ExitCode != 0:
+		return nil, rejectReason(st, j, fmt.Sprintf("probe exited %d: %s", res.ExitCode, strings.Join(res.Tail, "; "))), ExitRejected
+	case res.Remaining == "unknown":
+		return nil, rejectReason(st, j, "probe printed no \"remaining work = yes|no\" status line"), ExitRejected
+	case res.Remaining == "no":
+		return nil, rejectReason(st, j, fmt.Sprintf("probe reported no remaining work (count=%d)", derefOrZero(res.Count))), ExitRejected
+	}
+
+	// --max-run already validated above.
+
+	return j, "", ExitOK
+}
+
+// rejectReason stores a rejected record for the identity (best effort: a
+// store failure must not mask the rejection reason) and returns the reason.
+func rejectReason(st *store.Store, j *job.Job, reason string) string {
+	rec := *j
+	rec.State = job.StateRejected
+	rec.Reason = reason
+	if rec.Dir != "" {
+		if _, _, err := st.Add(rec); err != nil {
+			// best effort
+			_ = err
+		}
+	}
+	return reason
+}
+
+func derefOrZero(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// sortedVarString renders vars for list output.
+func sortedVarString(vars map[string]string) string {
+	if len(vars) == 0 {
+		return "-"
+	}
+	names := make([]string, 0, len(vars))
+	for k := range vars {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	parts := make([]string, len(names))
+	for i, k := range names {
+		parts[i] = k + "=" + vars[k]
+	}
+	return strings.Join(parts, " ")
+}
