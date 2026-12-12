@@ -529,9 +529,11 @@ can do it.
 1. **Every owner-requested task is delegated to an agent** — `opencode` when local spawning is
    available, the in-session subagent tool when it is not. The PM keeps the thread, the merge,
    the record and the questions; it does not write the workstream code.
-2. **At most 3 agents run concurrently.** A fourth request waits for a slot; the PM starts it
-   in the same turn a slot frees. Concurrency is measured across the whole project, not per
-   workstream.
+2. **At most 4 agents run concurrently** (owner, 2026-12-12; was 3). A fifth request waits for a
+   slot; the PM starts it in the same turn a slot frees. Slots are role-agnostic — any mix of
+   builders, reviewers and spike agents; Vibe headless instances (`vibe -p`) fill a slot like
+   any other agent. The PM does not occupy a slot. Concurrency is measured across the whole
+   project, not per workstream.
 3. **Every written file carries its author model** in the file name or the header, per
    the project rule at the top (e.g. `.archive/away-spec.deepseek-v4.1-flash-free#opencode.2026-12-12_1032.md`,
    or an `**Author:** <model> (<provider/model>)` line). An unsigned file is treated as

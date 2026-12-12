@@ -170,7 +170,7 @@ next model in the board chain, recorded below.
 | 2026-12-12 | Roster | PM | — | `roster.md` created: active/available/poor-work/quota sections, 24 h retry rule, `ask-gemini`/`ask-claude` shims added to `~/.bash_profile.d/ask-ai.fn` |
 
 **Owner rule (2026-12-12, standing):** every owner-requested task is delegated to agents
-(opencode when local spawning is unavailable); at most 3 agents run concurrently; every written
+(opencode when local spawning is unavailable); at most 4 agents run concurrently (role-agnostic slots); every written
 file carries its author model in the file name or header; this log records every spawn and
 result; reviewers never edit another agent's review. No git commits in this phase; the repo is
 initialized only after the archive round is settled.

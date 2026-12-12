@@ -10,7 +10,12 @@ than 24 hours have passed.
 **Timeout rule:** every spawned CLI agent runs as a background process with a bounded wait; a
 process that shows no file output and no progress for ~10 minutes is stopped and swapped per the
 board's fallback chain. `ask-gemini` / `ask-claude` shims (in `~/.bash_profile.d/ask-ai.fn`) wrap
-their backends in `timeout --foreground` (default 300 s, `$ASK_TIMEOUT` overrides).
+their backends in `timeout --foreground` (default 300 s, `$ASK_TIMEOUT` overrides). Vibe headless
+runs get an explicit interrupt-seconds flag so they cannot outlive their slot.
+
+**Concurrency rule (owner, updated 2026-12-12): 4 slots at a time** (was 3). Slots are
+role-agnostic — any mix of builders, reviewers, and spike agents; the PM does not occupy a slot
+(coordination is not delegated). Vibe instances fill a slot like any other agent.
 
 ---
 
@@ -27,6 +32,7 @@ their backends in `timeout --foreground` (default 300 s, `$ASK_TIMEOUT` override
 
 | Agent | Backend | Strengths | Watch out |
 |---|---|---|---|
+| `vibe -p` (another Vibe instance, default model) | Vibe CLI 3.1.2 headless (`vibe -p "prompt"`, `--cwd`, `--max-cost`, interrupt timeout) | full agent with editor tools and shell — can build, test, and verify in-repo; same model family as the PM | same model family as the PM means correlated blind spots — pair it with a non-Mistral reviewer; not for reviewing the PM's own work |
 | `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reasoning so far; writes thorough reviews; follows multi-part instructions | can be verbose; strictest reviewer — its verdicts raise the bar |
 | `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
 | `google/gemini-3-flash-preview` | opencode | fast confirmation pass | re-raises already-settled findings; verify its citations against the actual files |

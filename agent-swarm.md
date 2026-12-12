@@ -45,7 +45,7 @@ PM only. Tag `pre-join-<lane>` before any rebase. A merged tip must build and pa
   portability D30, D29 PowerShell scheduling). Owner decisions D1, D2, D8, D11, D29, D30
   recorded in the ledger.
 - 2026-12-12 PM — the owner's standing rule: every task is delegated (opencode when local
-  spawning is unavailable), max 3 concurrent, every spawn logged with date and PID, files
+  spawning is unavailable), max 4 concurrent, every spawn logged with date and PID, files
   carry their author. See `roster.md` for the track record and the 24 h free-quota retry rule.
 
 ## 4. Delegation log
