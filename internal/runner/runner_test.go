@@ -2,12 +2,14 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -422,5 +424,158 @@ func TestRunBoundedCapture(t *testing.T) {
 	}
 	if len(res.Tail) != 10 || !strings.HasPrefix(res.Tail[9], "flood line 8000") {
 		t.Fatalf("tail = %v, want last flood line", res.Tail)
+	}
+}
+
+// recordingKiller is a fake treeKiller for the watcher tests: it records
+// every kill attempt (its call count after Run returns is the stale-kill
+// proof), optionally delays to widen the completion-vs-kill race window,
+// and optionally fails to exercise the never-fabricate path (F4).
+type recordingKiller struct {
+	calls atomic.Int32
+	delay time.Duration
+	err   error
+}
+
+func (k *recordingKiller) Kill(id procIdentity) error {
+	k.calls.Add(1)
+	if k.delay > 0 {
+		time.Sleep(k.delay)
+	}
+	return k.err
+}
+
+func swapKiller(t *testing.T, k treeKiller) {
+	t.Helper()
+	old := defaultKiller
+	defaultKiller = k
+	t.Cleanup(func() { defaultKiller = old })
+}
+
+// TestRunNoKillAfterCompletion is the F1 regression test: the old watcher
+// stayed armed on the caller's context (uncapped) or fired from the
+// deferred cancel (capped), so cancelling after a normal completion
+// taskkilled a long-dead PID. Both shapes must now record zero kills.
+func TestRunNoKillAfterCompletion(t *testing.T) {
+	bin := fakeMake(t)
+	fake := &recordingKiller{}
+	swapKiller(t, fake)
+
+	t.Run("uncapped: cancel after completion does not kill", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		o := Options{Dir: ".", MakeBin: bin, Target: "all",
+			Env: append(os.Environ(), "FAKE_LINES=remaining work = yes count=1")}
+		res, err := Run(ctx, o)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if res.Killed {
+			t.Fatal("Killed = true on a normal completion")
+		}
+		cancel() // a leaked watcher would fire right here
+		time.Sleep(200 * time.Millisecond)
+		if n := fake.calls.Load(); n != 0 {
+			t.Fatalf("killer called %d times after completion, want 0 (stale-PID kill)", n)
+		}
+	})
+
+	t.Run("capped: completion before deadline does not kill", func(t *testing.T) {
+		fake.calls.Store(0)
+		o := Options{Dir: ".", MakeBin: bin, Target: "all",
+			Env: append(os.Environ(), "FAKE_LINES=remaining work = no count=0"),
+			Cap: 30 * time.Second}
+		res, err := Run(context.Background(), o)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if res.Killed {
+			t.Fatal("Killed = true on a normal completion")
+		}
+		// The old code's deferred cancel fired the watcher after Run
+		// had already returned its result copy.
+		time.Sleep(200 * time.Millisecond)
+		if n := fake.calls.Load(); n != 0 {
+			t.Fatalf("killer called %d times after completion, want 0 (post-return kill)", n)
+		}
+	})
+}
+
+// TestRunCompletionVsKillRace hammers the completion-vs-kill boundary:
+// cap deadlines and caller cancels land at, before and after natural
+// exit while a delayed fake killer is in flight. Run under -race this
+// exercises the channel-only result path; in any mode it asserts the
+// result is always consistent (Killed iff KilledBy set, cap|cancel) and
+// that no kill fires after Run has returned.
+func TestRunCompletionVsKillRace(t *testing.T) {
+	bin := fakeMake(t)
+	fake := &recordingKiller{delay: 15 * time.Millisecond}
+	swapKiller(t, fake)
+
+	sleeps := []string{"0.04", "0.07", "0.10", "0.13"}
+	for i := 0; i < 16; i++ {
+		fake.calls.Store(0)
+		o := Options{Dir: ".", MakeBin: bin, Target: "all",
+			Env: append(os.Environ(), "FAKE_SLEEP="+sleeps[i%len(sleeps)])}
+		ctx := context.Background()
+		var cancel context.CancelFunc
+		switch i % 3 {
+		case 0: // cap around the exit boundary
+			o.Cap = time.Duration(40+(i%4)*25) * time.Millisecond
+		case 1: // caller cancel around the exit boundary
+			ctx, cancel = context.WithCancel(context.Background())
+			time.AfterFunc(time.Duration(30+(i%4)*20)*time.Millisecond, cancel)
+			defer cancel()
+		case 2: // cap comfortably before exit
+			o.Cap = 35 * time.Millisecond
+		}
+		res, err := Run(ctx, o)
+		if cancel != nil {
+			cancel()
+		}
+		if err != nil {
+			t.Fatalf("iter %d: Run: %v", i, err)
+		}
+		if res.Killed != (res.KilledBy != "") {
+			t.Fatalf("iter %d: Killed=%v KilledBy=%q inconsistent", i, res.Killed, res.KilledBy)
+		}
+		if res.Killed && res.KilledBy != KilledByCap && res.KilledBy != KilledByCancel {
+			t.Fatalf("iter %d: KilledBy=%q, want cap|cancel", i, res.KilledBy)
+		}
+		calls := fake.calls.Load()
+		time.Sleep(60 * time.Millisecond)
+		if n := fake.calls.Load(); n != calls {
+			t.Fatalf("iter %d: killer fired after Run returned (%d -> %d calls)", i, calls, n)
+		}
+	}
+}
+
+// TestRunKillFailureNotFabricated is the F4 regression test: when the
+// killer fails, Run must not invent killed_by=cap from the expired
+// deadline. It surfaces ErrKillFailed, leaves Killed false, and still
+// returns promptly because the watcher direct-kills the leader to
+// unblock Wait.
+func TestRunKillFailureNotFabricated(t *testing.T) {
+	bin := fakeMake(t)
+	fake := &recordingKiller{err: errors.New("boom")}
+	swapKiller(t, fake)
+
+	o := Options{Dir: ".", MakeBin: bin, Target: "all",
+		Env: append(os.Environ(), "FAKE_SLEEP=30"),
+		Cap: 300 * time.Millisecond}
+	start := time.Now()
+	res, err := Run(context.Background(), o)
+	elapsed := time.Since(start)
+	if !errors.Is(err, ErrKillFailed) {
+		t.Fatalf("err = %v, want ErrKillFailed", err)
+	}
+	if res.Killed || res.KilledBy != "" {
+		t.Fatalf("Killed/KilledBy = %v/%q, want false/empty (never fabricated)", res.Killed, res.KilledBy)
+	}
+	if res.ExitCode == 0 {
+		t.Fatal("exit = 0, want nonzero for the directly-killed leader")
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("run took %v; failed kill must not hang Wait", elapsed)
 	}
 }

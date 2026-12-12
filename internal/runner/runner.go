@@ -1,8 +1,10 @@
 // Package runner executes one run of a job (probe with DRY=1 or the real
 // run) in the job directory (away-spec.md §5, §9; decision D1). The core is
 // OS-agnostic (D30): the process-tree kill lives behind the treeKiller
-// interface, implemented with taskkill /T /F on Windows and process-group
-// kill elsewhere.
+// interface, implemented with a creation-time-verified taskkill /T /F on
+// Windows and a verified process-group kill elsewhere. The Windows Job
+// Object primary (§9) is a later lane and remains open (see
+// killer_windows.go).
 //
 // Every run captures combined stdout+stderr into a bounded sink (the
 // last 64 KiB are retained, §11; the status line is tracked as the stream
@@ -92,8 +94,36 @@ var statusLineRe = regexp.MustCompile(`(?i)^\s*remaining work\s*=\s*(yes|no)\s*(
 
 // ErrIncomplete is returned when make could not be started (missing binary,
 // unreadable directory). A completed run — including a nonzero exit or a
-// cap kill — returns a RunResult and a nil error.
+// confirmed cap/cancel kill — returns a RunResult and a nil error.
 var ErrIncomplete = errors.New("runner: run did not start")
+
+// ErrKillFailed is returned (with the parsed RunResult populated) when
+// away attempted a cap/cancel kill but could not confirm it: the
+// verified tree killer failed, and only a direct leader kill was
+// attempted to unblock Wait. Killed and KilledBy stay false/empty — a
+// kill is recorded only on confirmed killer success and is never
+// inferred from deadlines, exit codes or wait errors (spec §9, F4).
+var ErrKillFailed = errors.New("runner: kill attempted but not confirmed")
+
+// Verified-kill failure classification from the platform killers.
+var (
+	// errProcessGone means the process exited on its own between the
+	// kill decision and verification: a normal completion, not a kill.
+	errProcessGone = errors.New("runner: process already gone")
+	// errIdentityMismatch means the PID no longer resolves to the
+	// captured process (D22 PID reuse): the kill was refused.
+	errIdentityMismatch = errors.New("runner: process identity mismatch (refusing to kill)")
+)
+
+// killOutcome is the one message the kill watcher sends back. It is the
+// only channel by which a kill reaches the result: the watcher never
+// writes the shared RunResult, so there is nothing to race with (F1).
+type killOutcome struct {
+	attempted bool
+	killed    bool
+	by        string
+	err       error
+}
 
 // Run executes make in the job directory and returns the parsed outcome.
 func Run(ctx context.Context, opts Options) (RunResult, error) {
@@ -125,14 +155,18 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	start := time.Now()
 
 	// The kill watcher is always armed: it fires on the per-run cap
-	// deadline and on caller cancellation alike.
+	// deadline and on caller cancellation alike. runCtx always carries
+	// a cancel func, and the watcher is provably stopped before Run
+	// returns, so it leaks neither goroutines per job in a long-lived
+	// tick nor a kill after completion (F1).
 	runCtx := ctx
 	var cancel context.CancelFunc
-	capped := opts.Cap > 0
-	if capped {
+	if opts.Cap > 0 {
 		runCtx, cancel = context.WithTimeout(ctx, opts.Cap)
-		defer cancel()
+	} else {
+		runCtx, cancel = context.WithCancel(ctx)
 	}
+	defer cancel()
 
 	if err := cmd.Start(); err != nil {
 		// Keep the documented -1/unknown shape: a zero RunResult would
@@ -140,26 +174,99 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		return RunResult{ExitCode: -1, Remaining: "unknown"}, fmt.Errorf("%w: %v", ErrIncomplete, err)
 	}
 
+	// Capture the child's identity (PID + creation time, D22) before
+	// arming the watcher and share it read-only: the watcher must never
+	// fire a bare-PID kill.
+	identity, identityOK := captureIdentity(cmd.Process.Pid)
+
+	// Kill watcher lifecycle (F1): it exits without firing when the
+	// process completes (processDone), and Run waits for it to exit on
+	// every path, so no kill can fire after Run returns. A kill already
+	// in flight when Wait returns is bounded by the killer's own
+	// context (taskkill's 10s), which makes that wait finite. The
+	// watcher reports through killCh only — it never writes res.
+	processDone := make(chan struct{})
+	killCh := make(chan killOutcome, 1)
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		<-runCtx.Done()
-		if ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			killTree(cmd, &res, KilledByCap)
-		} else {
-			killTree(cmd, &res, KilledByCancel)
+		select {
+		case <-processDone:
+			return // completed normally: never kill
+		case <-runCtx.Done():
+		}
+		// Both may be ready when the deadline lands as the process
+		// exits: re-check before firing.
+		select {
+		case <-processDone:
+			return
+		default:
+		}
+		// Classify cap vs cancel from one snapshot of the parent
+		// context at fire time (F4). If the parent has not been
+		// cancelled, this wake-up came from the per-run cap deadline.
+		// The reason is captured once here and never re-read, so main
+		// and watcher cannot disagree about it.
+		by := KilledByCancel
+		if ctx.Err() == nil {
+			by = KilledByCap
+		}
+		// directKill is the last-resort leader kill (the
+		// exec.CommandContext pattern): it only unblocks Wait when the
+		// verified tree kill could not run or failed. It re-checks
+		// completion immediately before firing and reports false when
+		// the process already finished on its own.
+		directKill := func() bool {
+			select {
+			case <-processDone:
+				return false
+			default:
+			}
+			_ = cmd.Process.Kill()
+			return true
+		}
+		if !identityOK {
+			// No verified identity: never fire a tree kill at a bare
+			// PID. The direct-child kill only unblocks Wait; the
+			// outcome reports the kill as unconfirmed.
+			if directKill() {
+				killCh <- killOutcome{attempted: true, by: by, err: errIdentityMismatch}
+			}
+			return
+		}
+		switch err := defaultKiller.Kill(identity); {
+		case err == nil:
+			killCh <- killOutcome{attempted: true, killed: true, by: by}
+		case errors.Is(err, errProcessGone):
+			// Exited on its own between wake-up and verification:
+			// a normal completion, not a kill. Record nothing.
+		default:
+			// Killer failed (taskkill error/timeout, identity
+			// mismatch, unsupported platform): unblock Wait with the
+			// direct-child kill and report the failure. Never
+			// fabricate a killed_by.
+			if directKill() {
+				killCh <- killOutcome{attempted: true, by: by, err: err}
+			}
 		}
 	}()
 
 	waitErr := cmd.Wait()
-	// Wait returns as soon as the process dies, possibly before the watcher
-	// has finished recording the kill; when the context fired, give the
-	// watcher a bounded window to record it.
-	if runCtx.Err() != nil {
-		select {
-		case <-watchDone:
-		case <-time.After(10 * time.Second):
-		}
+	close(processDone)
+	// Provably stopped before return: no leaked watcher on normal
+	// completion (capped or not), and no stale-PID kill can be fired
+	// by a later cancel of a long-lived session context.
+	<-watchDone
+	var ko killOutcome
+	haveKO := false
+	select {
+	case ko = <-killCh:
+		haveKO = true
+	default:
+	}
+	if haveKO && ko.killed {
+		res.Killed = true
+		res.KilledBy = ko.by
 	}
 	res.Duration = time.Since(start)
 
@@ -173,12 +280,10 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	} else if waitErr == nil {
 		res.ExitCode = 0
 	}
-	if waitErr != nil && !res.Killed && !errors.Is(waitErr, exec.ErrWaitDelay) &&
-		ctx.Err() == nil && capped && runCtx.Err() != nil {
-		// Deadline raced Wait: mark the kill the watcher may have missed.
-		res.Killed = true
-		res.KilledBy = KilledByCap
-	}
+	// No fabricated kills (F4): if the watcher did not confirm a kill
+	// above, Killed stays false even when the cap deadline expired and
+	// Wait returned an error — a make that exits 2 on its own at the
+	// deadline instant is a real failure, not a cap-kill.
 
 	// Status and tail are always parsed, on every completed path
 	// (including ErrWaitDelay), so a partial result is never discarded
@@ -190,6 +295,12 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		res.Count = cnt
 	}
 	res.Tail = tailLines(output, 10)
+
+	if haveKO && ko.attempted && !ko.killed && ko.err != nil {
+		// Attempted but unconfirmed kill: a distinct infra error with
+		// the parsed result attached, and KilledBy left empty (§9).
+		return res, fmt.Errorf("%w: %v", ErrKillFailed, ko.err)
+	}
 
 	// Only a wait that produced no status at all (and is not the
 	// ErrWaitDelay reap above) is an error; completed runs — nonzero
@@ -216,15 +327,18 @@ func tailLines(s string, n int) []string {
 	return lines
 }
 
-// killTree kills the whole process tree behind cmd and records the kill.
-func killTree(cmd *exec.Cmd, res *RunResult, by string) {
-	if cmd.Process == nil {
-		return
+// captureIdentity reads the new child's creation-time identity,
+// retrying briefly: a just-started process can transiently refuse the
+// platform query on some systems. Failure means the identity is
+// unavailable and the watcher must refuse any tree kill (see Run).
+func captureIdentity(pid int) (procIdentity, bool) {
+	for range 5 {
+		if id, err := captureProcIdentity(pid); err == nil {
+			return id, true
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	if err := defaultKiller.Kill(cmd.Process.Pid); err == nil {
-		res.Killed = true
-		res.KilledBy = by
-	}
+	return procIdentity{}, false
 }
 
 // scrubEnv strips the make variables away must not leak into a run (D7) and
