@@ -1,0 +1,381 @@
+// Author: Muse Ember 1.1 Free (opencode/muse-ember-1.1-free)
+package makefile
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type fakeRunner struct {
+	calls   [][]string
+	handler func(args ...string) (string, string, int, error)
+}
+
+func (f *fakeRunner) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	f.calls = append(f.calls, append([]string{}, args...))
+	return f.handler(args...)
+}
+
+const sampleDump = `# GNU Make 4.4.1
+
+# Make data base, printed on Sat Dec 12 2026
+
+# Variables
+
+# default
+CC = cc
+# environment
+JOBS = from-env
+# makefile (from 'Makefile', line 2)
+FOO = bar
+# 'override' directive (from 'Makefile', line 6)
+OVER = forced
+# makefile
+MAKEFLAGS = pq
+# automatic
+@F = $(notdir $@)
+# default
+.DEFAULT_GOAL := all
+# command line
+CMDLINE = yes
+# makefile (from 'sub/defs.mk', line 9)
+FROMINCLUDE = incval
+
+# variable set hash-table stats:
+# Load=1/1024=0%
+
+# Pattern-specific Variable Values
+
+# No pattern-specific variable values.
+`
+
+func TestParseDump(t *testing.T) {
+	vars, err := ParseDump(sampleDump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]VarInfo{}
+	for _, v := range vars {
+		byName[v.Name] = v
+	}
+	checks := map[string]struct {
+		origin, source, value string
+	}{
+		"CC":            {OriginDefault, "default", "cc"},
+		"JOBS":          {OriginEnvironment, "environment", "from-env"},
+		"FOO":           {OriginFile, "Makefile:2", "bar"},
+		"OVER":          {OriginOverride, "Makefile:6", "forced"},
+		"MAKEFLAGS":     {OriginInternal, "makefile", "pq"},
+		"@F":            {OriginAutomatic, "automatic", "$(notdir $@)"},
+		".DEFAULT_GOAL": {OriginDefault, "default", "all"},
+		"CMDLINE":       {OriginCommandLine, "command line", "yes"},
+		"FROMINCLUDE":   {OriginFile, "sub/defs.mk:9", "incval"},
+	}
+	for name, want := range checks {
+		v, ok := byName[name]
+		if !ok {
+			t.Errorf("missing %s", name)
+			continue
+		}
+		if v.Origin != want.origin || v.Source != want.source || v.Value != want.value {
+			t.Errorf("%s = %+v, want origin=%q source=%q value=%q", name, v, want.origin, want.source, want.value)
+		}
+	}
+	if _, err := ParseDump("no dump here\n"); err == nil {
+		t.Error("ParseDump without Variables section succeeded")
+	}
+	// Matchable: file/env/cmdline/override only, no dot/internal.
+	d := Discovery{Vars: vars}
+	got := map[string]bool{}
+	for _, v := range d.MatchableVars() {
+		got[v.Name] = true
+	}
+	want := map[string]bool{"JOBS": true, "FOO": true, "OVER": true, "CMDLINE": true, "FROMINCLUDE": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("matchable = %v, want %v", got, want)
+	}
+}
+
+func writeMakefile(t *testing.T, dir, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoverArgsAndExitCodes(t *testing.T) {
+	dir := t.TempDir()
+	writeMakefile(t, dir, "FOO = fromfile\nREGEXONLY = x\n")
+	cases := []struct {
+		name       string
+		code       int
+		rerr       error
+		stdout     string
+		wantSource string
+	}{
+		{"exit0 dump", 0, nil, sampleDump, SourceMake},
+		{"exit1 dump (-q needs rebuild)", 1, nil, sampleDump, SourceMake},
+		{"exit2 falls back", 2, nil, sampleDump, SourceRegex},
+		{"exit3 falls back", 3, nil, sampleDump, SourceRegex},
+		{"spawn error falls back", -1, errors.New("exec: no such file"), "", SourceRegex},
+		{"exit0 garbage dump falls back", 0, nil, "garbage\n", SourceRegex},
+	}
+	for _, c := range cases {
+		fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
+			return c.stdout, "some stderr", c.code, c.rerr
+		}}
+		disc, err := DiscoverWithRunner(context.Background(), dir, "make", fr)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if disc.Source != c.wantSource {
+			t.Errorf("%s: source = %q, want %q", c.name, disc.Source, c.wantSource)
+		}
+		if len(fr.calls) != 1 || !reflect.DeepEqual(fr.calls[0], []string{"-pq"}) {
+			t.Errorf("%s: make args = %v, want exactly [-pq] (never bare -p)", c.name, fr.calls)
+		}
+		if c.wantSource == SourceRegex {
+			if disc.MakeErr == nil {
+				t.Errorf("%s: regex fallback without MakeErr recorded", c.name)
+			}
+			if _, ok := disc.Lookup("REGEXONLY"); !ok {
+				t.Errorf("%s: fallback missed REGEXONLY", c.name)
+			}
+		} else {
+			// Fallback must NOT run on the make path (D21): REGEXONLY
+			// exists only in the file, not in the fake dump.
+			if _, ok := disc.Lookup("REGEXONLY"); ok {
+				t.Errorf("%s: make path must not merge regex candidates", c.name)
+			}
+			if _, ok := disc.Lookup("FOO"); !ok {
+				t.Errorf("%s: make path missed FOO", c.name)
+			}
+		}
+	}
+}
+
+func TestDiscoverBothFail(t *testing.T) {
+	dir := t.TempDir() // no Makefile at all
+	fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
+		return "", "No makefile found", 2, nil
+	}}
+	if _, err := DiscoverWithRunner(context.Background(), dir, "make", fr); err == nil {
+		t.Error("Discover with make exit 2 and no Makefile succeeded")
+	}
+}
+
+func TestCheckTargetByExitCodeOnly(t *testing.T) {
+	cases := []struct {
+		name    string
+		code    int
+		rerr    error
+		stderr  string
+		want    bool
+		wantErr bool
+	}{
+		{"exit0 exists even if stderr says missing", 0, nil, "No rule to make target 'x' (localized prose)", true, false},
+		{"exit2 missing even if stderr says up to date", 2, nil, "'x' is up to date.", false, false},
+		{"exit1 is an error, quoted", 1, nil, "boom", false, true},
+		{"spawn failure errors", -1, errors.New("no exec"), "", false, true},
+	}
+	for _, c := range cases {
+		fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
+			if !reflect.DeepEqual(args, []string{"-pn", "build"}) {
+				t.Errorf("args = %v, want [-pn build]", args)
+			}
+			return "", c.stderr, c.code, c.rerr
+		}}
+		got, err := CheckTargetWithRunner(context.Background(), t.TempDir(), "make", "build", fr)
+		if got != c.want || (err != nil) != c.wantErr {
+			t.Errorf("%s: got (%v, %v), want (%v, err=%v)", c.name, got, err, c.want, c.wantErr)
+		}
+		if c.wantErr && c.stderr != "" && err != nil && !strings.Contains(err.Error(), c.stderr) {
+			t.Errorf("%s: error should quote stderr: %v", c.name, err)
+		}
+	}
+	for _, bad := range []string{"", "-x", "a b"} {
+		if _, err := CheckTargetWithRunner(context.Background(), t.TempDir(), "make", bad, &fakeRunner{}); err == nil {
+			t.Errorf("CheckTarget bad target %q accepted", bad)
+		}
+	}
+}
+
+func TestScanFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeMakefile(t, dir, strings.Join([]string{
+		"# comment FOO = nope",
+		"FOO = bar # trailing",
+		"BAZ := qux",
+		"export EXPORTED = yes",
+		"override OVER = forced",
+		"APPEND += tail",
+		"COND ?= maybe",
+		"SHELLASSIGN != echo hi",
+		"define MULTILINE",
+		"body",
+		"endef",
+		"export BAREEXPORTED",
+		"all:",
+		"\trecipe FAKED = nope",
+		"include other.mk",
+		"",
+	}, "\n"))
+	// Included file must NOT be scanned (documented limitation).
+	if err := os.WriteFile(filepath.Join(dir, "other.mk"), []byte("INCLUDED = v\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disc, err := ScanFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disc.Source != SourceRegex {
+		t.Errorf("source = %q", disc.Source)
+	}
+	for _, name := range []string{"FOO", "BAZ", "EXPORTED", "OVER", "APPEND", "COND", "SHELLASSIGN", "MULTILINE", "BAREEXPORTED"} {
+		if _, ok := disc.Lookup(name); !ok {
+			t.Errorf("ScanFiles missed %s (vars=%v)", name, disc.SortedNames())
+		}
+	}
+	for _, name := range []string{"FAKED", "INCLUDED", "body", "all"} {
+		if _, ok := disc.Lookup(name); ok {
+			t.Errorf("ScanFiles wrongly included %s", name)
+		}
+	}
+	// No Makefile -> error.
+	if _, err := ScanFiles(t.TempDir()); err == nil {
+		t.Error("ScanFiles in empty dir succeeded")
+	}
+}
+
+func discoveryFixture() Discovery {
+	return Discovery{Vars: []VarInfo{
+		{Name: "FOO", Origin: OriginFile, Source: "Makefile:1"},
+		{Name: "JOBS", Origin: OriginEnvironment, Source: "environment"},
+		{Name: "OVER", Origin: OriginOverride, Source: "Makefile:2"},
+	}}
+}
+
+func TestNormalizeVars(t *testing.T) {
+	d := discoveryFixture()
+	out, err := NormalizeVars(map[string]string{"foo": "1", "jobs": "2", "Over": "3"}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"FOO": "1", "JOBS": "2", "OVER": "3"}
+	if !reflect.DeepEqual(out, want) {
+		t.Errorf("NormalizeVars = %v, want %v", out, want)
+	}
+	// DRY stripped in any case, even when not defined, never an error.
+	out, err = NormalizeVars(map[string]string{"DRY": "1", "dry": "1", "Dry": "1", "FOO": "x"}, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, map[string]string{"FOO": "x"}) {
+		t.Errorf("DRY strip = %v", out)
+	}
+	// DRY-only -> empty, no error.
+	out, err = NormalizeVars(map[string]string{"dry": "1"}, d)
+	if err != nil || len(out) != 0 {
+		t.Errorf("DRY-only = %v, %v", out, err)
+	}
+	// Unknown rejected with the discovered list.
+	_, err = NormalizeVars(map[string]string{"NOPE": "1"}, d)
+	var unk *UnknownVarError
+	if !errors.As(err, &unk) {
+		t.Fatalf("unknown error type = %T (%v)", err, err)
+	}
+	for _, name := range []string{"FOO", "JOBS", "OVER"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("unknown error missing defined %s: %v", name, err)
+		}
+	}
+	// Empty/whitespace/'=' names rejected.
+	for bad := range map[string]string{"": "1", "A B": "1", "A=B": "1"} {
+		if _, err := NormalizeVars(map[string]string{bad: "1"}, d); err == nil {
+			t.Errorf("NormalizeVars accepted bad name %v", bad)
+		}
+	}
+	// Two spellings mapping to one target rejected.
+	if _, err := NormalizeVars(map[string]string{"FOO": "1", "foo": "2"}, d); err == nil {
+		t.Error("duplicate-spelling mapping accepted")
+	}
+}
+
+func TestNormalizeVarsTwins(t *testing.T) {
+	d := Discovery{Vars: []VarInfo{
+		{Name: "FOO", Origin: OriginFile},
+		{Name: "foo", Origin: OriginFile},
+	}}
+	// Exact case wins over the twin.
+	out, err := NormalizeVars(map[string]string{"foo": "v"}, d)
+	if err != nil || out["foo"] != "v" || len(out) != 1 {
+		t.Errorf("exact twin = %v, %v", out, err)
+	}
+	// No exact case (Foo matches neither exactly) -> ambiguous.
+	var amb *AmbiguousVarError
+	if _, err := NormalizeVars(map[string]string{"Foo": "v"}, d); !errors.As(err, &amb) {
+		t.Errorf("Foo twin err = %T %v, want AmbiguousVarError", err, err)
+	}
+}
+
+// Real-make integration: discovery must not build the default target
+// (recipe counter file) and must see file + env variables. Skipped
+// (not failed) when no make is on PATH.
+func TestDiscoverRealMakeDoesNotBuild(t *testing.T) {
+	makeExe, err := exec.LookPath("make")
+	if err != nil {
+		t.Skipf("no make on PATH: %v", err)
+	}
+	dir := t.TempDir()
+	writeMakefile(t, dir, strings.Join([]string{
+		"FOO = bar",
+		"export EXPORTED = yes",
+		"",
+		"all:",
+		"\t@echo built > built.txt",
+		"",
+	}, "\n"))
+	t.Setenv("JOBS", "from-env")
+	disc, err := Discover(context.Background(), dir, makeExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disc.Source != SourceMake {
+		t.Fatalf("source = %q (make err %v, exit %d, stderr %q)", disc.Source, disc.MakeErr, disc.MakeExit, disc.Stderr)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "built.txt")); !os.IsNotExist(statErr) {
+		t.Errorf("discovery built the default target (built.txt exists, stat err %v)", statErr)
+	}
+	for _, name := range []string{"FOO", "EXPORTED", "JOBS"} {
+		v, ok := disc.Lookup(name)
+		if !ok {
+			t.Errorf("real discovery missed %s", name)
+			continue
+		}
+		_ = v
+	}
+	if v, _ := disc.Lookup("JOBS"); v.Origin != OriginEnvironment {
+		t.Errorf("JOBS origin = %q, want environment", v.Origin)
+	}
+	// Normalization from the user's seat: lowercase jobs -> JOBS.
+	out, err := NormalizeVars(map[string]string{"jobs": "3", "dry": "1"}, disc)
+	if err != nil || out["JOBS"] != "3" || len(out) != 1 {
+		t.Errorf("NormalizeVars real = %v, %v", out, err)
+	}
+	// Target check by exit code against the real make.
+	exists, err := CheckTarget(context.Background(), dir, makeExe, "all")
+	if err != nil || !exists {
+		t.Errorf("CheckTarget(all) = %v, %v", exists, err)
+	}
+	exists, err = CheckTarget(context.Background(), dir, makeExe, "nosuchtgt")
+	if err != nil || exists {
+		t.Errorf("CheckTarget(nosuchtgt) = %v, %v", exists, err)
+	}
+}
