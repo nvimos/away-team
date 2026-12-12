@@ -1,0 +1,119 @@
+package cli
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestRoutingSubcommands(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want int // exit code
+	}{
+		{"empty", nil, ExitUsage},
+		{"list routed", []string{"list"}, ExitOK},
+		{"status routed", []string{"status"}, ExitOK},
+		{"prune dry-run routed", []string{"prune", "--dry-run"}, ExitOK},
+		{"deferred enable", []string{"enable"}, ExitUsage},
+		{"deferred tick-all", []string{"tick-all"}, ExitUsage},
+		{"cancel usage", []string{"cancel"}, ExitUsage},
+		{"resume usage", []string{"resume"}, ExitUsage},
+		{"logs usage", []string{"logs"}, ExitUsage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Args: tc.args, StateDir: t.TempDir()}
+			var out, errw bytes.Buffer
+			cfg.Stdout, cfg.Stderr = &out, &errw
+			if got := Main(cfg); got != tc.want {
+				t.Fatalf("Main(%v) = %d, want %d (stderr: %s)", tc.args, got, tc.want, errw.String())
+			}
+		})
+	}
+}
+
+func TestRoutingDeferredMessage(t *testing.T) {
+	for _, cmd := range []string{"enable", "disable", "stop", "tick-all"} {
+		var out, errw bytes.Buffer
+		cfg := Config{Args: []string{cmd}, Stdout: &out, Stderr: &errw, StateDir: t.TempDir()}
+		if got := Main(cfg); got != ExitUsage {
+			t.Fatalf("%s: exit %d, want %d", cmd, got, ExitUsage)
+		}
+		if !strings.Contains(errw.String(), "not implemented yet") {
+			t.Fatalf("%s: stderr %q lacks the deferred-seam message", cmd, errw.String())
+		}
+		if out.String() != "" {
+			t.Fatalf("%s: wrote to stdout: %q", cmd, out.String())
+		}
+	}
+}
+
+func TestParseAddArgs(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		wantNil bool
+		target  string
+		vars    map[string]string
+		ui        bool
+		maxRun    string
+		maxRunSet bool
+	}{
+		{name: "bare target", args: []string{"all"}, target: "all"},
+		{name: "target and vars", args: []string{"all", "JOBS=2", "mode=fast"}, target: "all",
+			vars: map[string]string{"JOBS": "2", "mode": "fast"}},
+		{name: "flags before target", args: []string{"--ui", "--max-run", "20m", "all"}, target: "all", ui: true, maxRun: "20m", maxRunSet: true},
+		{name: "max-run= form", args: []string{"--max-run=0", "all"}, target: "all", maxRun: "0", maxRunSet: true},
+		{name: "max-run= empty is set", args: []string{"--max-run=", "all"}, target: "all", maxRun: "", maxRunSet: true},
+		{name: "max-run empty arg is set", args: []string{"--max-run", "", "all"}, target: "all", maxRun: "", maxRunSet: true},
+		{name: "flag after target is a var error", args: []string{"all", "--ui"}, wantNil: true},
+		{name: "var without = is usage", args: []string{"all", "JOBS"}, wantNil: true},
+		{name: "no target", args: []string{"--ui"}, wantNil: true},
+		{name: "dangling --max-run", args: []string{"--max-run"}, wantNil: true},
+		{name: "unknown flag", args: []string{"--wat", "all"}, wantNil: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := parseAddArgs(tc.args)
+			if tc.wantNil {
+				if a != nil {
+					t.Fatalf("parseAddArgs(%v) = %+v, want nil", tc.args, a)
+				}
+				return
+			}
+			if a == nil {
+				t.Fatalf("parseAddArgs(%v) = nil", tc.args)
+			}
+			if a.target != tc.target || a.ui != tc.ui || a.maxRun != tc.maxRun || a.maxRunSet != tc.maxRunSet {
+				t.Fatalf("got %+v, want target=%q ui=%v maxRun=%q maxRunSet=%v", a, tc.target, tc.ui, tc.maxRun, tc.maxRunSet)
+			}
+			if len(a.vars) != len(tc.vars) {
+				t.Fatalf("vars = %v, want %v", a.vars, tc.vars)
+			}
+			for k, v := range tc.vars {
+				if a.vars[k] != v {
+					t.Fatalf("vars[%q] = %q, want %q", k, a.vars[k], v)
+				}
+			}
+		})
+	}
+}
+
+// TestBareTargetIsAdd checks the section 3 rule: a first argument that is
+// not a subcommand is treated as `away add` (observable through the usage
+// path: a nonexistent target yields the rejection, not the subcommand set).
+func TestBareTargetIsAdd(t *testing.T) {
+	cfg := Config{Args: []string{"nosuchtarget"}, StateDir: t.TempDir()}
+	var out, errw bytes.Buffer
+	cfg.Stdout, cfg.Stderr = &out, &errw
+	// Without a Makefile in the cwd, admission must reject with the folder
+	// reason — proving the args reached the add path.
+	if got := Main(cfg); got != ExitRejected {
+		t.Fatalf("exit = %d, want %d", got, ExitRejected)
+	}
+	if !strings.Contains(errw.String(), "rejected:") {
+		t.Fatalf("stderr = %q, want an add rejection", errw.String())
+	}
+}
