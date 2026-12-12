@@ -291,6 +291,15 @@ func TestStaleCountPatternIsStale(t *testing.T) {
 	t.Logf("single-invocation pattern reported count=%d while work/ holds 1 file: stale confirmed", *cnt)
 }
 
+// TestUnknownVariantIsAnError pins H9: a typo'd Variant must fail loudly,
+// not silently generate an ok fixture.
+func TestUnknownVariantIsAnError(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "bogus")
+	if err := Generate(root, Variant("totally-bogus"), 1); err == nil {
+		t.Fatal("Generate with an unknown variant returned nil error")
+	}
+}
+
 func readPidFile(t *testing.T, path string) int {
 	t.Helper()
 	b, err := os.ReadFile(path)

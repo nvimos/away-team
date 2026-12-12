@@ -98,7 +98,11 @@ func Generate(root string, v Variant, todoCount int) error {
 			return err
 		}
 	}
-	mk := fixtureHeader + makefileBody(v)
+	body, err := makefileBody(v)
+	if err != nil {
+		return err
+	}
+	mk := fixtureHeader + body
 	return os.WriteFile(filepath.Join(root, "Makefile"), []byte(mk), 0o644)
 }
 
@@ -118,7 +122,7 @@ remaining:
 ` + "\t" + statusLine + `
 `
 
-func makefileBody(v Variant) string {
+func makefileBody(v Variant) (string, error) {
 	extra := ""
 	switch v {
 	case VariantOK:
@@ -142,16 +146,16 @@ func makefileBody(v Variant) string {
 	case VariantFail:
 		// Probe passes (dry prints the line); the real run fails without
 		// any status line. GNU make exits 2 on a failed recipe.
-		return dryOnlyRule + "all:\n\texit 1\n" + remainingRule
+		return dryOnlyRule + "all:\n\texit 1\n" + remainingRule, nil
 	case VariantNoStatus:
 		// Probe passes; the completed real run omits the status line
 		// (D1: away must re-probe once; stall degrades to runs-without-count).
-		return dryOnlyRule + "all:\n\t" + workLine + "\n" + remainingRule
+		return dryOnlyRule + "all:\n\t" + workLine + "\n" + remainingRule, nil
 	default:
-		extra = ""
+		return "", fmt.Errorf("fixture: unknown variant %q", v)
 	}
 	return dryOnlyRule + "all:\n\t" + workLine + "\n" + extra +
-		"\t" + freshCountLine + "\n" + remainingRule
+		"\t" + freshCountLine + "\n" + remainingRule, nil
 }
 
 func itoa(n int) string { return fmt.Sprint(n) }
