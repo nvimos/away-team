@@ -1,0 +1,73 @@
+package log
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"away/internal/job"
+)
+
+func TestLogAppendsUTCLines(t *testing.T) {
+	dir := t.TempDir()
+	l := New(dir)
+	l.Now = func() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
+	l.Log("tick_start", "", job.KV{Key: "jobs", Value: "2"})
+	l.Log("run_start", "abc123", job.KV{Key: "dir", Value: "C:\\x y"})
+	data, err := os.ReadFile(filepath.Join(dir, "away.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2: %q", len(lines), data)
+	}
+	if !strings.HasPrefix(lines[0], "2026-12-12T10:00:00.000Z tick_start jobs=2") {
+		t.Fatalf("line 0: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], " id=abc123 dir=C:\\x y") {
+		t.Fatalf("line 1: %q", lines[1])
+	}
+}
+
+func TestLogRotationKeepsN(t *testing.T) {
+	dir := t.TempDir()
+	l := New(dir)
+	l.MaxBytes = 100
+	l.Keep = 3
+	for i := 0; i < 40; i++ {
+		l.Log("event", "id", job.KV{Key: "n", Value: strings.Repeat("x", 30)})
+	}
+	// away.log plus rotated .1 .2 .3; .4 and beyond must not survive.
+	if _, err := os.Stat(filepath.Join(dir, "away.log")); err != nil {
+		t.Fatalf("current log missing: %v", err)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := os.Stat(filepath.Join(dir, "away.log."+string(rune('0'+i)))); err != nil {
+			t.Fatalf("away.log.%d missing: %v", i, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "away.log.4")); !os.IsNotExist(err) {
+		t.Fatalf("away.log.4 should not exist (err=%v)", err)
+	}
+	// The oldest kept file is .3.
+	data, err := os.ReadFile(filepath.Join(dir, "away.log.3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "n=xxx") {
+		t.Fatalf("rotated file lacks content: %q", data)
+	}
+}
+
+func TestLogRotationUnderThresholdDoesNotRotate(t *testing.T) {
+	dir := t.TempDir()
+	l := New(dir)
+	l.Log("a", "")
+	l.Log("b", "")
+	if _, err := os.Stat(filepath.Join(dir, "away.log.1")); !os.IsNotExist(err) {
+		t.Fatalf("rotated too early: %v", err)
+	}
+}
