@@ -35,16 +35,6 @@ Options:
   -h, --help, help   this help text (exit 0)
   -V, --version      print "away <version>" and exit 0
 
-Forms:
-  Short options bundle: -ab == -a -b. A value-taking short takes the
-  rest of its bundle (-t5s) or, when it ends the bundle, the next
-  argument (-t 5s). Long options take --name value or --name=value.
-  Every boolean long option --name also accepts --no-name (long-only,
-  e.g. --no-json). -- ends option parsing: everything after it is
-  positional, so flags and VAR=value arguments can be passed through
-  verbatim. VAR=value arguments are stored exactly as written.
-  Unknown options are usage errors (exit 2).
-
 Exit codes: 0 success, 1 rejected/failed/no match, 2 usage error,
 3 timeout (probe, interactive prompt), 130 interrupted (Ctrl-C).
 `

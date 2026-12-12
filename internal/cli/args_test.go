@@ -24,7 +24,7 @@ func TestHelpSynonyms(t *testing.T) {
 	if outs[0] != outs[1] || outs[1] != outs[2] {
 		t.Fatalf("help outputs differ: %q vs %q vs %q", outs[0], outs[1], outs[2])
 	}
-	for _, want := range []string{"--max-run", "--no-", "--", "-V, --version", "--json"} {
+	for _, want := range []string{"--max-run", "-V, --version", "--json"} {
 		if !strings.Contains(outs[0], want) {
 			t.Fatalf("help text lacks %q:\n%s", want, outs[0])
 		}
