@@ -45,7 +45,9 @@ import (
 	"sort"
 	"time"
 
+	"away/internal/idle"
 	"away/internal/job"
+	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -109,6 +111,9 @@ type Options struct {
 	// SettleDelay overrides the empty-queue settle re-check;
 	// <= 0 means DefaultSettleDelay.
 	SettleDelay time.Duration
+	// StopPoll overrides the stop-side polling cadence during a run
+	// (battery + activity monitors, stop.go); <= 0 means StopPoll.
+	StopPoll time.Duration
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -216,11 +221,12 @@ func Run(ctx context.Context, opts Options) error {
 			pick = uiOnly(pick)
 		}
 		cycleProgress := false
+		tracker := newActivityTracker(opts)
 		for _, j := range pick {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			stop, progress, rerr := runOne(ctx, opts, run, j, infra)
+			stop, progress, rerr := runOne(ctx, opts, run, j, infra, tracker)
 			if rerr != nil {
 				opts.logf("tick_error", j.ID, job.KV{Key: "error", Value: rerr.Error()})
 				return rerr // fatal store-level error: stop condition (§6.2)
@@ -244,8 +250,9 @@ func Run(ctx context.Context, opts Options) error {
 // gate closed for every remaining job this cycle; progress reports
 // that the job's record materially changed (or an infra error was
 // counted) so the supervisor should run another cycle. err is a
-// fatal store-level failure.
-func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int) (stop bool, progress bool, err error) {
+// fatal store-level failure. tracker, when non-nil, feeds the
+// stop-side activity monitor (stop.go).
+func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int, tracker *idle.Tracker) (stop bool, progress bool, err error) {
 	now := opts.now()
 
 	// Reachability (D12, F4): unreachable folder or make -> blocked,
@@ -303,6 +310,13 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			return true, false, nil
 		}
 		allowed := ps.OnAC || ps.Charging || ps.Unknown || ps.Percent >= 35
+		if ps.Unknown {
+			// Unknown battery percent (255): exempt from the percent
+			// rules, but warned once per session (spec section 7.1).
+			power.WarnUnknownOnce(func(msg string) {
+				opts.logf("gate_power_unknown", j.ID, job.KV{Key: "note", Value: msg})
+			})
+		}
 		opts.logf("gate_power", j.ID, job.KV{Key: "allowed", Value: fmt.Sprint(allowed)},
 			job.KV{Key: "percent", Value: fmt.Sprint(ps.Percent)})
 		if !allowed {
@@ -326,7 +340,24 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	j = cur
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
 
-	res, rerr := run(ctx, j)
+	// Stop monitors (stop.go): the run gets its own context so a
+	// battery or activity stop condition can kill the tree without
+	// taking down the supervisor. The confirmed monitor cause
+	// relabels the runner's "cancel" to killed_by=battery|activity —
+	// supervisor-owned (spec section 9), and only when the PARENT
+	// context is still alive (a real shutdown stays "cancel").
+	runCtx, cancelRun, causeCh, monDone := opts.startStopMonitor(ctx, tracker)
+
+	res, rerr := run(runCtx, j)
+	if cancelRun != nil {
+		cancelRun()
+	}
+	if monDone != nil {
+		<-monDone
+	}
+	if cause := stopCause(causeCh); cause != "" && ctx.Err() == nil && res.KilledBy == runner.KilledByCancel {
+		res.KilledBy = cause
+	}
 	end := opts.now()
 	opts.logf("run_end", j.ID,
 		job.KV{Key: "exit", Value: fmt.Sprint(res.ExitCode)},
