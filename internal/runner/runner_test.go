@@ -338,3 +338,24 @@ func TestStatusLineRegexDirect(t *testing.T) {
 		}
 	}
 }
+
+// TestRunBoundedCapture proves a verbose run cannot grow retained output
+// without bound (F7): 8000 flood lines after an early status line still
+// parse the status (tracked while streaming) and tail the flood's end.
+func TestRunBoundedCapture(t *testing.T) {
+	bin := fakeMake(t)
+	o := Options{Dir: ".", MakeBin: bin, Target: "all",
+		Env: append(os.Environ(),
+			"FAKE_LINES=remaining work = yes count=2",
+			"FAKE_FLOOD=8000")}
+	res, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Remaining != "yes" || res.Count == nil || *res.Count != 2 {
+		t.Fatalf("remaining/count = %q/%v, want yes/2 (status scrolled out of ring but tracked)", res.Remaining, res.Count)
+	}
+	if len(res.Tail) != 10 || !strings.HasPrefix(res.Tail[9], "flood line 8000") {
+		t.Fatalf("tail = %v, want last flood line", res.Tail)
+	}
+}

@@ -4,8 +4,9 @@
 // interface, implemented with taskkill /T /F on Windows and process-group
 // kill elsewhere.
 //
-// Every run captures combined stdout+stderr, applies the per-run cap
-// (0 = no cap), and parses the status line
+// Every run captures combined stdout+stderr into a bounded sink (the
+// last 64 KiB are retained, §11; the status line is tracked as the stream
+// arrives), applies the per-run cap (0 = no cap), and parses the status line
 //
 //	remaining work = yes|no [count=N]
 //
@@ -15,7 +16,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +24,6 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -109,12 +108,13 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	cmd.Dir = opts.Dir
 	cmd.Env = scrubEnv(opts.Env)
 	cmd.Stdin = nil // no real input injection: make reads nothing from away
-	// Combined capture: os/exec copies both streams into one buffer on its
-	// own goroutines, which WaitDelay bounds even when a hung grandchild
-	// keeps the pipe open (D22).
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
+	// Combined capture into a bounded sink: os/exec copies both streams
+	// on its own goroutines, which WaitDelay bounds even when a hung
+	// grandchild keeps the pipe open (D22); the sink retains only the
+	// last maxCapturedBytes (F7).
+	capture := newBoundedCapture()
+	cmd.Stdout = capture
+	cmd.Stderr = capture
 	setSysProcAttr(cmd)
 	cmd.WaitDelay = WaitDelay
 
@@ -178,12 +178,15 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		res.ExitCode = 0
 	}
 
-	// Parse and tail from the captured output after Wait: with Stdout/Stderr
-	// writers, Wait guarantees the copy is complete.
-	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\r\n"), "\n") {
-		noteLine(&res, strings.TrimRight(line, "\r"))
+	// Status and tail come from the bounded capture after Wait. The
+	// capture tracked the status line as lines completed; snapshot also
+	// considers an unterminated final line.
+	output, rem, cnt, hasStatus := capture.snapshot()
+	if hasStatus {
+		res.Remaining = rem
+		res.Count = cnt
 	}
-	res.Tail = tailLines(buf.String(), 10)
+	res.Tail = tailLines(output, 10)
 	return res, nil
 }
 
@@ -211,22 +214,6 @@ func killTree(cmd *exec.Cmd, res *RunResult, by string) {
 	if err := defaultKiller.Kill(cmd.Process.Pid); err == nil {
 		res.Killed = true
 		res.KilledBy = by
-	}
-}
-
-// noteLine applies the D1 status-line rule: every matching line is a
-// candidate, the last one wins.
-func noteLine(res *RunResult, line string) {
-	m := statusLineRe.FindStringSubmatch(line)
-	if m == nil {
-		return
-	}
-	res.Remaining = strings.ToLower(m[1])
-	res.Count = nil
-	if m[2] != "" {
-		if n, err := strconv.Atoi(m[2]); err == nil {
-			res.Count = &n
-		}
 	}
 }
 

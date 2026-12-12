@@ -4,6 +4,7 @@
 //
 //	FAKE_LINES     |-separated lines printed to stdout
 //	FAKE_STDERR    |-separated lines printed to stderr
+//	FAKE_FLOOD     print N filler lines after FAKE_LINES (bounded-capture test)
 //	FAKE_SHOWARGS  print "args <argv...>" to stdout
 //	FAKE_SHOWENV   print "MAKEFLAGS <value>" to stdout
 //	FAKE_SPAWN     start a child copy that sleeps 30s before exiting
@@ -29,6 +30,13 @@ func main() {
 	for _, l := range strings.Split(os.Getenv("FAKE_LINES"), "|") {
 		if l != "" {
 			fmt.Println(l)
+		}
+	}
+	if s := os.Getenv("FAKE_FLOOD"); s != "" {
+		if n, err := strconv.Atoi(s); err == nil {
+			for i := 1; i <= n; i++ {
+				fmt.Printf("flood line %d xxxxxxxxxxxxxxxxxxxx\n", i)
+			}
 		}
 	}
 	for _, l := range strings.Split(os.Getenv("FAKE_STDERR"), "|") {
