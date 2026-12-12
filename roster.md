@@ -66,6 +66,13 @@ role-agnostic — any mix of builders, reviewers, and spike agents; the PM does 
 
 ## Evaluation notes (append as we go)
 
+- 2026-12-12 — build waves A–D: vibe (Mistral headless) builders are fast and spec-faithful but
+  shipped real defects each wave (kill-watcher leak, unwired stdin, partial cancel) that muse-ember
+  reviews caught — cross-model review is load-bearing, keep the pairing every wave.
+- 2026-12-12 — muse-ember-1.1-free as fixer: excellent (exec F1–F8, cli F1–F5 all fixed with tests);
+  but the vibe wave-D builder slipped twice on the no-perl/no-heredoc rule despite the instruction —
+  watch this on all vibe spawns, restate the rule at the end of prompts too.
+
 - 2026-12-12 — spec-review round: DeepSeek > Mistral > Gemini 3 Flash on Windows-API depth; the
   two blockers that mattered (count source, task XML) came from DeepSeek.
 - 2026-12-12 — brief-review round: Muse Ember found the failure-recovery class (crash markers,
