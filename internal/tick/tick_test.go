@@ -1,0 +1,447 @@
+package tick
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"away/internal/job"
+	"away/internal/runner"
+	"away/internal/store"
+)
+
+// newTestStore returns a store over a temp dir holding jobs. The stored
+// records carry the store-computed ids (hash over dir/target/vars), so the
+// returned slice must be used instead of the inputs.
+func newTestStore(t *testing.T, jobs ...job.Job) (*store.Store, []job.Job) {
+	t.Helper()
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	var stored []job.Job
+	for _, j := range jobs {
+		got, _, err := st.Add(j)
+		if err != nil {
+			t.Fatalf("seed job: %v", err)
+		}
+		stored = append(stored, got)
+	}
+	return st, stored
+}
+
+// activeJob returns an active job whose folder exists and holds a Makefile,
+// so the reachability check passes.
+func activeJob(t *testing.T, id string) job.Job {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return job.Job{
+		ID:      id,
+		Dir:     dir,
+		Target:  "all",
+		State:   job.StateActive,
+		Created: time.Now().UTC(),
+	}
+}
+
+// res builds a runner.RunResult.
+func res(exit int, remaining string, count *int, killedBy string) runner.RunResult {
+	return runner.RunResult{ExitCode: exit, Remaining: remaining, Count: count, KilledBy: killedBy}
+}
+
+func intp(n int) *int { return &n }
+
+func findJob(t *testing.T, st *store.Store, id string) job.Job {
+	t.Helper()
+	jobs, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range jobs {
+		if j.ID == id {
+			return j
+		}
+	}
+	t.Fatalf("job %s not found", id)
+	return job.Job{}
+}
+
+func TestApplyOutcomeTable(t *testing.T) {
+	base := func() job.Job {
+		j := activeJob(t, "abc123")
+		return j
+	}
+	cases := []struct {
+		name         string
+		job          func() job.Job
+		out          runner.RunResult
+		rerr         error
+		wantState    job.State
+		wantStall    int
+		wantTimeouts int
+		wantCount    *int
+		wantReason   string
+	}{
+		{
+			name: "yes with decreased count resets stall ticks",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(10)
+				j.StallTicks = 2
+				return j
+			},
+			out:       res(0, "yes", intp(7), ""),
+			wantState: job.StateActive, wantStall: 0, wantCount: intp(7),
+		},
+		{
+			name: "yes with equal count increments stall ticks",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(5)
+				j.StallTicks = 1
+				return j
+			},
+			out: res(0, "yes", intp(5), ""), wantState: job.StateActive, wantStall: 2, wantCount: intp(5),
+		},
+		{
+			name:      "yes with no prior count sets the baseline without a stall tick",
+			job:       base,
+			out:       res(0, "yes", intp(4), ""),
+			wantState: job.StateActive, wantStall: 0, wantCount: intp(4),
+		},
+		{
+			name:      "yes count-less line degrades the guard (D1)",
+			job:       base,
+			out:       res(0, "yes", nil, ""),
+			wantState: job.StateActive, wantStall: 1, wantCount: nil,
+		},
+		{
+			name: "third no-progress run stalls",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(3)
+				j.StallTicks = 2
+				return j
+			},
+			out: res(0, "yes", intp(3), ""), wantState: job.StateStalled, wantStall: 3, wantCount: intp(3), wantReason: "no-progress",
+		},
+		{
+			name:      "no -> done",
+			job:       base,
+			out:       res(0, "no", intp(0), ""),
+			wantState: job.StateDone, wantCount: intp(0),
+		},
+		{
+			name:      "nonzero exit -> failed",
+			job:       base,
+			out:       res(2, "yes", intp(1), ""),
+			wantState: job.StateFailed, wantReason: "exit code 2",
+		},
+		{
+			name:      "killed run is stall-neutral (D1)",
+			job:       base,
+			out:       res(1, "unknown", nil, runner.KilledByCap),
+			wantState: job.StateActive, wantTimeouts: 1, wantStall: 0,
+		},
+		{
+			name: "third consecutive cap-kill stalls with cap-loop",
+			job: func() job.Job {
+				j := base()
+				j.ConsecutiveTimeouts = 2
+				return j
+			},
+			out: res(1, "unknown", nil, runner.KilledByCap),
+			wantState: job.StateStalled, wantTimeouts: 3, wantReason: "cap-loop",
+		},
+		{
+			name: "cap-kill streak resets after a completed run",
+			job: func() job.Job {
+				j := base()
+				j.ConsecutiveTimeouts = 2
+				return j
+			},
+			out:       res(0, "yes", intp(2), ""),
+			wantState: job.StateActive, wantTimeouts: 0, wantStall: 0, wantCount: intp(2),
+		},
+		{
+			name:      "unknown status is uninformative: last_count untouched (D33)",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(9)
+				return j
+			},
+			out:       res(0, "unknown", nil, ""),
+			wantState: job.StateActive, wantStall: 0, wantCount: intp(9),
+		},
+		{
+			name:      "run-start error alone leaves the job active (infra counter owns failure)",
+			job:       base,
+			rerr:      runner.ErrIncomplete,
+			wantState: job.StateActive,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j := tc.job()
+			end := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+			j2, _, reason := applyOutcome(j, tc.out, tc.rerr, end)
+			if j2.State != tc.wantState {
+				t.Fatalf("state = %s, want %s (reason %q)", j2.State, tc.wantState, reason)
+			}
+			if j2.StallTicks != tc.wantStall {
+				t.Fatalf("stall_ticks = %d, want %d", j2.StallTicks, tc.wantStall)
+			}
+			if j2.ConsecutiveTimeouts != tc.wantTimeouts {
+				t.Fatalf("consecutive_timeouts = %d, want %d", j2.ConsecutiveTimeouts, tc.wantTimeouts)
+			}
+			if tc.wantCount == nil && j2.LastCount != nil {
+				t.Fatalf("last_count = %d, want nil", *j2.LastCount)
+			}
+			if tc.wantCount != nil && (j2.LastCount == nil || *j2.LastCount != *tc.wantCount) {
+				t.Fatalf("last_count = %v, want %d", j2.LastCount, *tc.wantCount)
+			}
+			if j2.Reason != tc.wantReason {
+				t.Fatalf("reason = %q, want %q", j2.Reason, tc.wantReason)
+			}
+			if j2.LastRun == nil || !j2.LastRun.Equal(end) {
+				t.Fatalf("last_run = %v, want %v (UTC)", j2.LastRun, end)
+			}
+			switch tc.wantState {
+			case job.StateDone, job.StateFailed:
+				// Terminal states anchor Finished (prune age).
+				if j2.Finished == nil {
+					t.Fatalf("%s: Finished not set", tc.wantState)
+				}
+			default:
+				// stalled is NOT terminal (frozen job.State.Terminal): the
+				// record stays resumable, so Finished stays nil.
+				if j2.Finished != nil {
+					t.Fatalf("%s: Finished should be cleared", tc.wantState)
+				}
+			}
+		})
+	}
+}
+
+// fakeIdle always idle; fakePower always allows.
+type fakeIdle struct{ idle bool }
+
+func (f fakeIdle) LastRealInput() time.Time {
+	if f.idle {
+		return time.Unix(0, 0).UTC()
+	}
+	return time.Now().UTC()
+}
+
+type fakePower struct{ allow bool }
+
+func (f fakePower) Status() (job.PowerStatus, error) {
+	if f.allow {
+		return job.PowerStatus{OnAC: true}, nil
+	}
+	return job.PowerStatus{OnAC: false, Percent: 10}, nil
+}
+
+func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
+	j := activeJob(t, "blk001")
+	j.Dir = filepath.Join(t.TempDir(), "gone") // never created
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	opts := Options{Store: st, Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		t.Fatal("runner must not be called for an unreachable job")
+		return runner.RunResult{}, nil
+	}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	got := findJob(t, st, j.ID)
+	if got.State != job.StateBlocked {
+		t.Fatalf("state = %s, want blocked", got.State)
+	}
+	if got.Reason == "" {
+		t.Fatal("blocked job must carry a reason")
+	}
+	if got.StallTicks != 0 {
+		t.Fatalf("blocked consumed a stall tick: %d", got.StallTicks)
+	}
+}
+
+func TestRunYesToDoneEndToEnd(t *testing.T) {
+	j := activeJob(t, "e2e0001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	runs := 0
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			runs++
+			if runs == 1 {
+				return res(0, "yes", intp(1), ""), nil
+			}
+			return res(0, "no", intp(0), ""), nil
+		}}
+	// count decreases each run: 1, then 0 on the next pass.
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateActive {
+		t.Fatalf("state = %s after first run", got.State)
+	}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateDone {
+		t.Fatalf("state = %s, want done", got.State)
+	}
+	if runs != 2 {
+		t.Fatalf("runs = %d, want 2", runs)
+	}
+}
+
+func TestRunGatesStopThePass(t *testing.T) {
+	j := activeJob(t, "gate001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	called := false
+	opts := Options{Store: st,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			called = true
+			return res(0, "no", nil, ""), nil
+		}}
+	// Not idle: no run, job untouched.
+	opts.Idle = fakeIdle{idle: false}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("runner ran while the user was active")
+	}
+	if got := findJob(t, st, j.ID); got.LastRun != nil {
+		t.Fatal("job was modified while gated")
+	}
+	// Idle but battery floor: still no run.
+	opts.Idle = fakeIdle{idle: true}
+	opts.Power = fakePower{allow: false}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("runner ran under the battery floor")
+	}
+	// Both gates pass: the run happens.
+	opts.Power = fakePower{allow: true}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("runner never ran with gates open")
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateDone {
+		t.Fatalf("state = %s, want done", got.State)
+	}
+}
+
+func TestRunContextCancellationHonoured(t *testing.T) {
+	j := activeJob(t, "ctx00001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(ctx, opts); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if got := findJob(t, st, j.ID); got.LastRun != nil {
+		t.Fatal("job ran despite cancellation")
+	}
+}
+
+func TestRunUIAndNonUIDoNotMix(t *testing.T) {
+	ui := activeJob(t, "ui00001")
+	ui.UI = true
+	cpu := activeJob(t, "cpu0001")
+	st, stored := newTestStore(t, ui, cpu)
+	ui, cpu = stored[0], stored[1]
+	var ran []string
+	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+		Runner: func(_ context.Context, j job.Job) (runner.RunResult, error) {
+			ran = append(ran, j.ID)
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran) != 1 || ran[0] != ui.ID {
+		t.Fatalf("ran = %v, want only the UI job %s", ran, ui.ID)
+	}
+}
+
+func TestReapCrashMarker(t *testing.T) {
+	j := activeJob(t, "crash001")
+	old := time.Now().UTC().Add(-time.Hour)
+	j.RunningSince = &old
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	got := findJob(t, st, j.ID)
+	if got.State != job.StateDone {
+		t.Fatalf("reaped job did not run: state %s", got.State)
+	}
+	if got.RunningSince != nil {
+		t.Fatal("running_since not cleared after the run")
+	}
+}
+
+func TestFakeIdleSourceAlwaysIdle(t *testing.T) {
+	var fake FakeIdleSource
+	if fake.LastRealInput().IsZero() {
+		t.Fatal("FakeIdleSource must report a non-zero past timestamp (D32)")
+	}
+	if d := time.Since(fake.LastRealInput()); d < IdleAfter {
+		t.Fatalf("fake idle only %s in the past", d)
+	}
+}
+
+func TestPickableOrderAndFiltering(t *testing.T) {
+	jobs := []job.Job{
+		func() job.Job { j := activeJob(t, "b"); j.State = job.StateDone; return j }(),
+		activeJob(t, "c"),
+		activeJob(t, "a"),
+	}
+	got := pickable(jobs)
+	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
+		t.Fatalf("pickable = %v", got)
+	}
+}
+
+func TestInfraErrorsFailAfterThree(t *testing.T) {
+	j := activeJob(t, "infra01")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	infra := map[string]int{} // shared across passes, like a long-lived supervisor
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Infra: infra,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			return runner.RunResult{}, fmt.Errorf("%w: make missing", runner.ErrIncomplete)
+		}}
+	for i := 0; i < 3; i++ {
+		if err := Run(context.Background(), opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateFailed {
+		t.Fatalf("state = %s, want failed after 3 infra errors", got.State)
+	}
+}
