@@ -8,8 +8,10 @@
 // at <tmp>/state, so the store never touches the owner's real state folder
 // (H1); the add step asserts the store landed under the temp root.
 //
-// Exit codes: 0 = all steps passed or SKIP (no binary found, AWAY_EXE
-// unset); 1 = a step failed.
+// Exit codes: 0 = all steps passed; 1 = a step failed, or AWAY_EXE was set
+// but invalid, or HARNESS_REQUIRE_BINARY=1 and no binary exists. SKIP with
+// exit 0 happens only when AWAY_EXE is unset and no binary was found and
+// HARNESS_REQUIRE_BINARY is not 1.
 //
 // Contract assumptions (declared, not yet verifiable while away.exe is
 // unbuilt): `away add [--max-run d] <target>` prints the accepted job id;
@@ -49,8 +51,17 @@ var e2eState string
 
 func main() {
 	start := time.Now()
-	exe := findAway()
+	exe, explicit := findAway()
 	if exe == "" {
+		if explicit {
+			// H2: a typo'd AWAY_EXE must fail loudly, not SKIP green.
+			fmt.Println("FAIL: AWAY_EXE is set but does not point to a readable file: " + os.Getenv("AWAY_EXE"))
+			os.Exit(1)
+		}
+		if os.Getenv("HARNESS_REQUIRE_BINARY") == "1" {
+			fmt.Println("FAIL: HARNESS_REQUIRE_BINARY=1 but no away.exe found (looked in ., ./bin, ../bin, ./cmd/away, ../cmd/away)")
+			os.Exit(1)
+		}
 		fmt.Println("SKIP: away.exe not built yet — looked in ., ./bin, ../bin, ./cmd/away, ../cmd/away " +
 			"(or set AWAY_EXE). Build it, then re-run: go run .")
 		os.Exit(0)
@@ -175,13 +186,15 @@ func main() {
 }
 
 // findAway locates the built binary: AWAY_EXE first, then the usual build
-// outputs relative to the current directory. Empty string = not built.
-func findAway() string {
+// outputs relative to the current directory. The bool reports whether
+// AWAY_EXE was explicitly set: an explicitly set but invalid path is a hard
+// failure upstream, not a SKIP.
+func findAway() (string, bool) {
 	if p := os.Getenv("AWAY_EXE"); p != "" {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
+			return p, true
 		}
-		return ""
+		return "", true
 	}
 	for _, p := range []string{
 		"away.exe", filepath.Join("bin", "away.exe"),
@@ -190,10 +203,10 @@ func findAway() string {
 		filepath.Join("..", "cmd", "away", "away.exe"),
 	} {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
+			return p, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // storeIsUnderTmp verifies the away store landed under the temp root, not
