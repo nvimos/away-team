@@ -8,11 +8,12 @@
 // error, 3 timeout (including the interactive prompt and probe timeouts),
 // 130 interrupted.
 //
-// Deferred seams (waves D/E, not built here): tick-all internals, enable,
-// disable, stop (they need the scheduler and the supervisor). Their routing
-// entries exist so the surface matches the spec; invoking one prints a
-// clear "not implemented yet" line and exits 2. status prints TODO seams
-// for the task/battery/sleep sections instead of fake data.
+// Seams implemented by wave D (this package): tick-all runs the internal/tick
+// supervisor with the real store and runner (AWAY_FAKE_IDLE=1 selects the
+// always-idle fake, D32); enable/disable/status drive the scheduled task
+// through the Scheduler seam (internal/sched, D29). stop remains a wave E
+// seam: its routing entry exists and prints a clear "not implemented yet"
+// line with exit 2. Battery/sleep sections of status stay wave E TODOs.
 package cli
 
 import (
@@ -22,9 +23,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"away/internal/job"
+	"away/internal/log"
 	"away/internal/store"
 )
 
@@ -59,6 +60,10 @@ type Config struct {
 	// Context, when set, is the invocation context (the binary wires
 	// Ctrl-C cancellation into it). Nil means context.Background().
 	Context context.Context
+	// Scheduler is the injectable job.Scheduler seam for enable/disable
+	// (and the task section of status). Nil means the real
+	// PowerShell-cmdlet scheduler (internal/sched).
+	Scheduler job.Scheduler
 }
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -103,9 +108,15 @@ func Main(cfg Config) int {
 		return runPrune(cfg, out, errw, rest)
 	case "logs":
 		return runLogs(cfg, out, errw, rest)
-	case "enable", "disable", "stop", "tick-all":
-		// Wave D/E seam: routing exists; the implementation does not.
-		fmt.Fprintf(errw, "away %s: not implemented yet (scheduled for a later wave)\n", cmd)
+	case "enable":
+		return runEnable(cfg, out, errw, rest)
+	case "disable":
+		return runDisable(cfg, out, errw, rest)
+	case "tick-all":
+		return runTickAll(ctx, cfg, out, errw)
+	case "stop":
+		// Wave E seam: routing exists; the implementation does not.
+		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")
 		return ExitUsage
 	}
 	// Unreachable: every subcommands[] entry is handled above.
@@ -146,25 +157,8 @@ func stateDir(cfg Config) (string, error) {
 	return "", fmt.Errorf("cli: LOCALAPPDATA is not set; cannot locate the state directory")
 }
 
-// fileLogger is the minimal job.Logger for this wave: one line per event to
-// <state dir>/away.log. Rotation is owned by wave D (internal/log) — this
-// seam is replaced there, never extended here.
-type fileLogger string
-
-func (dir fileLogger) Log(event, id string, kv ...job.KV) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s", nowUTC().Format("2006-01-02T15:04:05.000Z"), event)
-	if id != "" {
-		fmt.Fprintf(&b, " id=%s", id)
-	}
-	for _, pair := range kv {
-		fmt.Fprintf(&b, " %s=%s", pair.Key, pair.Value)
-	}
-	b.WriteByte('\n')
-	f, err := os.OpenFile(filepath.Join(string(dir), "away.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return // best effort logging; never fail a command for it
-	}
-	defer f.Close()
-	_, _ = f.WriteString(b.String())
+// fileLogger is the rotating away.log appender (internal/log, D13): wave D
+// replaced the original single-file seam with the rotating implementation.
+func fileLogger(dir string) job.Logger {
+	return log.New(dir)
 }

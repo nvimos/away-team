@@ -16,15 +16,15 @@ func TestRoutingSubcommands(t *testing.T) {
 		{"list routed", []string{"list"}, ExitOK},
 		{"status routed", []string{"status"}, ExitOK},
 		{"prune dry-run routed", []string{"prune", "--dry-run"}, ExitOK},
-		{"deferred enable", []string{"enable"}, ExitUsage},
-		{"deferred tick-all", []string{"tick-all"}, ExitUsage},
+		{"enable wired", []string{"enable"}, ExitOK},
+		{"disable wired", []string{"disable"}, ExitOK},
 		{"cancel usage", []string{"cancel"}, ExitUsage},
 		{"resume usage", []string{"resume"}, ExitUsage},
 		{"logs usage", []string{"logs"}, ExitUsage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := Config{Args: tc.args, StateDir: t.TempDir()}
+			cfg := Config{Args: tc.args, StateDir: t.TempDir(), Scheduler: stubScheduler{}}
 			var out, errw bytes.Buffer
 			cfg.Stdout, cfg.Stderr = &out, &errw
 			if got := Main(cfg); got != tc.want {
@@ -35,7 +35,7 @@ func TestRoutingSubcommands(t *testing.T) {
 }
 
 func TestRoutingDeferredMessage(t *testing.T) {
-	for _, cmd := range []string{"enable", "disable", "stop", "tick-all"} {
+	for _, cmd := range []string{"stop"} {
 		var out, errw bytes.Buffer
 		cfg := Config{Args: []string{cmd}, Stdout: &out, Stderr: &errw, StateDir: t.TempDir()}
 		if got := Main(cfg); got != ExitUsage {

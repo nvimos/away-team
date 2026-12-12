@@ -513,11 +513,11 @@ func TestListGroupsAndJSON(t *testing.T) {
 
 func TestStatusShowsSeamsNotFakeData(t *testing.T) {
 	st, _, _, _ := seedJobs(t)
-	code, out, _ := runMain(Config{StateDir: st.Dir}, "status")
+	code, out, _ := runMain(Config{StateDir: st.Dir, Scheduler: stubScheduler{}}, "status")
 	if code != ExitOK {
 		t.Fatal("status failed")
 	}
-	for _, want := range []string{"active", "failed", "cancelled", "TODO (wave D", "TODO (wave E"} {
+	for _, want := range []string{"active", "failed", "cancelled", "task: not registered", "TODO (wave E"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("out = %q, want %q", out.String(), want)
 		}

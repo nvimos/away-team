@@ -1,0 +1,106 @@
+// Scheduler commands (away-spec.md section 8, decisions D2, D29, D30):
+// `away enable` registers the away-tick scheduled task through the PowerShell
+// ScheduledTasks cmdlets, `away disable` disables it. Both are thin wrappers
+// over the frozen job.Scheduler seam (internal/sched); tests inject a stub
+// via Config.Scheduler.
+package cli
+
+import (
+	"fmt"
+	"io"
+
+	"away/internal/job"
+	"away/internal/sched"
+)
+
+// WakeReminder is printed whenever the task's wake-to-run state matters:
+// away cannot set it (read-only, spec section 8).
+const WakeReminder = "note: wake-to-run can only be set in Task Scheduler; away reads it but never changes it"
+
+// scheduler builds the Scheduler for enable/disable, honouring the test seam.
+func scheduler(cfg Config) (job.Scheduler, error) {
+	if cfg.Scheduler != nil {
+		return cfg.Scheduler, nil
+	}
+	return sched.New(), nil
+}
+
+// runEnable registers (or refreshes) the scheduled task.
+func runEnable(cfg Config, out, errw io.Writer, _ []string) int {
+	s, err := scheduler(cfg)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return ExitRejected
+	}
+	if err := s.Enable(); err != nil {
+		fmt.Fprintf(errw, "away enable: %v\n", err)
+		return ExitRejected
+	}
+	fmt.Fprintln(out, "scheduled task registered (logon + every 15m): tick-all starts with the task")
+	fmt.Fprintln(out, WakeReminder)
+	return ExitOK
+}
+
+// runDisable disables the scheduled task (reversible, never deletes).
+func runDisable(cfg Config, out, errw io.Writer, _ []string) int {
+	s, err := scheduler(cfg)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return ExitRejected
+	}
+	if err := s.Disable(); err != nil {
+		fmt.Fprintf(errw, "away disable: %v\n", err)
+		return ExitRejected
+	}
+	fmt.Fprintln(out, "scheduled task disabled (re-enable with: away enable)")
+	return ExitOK
+}
+
+// runStatusTask reports the task state for `away status` (read-only). It
+// never fails the status command: a scheduler error is a printed warning.
+func runStatusTask(cfg Config, out io.Writer) {
+	s, err := scheduler(cfg)
+	if err != nil {
+		fmt.Fprintf(out, "task: %v\n", err)
+		return
+	}
+	ts, err := s.Status()
+	if err != nil {
+		fmt.Fprintf(out, "task: %v\n", err)
+		return
+	}
+	if !ts.Exists {
+		fmt.Fprintln(out, "task: not registered (run: away enable)")
+		return
+	}
+	state := "disabled"
+	if ts.Enabled {
+		state = "enabled"
+	}
+	last, next := "never", "unknown"
+	if ts.LastRun != nil {
+		last = ts.LastRun.Local().Format("2006-01-02 15:04:05")
+	}
+	if ts.NextRun != nil {
+		next = ts.NextRun.Local().Format("2006-01-02 15:04:05")
+	}
+	wake := "no"
+	if ts.WakeToRun {
+		wake = "yes"
+	}
+	fmt.Fprintf(out, "task: %s, last run %s, next run %s, wake-to-run: %s\n", state, last, next, wake)
+	fmt.Fprintln(out, WakeReminder)
+}
+
+// stubScheduler is the cli test seam: a Scheduler that never touches
+// PowerShell. Enable/Disable succeed; Status reports a registered task.
+type stubScheduler struct {
+	status job.TaskStatus
+	err    error
+}
+
+func (s stubScheduler) Enable() error  { return nil }
+func (s stubScheduler) Disable() error { return nil }
+func (s stubScheduler) Status() (job.TaskStatus, error) {
+	return s.status, s.err
+}

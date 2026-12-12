@@ -137,6 +137,9 @@ func Run(ctx context.Context, opts Options) error {
 
 	reapCrashMarkers(opts)
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	jobs, err := opts.Store.Load()
 	if err != nil {
 		return fmt.Errorf("tick: load store: %w", err)
