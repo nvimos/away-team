@@ -1,8 +1,10 @@
 // Package sched manages the Windows scheduled task that runs
 // `away tick-all` (away-spec.md section 8, decision D29):
 //
-//   - Task name `away-tick` (D2); when the name is taken (a second Windows
-//     account), `enable` falls back to `away-tick-<username>`.
+//   - Task name `away-tick-<username>` (spec section 8, F6): one
+//     canonical per-user name, so enable never forks a second task
+//     beside a same-user plain `away-tick`. Disable/status still
+//     resolve a legacy plain task when the canonical one is absent.
 //   - Task creation and updates go exclusively through the PowerShell
 //     ScheduledTasks cmdlets (`Register-ScheduledTask`, `Get-ScheduledTask`,
 //     `Enable-ScheduledTask`, `Disable-ScheduledTask`). No XML file is ever
@@ -40,7 +42,9 @@ import (
 // DefaultTimeout bounds each PowerShell invocation.
 const DefaultTimeout = 30 * time.Second
 
-// DefaultName is the primary task name (D2).
+// DefaultName is the task-name prefix; the canonical task name is
+// DefaultName + "-" + username (spec section 8). The plain prefix
+// alone is the legacy (pre-F6) name, resolved only as a fallback.
 const DefaultName = "away-tick"
 
 // RepeatInterval is the periodic repeat of the second trigger.
@@ -49,9 +53,9 @@ const RepeatInterval = 15 * time.Minute
 // ErrNotWindows is returned by the stub scheduler on non-Windows builds (D30).
 var ErrNotWindows = errors.New("sched: task scheduler integration is Windows-only")
 
-// errNotRegistered means no away-tick* task exists yet; Status reports
-// Exists=false instead of failing.
-var errNotRegistered = errors.New("sched: task away-tick is not registered (run away enable)")
+// errNotRegistered means no away-tick-<username> (or legacy plain)
+// task exists yet; Status reports Exists=false instead of failing.
+var errNotRegistered = errors.New("sched: task away-tick-<username> is not registered (run away enable)")
 
 // PowerShell runs one PowerShell script and returns its stdout. The real
 // implementation shells out to powershell.exe with an explicit timeout;
@@ -62,10 +66,18 @@ type PowerShell interface {
 
 // Task implements job.Scheduler for one task name and executable path.
 type Task struct {
-	Name    string        // empty: DefaultName with the D2 username fallback
+	Name    string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
 	ExePath string        // the binary tick-all launches; empty: os.Executable()
 	PS      PowerShell    // nil: the real PowerShell runner
 	Timeout time.Duration // nil-range: DefaultTimeout
+}
+
+// taskName is the canonical spec section 8 name (F6).
+func (t *Task) taskName() string {
+	if t.Name != "" {
+		return t.Name
+	}
+	return DefaultName + "-" + userName()
 }
 
 // compile-time check against the frozen seam.
@@ -118,30 +130,19 @@ func quotePS(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// Enable registers (or re-registers with -Force) the away task. Per D2 the
-// plain name is preferred; if an `away-tick` task already exists under a
-// different user, the name gains the username suffix.
+// Enable registers (or re-registers with -Force) the away task under
+// the canonical spec section 8 name `away-tick-<username>` (F6). The
+// old D2 probe-and-fallback forked a second enabled task whenever a
+// same-user plain `away-tick` already existed; the canonical name
+// removes that whole class. (A pre-F6 plain task is left untouched:
+// it may belong to another Windows account sharing this binary.)
 func (t *Task) Enable() error {
 	exe, err := t.exe()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
-	// Name resolution: does any away-tick* task exist, and is the plain
-	// name taken?
-	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
-		" -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }")
-	if err != nil {
-		return fmt.Errorf("sched: probe existing tasks: %w", err)
-	}
-	name := DefaultName
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == DefaultName {
-			name = DefaultName + "-" + userName()
-			break
-		}
-	}
+	name := t.taskName()
 	// WakeToRun (F5/spec section 8): set at creation; on re-register,
 	// read the existing task's value and carry the user's tweak over
 	// instead of clobbering it with a fresh settings object.
@@ -223,19 +224,33 @@ if ($info) {
 	return parseStatus(out)
 }
 
-// resolveName finds which of the two D2 names is registered, for
-// disable/status. Empty result means the task does not exist yet.
+// resolveName finds the registered task for disable/status,
+// canonical-first (F6): `away-tick-<username>` wins when both it and
+// a legacy plain `away-tick` exist, so disable/status never act on
+// the stale plain task while the canonical one keeps running. The
+// plain name is only a fallback for pre-F6 tasks. Task-name compares
+// are case-insensitive (Windows task names are).
 func (t *Task) resolveName(ctx context.Context) (string, error) {
 	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
 		" -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }")
 	if err != nil {
 		return "", fmt.Errorf("sched: probe existing tasks: %w", err)
 	}
+	var legacy string
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
-		if line == DefaultName || line == DefaultName+"-"+userName() {
+		if line == "" {
+			continue
+		}
+		if strings.EqualFold(line, t.taskName()) {
 			return line, nil
 		}
+		if strings.EqualFold(line, DefaultName) {
+			legacy = line
+		}
+	}
+	if legacy != "" {
+		return legacy, nil
 	}
 	return "", errNotRegistered
 }
@@ -300,7 +315,7 @@ func cut(s, sep string) (string, string, bool) {
 	return s[:i], s[i+len(sep):], true
 }
 
-// userName is the D2 username suffix source.
+// userName is the canonical task-name suffix source (spec section 8).
 func userName() string {
 	if v := os.Getenv("USERNAME"); v != "" {
 		return v

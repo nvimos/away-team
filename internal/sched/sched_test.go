@@ -27,19 +27,20 @@ func (f *fakePS) Output(ctx context.Context, script string) (string, error) {
 }
 
 func newTestTask(f *fakePS) *Task {
-	return &Task{Name: "away-tick", ExePath: `C:\tools\away.exe`, PS: f}
+	return &Task{ExePath: `C:\tools\away.exe`, PS: f}
 }
 
 func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
 	f := &fakePS{outs: []string{""}}
 	task := newTestTask(f)
 	if err := task.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.scripts) != 3 {
-		t.Fatalf("%d scripts, want 3 (probe + wake-read + register)", len(f.scripts))
+	if len(f.scripts) != 2 {
+		t.Fatalf("%d scripts, want 2 (wake-read + register)", len(f.scripts))
 	}
-	reg := f.scripts[2]
+	reg := f.scripts[1]
 	for _, want := range []string{
 		"$ErrorActionPreference = 'Stop'",
 		"New-ScheduledTaskTrigger -AtLogOn",
@@ -75,32 +76,28 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 	}
 }
 
-func TestEnableFallsBackToUsernameWhenNameTaken(t *testing.T) {
-	f := &fakePS{outs: []string{"away-tick\n"}}
-	task := newTestTask(f)
-	t.Setenv("USERNAME", "alice")
-	if err := task.Enable(); err != nil {
-		t.Fatal(err)
-	}
-	// Third script registers under away-tick-alice (D2).
-	probe, reg := f.scripts[0], f.scripts[2]
-	if !strings.Contains(probe, "away-tick*") {
-		t.Errorf("probe script: %s", probe)
-	}
-	if !strings.Contains(reg, "'away-tick-alice'") {
-		t.Errorf("register script should use away-tick-alice:\n%s", reg)
-	}
-}
-
-func TestEnableUsesPlainNameWhenFree(t *testing.T) {
+// TestEnableUsesCanonicalUsernameName pins F6: Enable always uses
+// the spec section 8 name `away-tick-<username>` — no D2 probe, no
+// plain-name fork, no duplicate task beside a same-user plain task.
+func TestEnableUsesCanonicalUsernameName(t *testing.T) {
 	f := &fakePS{outs: []string{""}}
 	task := newTestTask(f)
 	t.Setenv("USERNAME", "alice")
 	if err := task.Enable(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.scripts[2], "'away-tick'") {
-		t.Errorf("plain name preferred:\n%s", f.scripts[2])
+	if len(f.scripts) != 2 {
+		t.Fatalf("%d scripts, want 2 (wake-read + register), no name probe: %v", len(f.scripts), f.scripts)
+	}
+	wakeRead, reg := f.scripts[0], f.scripts[1]
+	if !strings.Contains(wakeRead, "'away-tick-alice'") || !strings.Contains(wakeRead, "Settings.WakeToRun") {
+		t.Errorf("wake-read script should target the canonical task:\n%s", wakeRead)
+	}
+	if !strings.Contains(reg, "'away-tick-alice'") {
+		t.Errorf("register script should use away-tick-alice:\n%s", reg)
+	}
+	if strings.Contains(reg, "-TaskName 'away-tick'") || strings.Contains(reg, "$name = 'away-tick'\n") {
+		t.Errorf("register script must not use the plain legacy name:\n%s", reg)
 	}
 }
 
@@ -119,19 +116,19 @@ func TestEnablePreservesUserWakeToRun(t *testing.T) {
 		{"existing true preserved", "True\n", "-WakeToRun -MultipleInstances", "-WakeToRun:$false"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakePS{outs: []string{"", tc.wakeOut}}
+			f := &fakePS{outs: []string{tc.wakeOut}}
 			task := newTestTask(f)
 			t.Setenv("USERNAME", "alice")
 			if err := task.Enable(); err != nil {
 				t.Fatal(err)
 			}
-			if len(f.scripts) != 3 {
-				t.Fatalf("%d scripts, want 3", len(f.scripts))
+			if len(f.scripts) != 2 {
+				t.Fatalf("%d scripts, want 2 (wake-read + register)", len(f.scripts))
 			}
-			if !strings.Contains(f.scripts[1], "Settings.WakeToRun") {
-				t.Errorf("Enable must read existing WakeToRun before re-register:\n%s", f.scripts[1])
+			if !strings.Contains(f.scripts[0], "Settings.WakeToRun") {
+				t.Errorf("Enable must read existing WakeToRun before re-register:\n%s", f.scripts[0])
 			}
-			reg := f.scripts[2]
+			reg := f.scripts[1]
 			if !strings.Contains(reg, tc.want) {
 				t.Errorf("register script lacks %q:\n%s", tc.want, reg)
 			}
@@ -143,14 +140,15 @@ func TestEnablePreservesUserWakeToRun(t *testing.T) {
 }
 
 func TestDisableScript(t *testing.T) {
-	f := &fakePS{outs: []string{"away-tick\n"}}
+	t.Setenv("USERNAME", "alice")
+	f := &fakePS{outs: []string{"away-tick-alice\n"}}
 	task := newTestTask(f)
 	if err := task.Disable(); err != nil {
 		t.Fatal(err)
 	}
 	// First script probes the name; second disables (never deletes).
 	dis := f.scripts[1]
-	if !strings.Contains(dis, "Disable-ScheduledTask -TaskName 'away-tick'") {
+	if !strings.Contains(dis, "Disable-ScheduledTask -TaskName 'away-tick-alice'") {
 		t.Errorf("disable script:\n%s", dis)
 	}
 	if strings.Contains(dis, "Unregister-ScheduledTask") {
@@ -158,8 +156,38 @@ func TestDisableScript(t *testing.T) {
 	}
 }
 
+// TestDisablePrefersCanonicalOverLegacyPlain pins F6 resolution
+// order: with both tasks present, disable acts on the canonical
+// `away-tick-<username>`, never the stale plain one.
+func TestDisablePrefersCanonicalOverLegacyPlain(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
+	f := &fakePS{outs: []string{"away-tick\naway-tick-alice\n"}}
+	task := newTestTask(f)
+	if err := task.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick-alice'") {
+		t.Errorf("disable must prefer canonical name:\n%s", f.scripts[1])
+	}
+}
+
+// TestDisableFallsBackToLegacyPlain: with only a pre-F6 plain task
+// present, disable still finds and disables it.
+func TestDisableFallsBackToLegacyPlain(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
+	f := &fakePS{outs: []string{"away-tick\n"}}
+	task := newTestTask(f)
+	if err := task.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick'") {
+		t.Errorf("disable should fall back to legacy plain task:\n%s", f.scripts[1])
+	}
+}
+
 func TestStatusParsesReadBack(t *testing.T) {
-	f := &fakePS{outs: []string{"away-tick\n", strings.Join([]string{
+	t.Setenv("USERNAME", "alice")
+	f := &fakePS{outs: []string{"away-tick-alice\n", strings.Join([]string{
 		"EXISTS=yes",
 		"STATE=Ready",
 		"WAKE=True",
@@ -200,6 +228,7 @@ func TestStatusParsesReadBack(t *testing.T) {
 }
 
 func TestStatusMissingTask(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
 	f := &fakePS{outs: []string{"", "EXISTS=no\n"}}
 	task := newTestTask(f)
 	ts, err := task.Status()
