@@ -417,6 +417,42 @@ with real hardware, RDP/pen/touch injected-bit observation. Every result is reco
 `progress.md` stating exactly what was checked; boxes not covered stay open. A retired one-off
 moves to `tool/spike/archive/` (not deleted at once).
 
+### 6.1 Test plan and verification discipline
+
+Source of the discipline: `~/ws/nvimos-ops/CLAUDE27.md` ("Building with agents: verification
+first"). We adopt its five rules as targets and reference them by name; where we do not yet
+comply fully (noted below), the rule still states the bar a reviewer may hold work to.
+
+- **Written with the code, by the builder.** Pure logic is table-driven (duration, selection,
+  status line, path normalization, variable discovery). Every OS touchpoint sits behind an
+  interface with a fake: `Clock`, `Battery`, `IdleSource`, `Scheduler`, `FileSystem`. The
+  spec's tables become tests directly: battery 29/30/31/32 % as
+  `(ac, charging, percent) -> allowStart/shouldStop`; stall transitions as a state table;
+  cancel selections `1 2 3 4 / 1,2,3,4 / 1-4 / 20-10 / out-of-range` verbatim.
+- **Fast by construction.** Full suite target: under 60 s. Slow process tests (tree kill with
+  a sleeping child, probe timeout at shortened caps) get a build tag so the everyday loop is
+  `go test ./...` and the heavy ones run at wave boundaries. Fake clocks everywhere; no real
+  waits in the suite.
+- **Performance tracking.** `go test -json` parsed into a per-package duration TSV under
+  `%LOCALAPPDATA%/away/test-times/` with a slowest-first query — the cheap version of the ops
+  test-times store. App-level performance in v1 is spike-measured, not CI-gated: hook callback
+  latency (300 ms budget), tick process memory, tick startup.
+- **The builder does not grade.** Every wave is reviewed by a fresh-context agent on a
+  different model than the builder (pairings tracked in `roster.md`). The reviewer runs and
+  reads the tests and answers one question: does this test prove the behavior, or restate the
+  code? A test that restates the implementation is rejected.
+- **Every correction becomes a check.** A found bug ships with the test that fails without the
+  fix, and the thing is broken on purpose once to see the check go red.
+- **Done means proven.** Builder reports name the behaviors covered, the tests that prove them,
+  and what was NOT verified. "All tests pass" alone is not a proof statement.
+- **Verify from the user's seat.** At every merge the PM drives the built `away.exe` end to end
+  against a dummy Makefile in a temp folder: add -> probe -> tick with fake idle -> status ->
+  cancel. The one thing only the owner can verify — a real overnight run that stops when they
+  come back — gets a one-page manual checklist after the vertical slice works.
+- **Partial compliance, declared:** we do not yet have the ops project's release-walk, feature
+  map, or outcome tracking (revert share, perf trends). CLAUDE27 remains the reference standard
+  a reviewer can invoke; gaps are closed as they bite, not pre-built.
+
 ---
 
 ## 7. Coordination protocol
