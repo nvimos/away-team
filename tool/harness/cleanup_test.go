@@ -67,6 +67,7 @@ func TestCleanupLeavesNoTempFoldersAndNoProcesses(t *testing.T) {
 	}
 	var reg Registry
 	reg.TempDir(root)
+	t.Cleanup(func() { _ = reg.Clean() }) // leak-proof even on t.Fatalf paths
 
 	// Real run: consumes a todo and spawns the fixture's detached child.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -132,6 +133,7 @@ func TestCleanIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg.TempDir(root)
+	t.Cleanup(func() { _ = reg.Clean() }) // leak-proof even on t.Fatalf paths
 	reg.PidFile(filepath.Join(root, "missing.pid")) // never created
 	if err := reg.Clean(); err != nil {
 		t.Fatalf("first Clean: %v", err)

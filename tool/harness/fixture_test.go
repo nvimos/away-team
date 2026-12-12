@@ -262,6 +262,9 @@ func TestDetachedVariantSpawnsChild(t *testing.T) {
 	var reg Registry
 	reg.TempDir(root)
 	reg.PidFile(filepath.Join(root, ChildPidFile))
+	// Safety net: even a t.Fatalf before the explicit Clean below must not
+	// leak the temp folder or the 300 s sleeper (Clean is idempotent).
+	t.Cleanup(func() { _ = reg.Clean() })
 	if err := reg.Clean(); err != nil {
 		t.Fatalf("Clean: %v", err)
 	}
