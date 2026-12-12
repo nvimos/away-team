@@ -508,6 +508,97 @@ func (r *recLogger) countStateChanged(id, to string) int {
 	return n
 }
 
+// cancelInStore simulates a concurrent `away cancel` landing while
+// the tick supervisor works (F7): it transitions the stored record
+// to cancelled under jobs.lock, exactly like the CLI does.
+func cancelInStore(t *testing.T, st *store.Store, id string) {
+	t.Helper()
+	if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
+		for i := range cur {
+			if cur[i].ID == id {
+				cur[i].State = job.StateCancelled
+				cur[i].Reason = "user cancelled"
+				store.ApplyState(&cur[i], time.Now().UTC())
+			}
+		}
+		return cur, nil
+	}); err != nil {
+		t.Fatalf("concurrent cancel: %v", err)
+	}
+}
+
+// hookIdle runs a side effect when the idle gate consults it (used to
+// land a concurrent cancel between cycle load and the crash-marker
+// persist, deterministically).
+type hookIdle struct{ onInput func() }
+
+func (h hookIdle) LastRealInput() time.Time {
+	if h.onInput != nil {
+		h.onInput()
+	}
+	return time.Unix(0, 0).UTC()
+}
+
+// TestRunCancelledBeforeStartSkipsRunner pins F7's re-check: a job
+// cancelled between pick and run start is not run from its stale
+// snapshot.
+func TestRunCancelledBeforeStartSkipsRunner(t *testing.T) {
+	j := activeJob(t, "f7000001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	called := false
+	opts := Options{Store: st, SettleDelay: time.Millisecond,
+		Idle: hookIdle{onInput: func() { cancelInStore(t, st, j.ID) }},
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			called = true
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("runner ran a job cancelled before start (stale snapshot)")
+	}
+	got := findJob(t, st, j.ID)
+	if got.State != job.StateCancelled || got.Reason != "user cancelled" {
+		t.Fatalf("record = %+v, want concurrent cancel preserved", got)
+	}
+}
+
+// TestRunCancelledDuringRunIsNotClobbered pins F7's merge: the
+// outcome persist merges tick-owned fields into the current record
+// instead of resurrecting the job to the outcome's state.
+func TestRunCancelledDuringRunIsNotClobbered(t *testing.T) {
+	j := activeJob(t, "f7000002")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			cancelInStore(t, st, j.ID) // user cancels mid-run
+			return res(0, "no", intp(0), ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	got := findJob(t, st, j.ID)
+	if got.State != job.StateCancelled {
+		t.Fatalf("state = %s, want cancelled preserved (not done)", got.State)
+	}
+	if got.Reason != "user cancelled" {
+		t.Fatalf("reason = %q, want the concurrent cancel's reason", got.Reason)
+	}
+	if got.Finished == nil {
+		t.Fatal("Finished lost: concurrent cancel's terminal stamp must survive")
+	}
+	// Tick-owned progress fields still merge onto the cancelled record.
+	if got.LastCount == nil || *got.LastCount != 0 {
+		t.Fatalf("last_count = %v, want merged outcome count 0", got.LastCount)
+	}
+	if got.RunningSince != nil {
+		t.Fatalf("running_since = %v, want cleared", got.RunningSince)
+	}
+}
+
 // TestRunBlockedRetriedWhenReachableAgain pins F4 both ways: a job
 // parked blocked by a transient outage runs on a later cycle once
 // the folder is back (no manual resume needed).

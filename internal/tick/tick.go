@@ -254,19 +254,20 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// cycle. Still unreachable with the same reason: no persist, no
 	// repeated state_changed log, no progress.
 	if reason := unreachable(j); reason != "" {
-		if j.State == job.StateBlocked && j.Reason == reason {
-			return false, false, nil
-		}
-		j2 := j
-		j2.State = job.StateBlocked
-		j2.Reason = reason
-		store.ApplyState(&j2, now)
-		if err := persist(opts, j2); err != nil {
+		// Merge into the CURRENT record inside jobs.lock (F7): a
+		// concurrent cancel is never clobbered by this snapshot.
+		cur, changed, err := persistBlockedTransition(opts, j.ID, reason, now)
+		if err != nil {
 			return true, false, err
 		}
-		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
-			job.KV{Key: "to", Value: string(job.StateBlocked)}, job.KV{Key: "reason", Value: reason})
-		return false, true, nil
+		if cur.State != job.StateBlocked {
+			return false, false, nil // concurrently terminal/other: skip
+		}
+		if changed {
+			opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
+				job.KV{Key: "to", Value: string(job.StateBlocked)}, job.KV{Key: "reason", Value: reason})
+		}
+		return false, changed, nil
 	}
 	if j.State == job.StateBlocked {
 		// Reachable again: clear the block and run this cycle. The
@@ -305,12 +306,20 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		}
 	}
 
-	// Crash marker before the run (§6.2); cleared after.
-	j.RunningSince = &now
-	j.RunPID = 0
-	if err := persist(opts, j); err != nil {
+	// Crash marker before the run (§6.2); cleared after. The marker
+	// write re-reads the current record inside jobs.lock (F7) and is
+	// the last gate before invoking the runner: if the job was
+	// concurrently cancelled/resumed to a non-runnable state, the
+	// stale snapshot must not run. On proceed, j becomes the fresh
+	// current record (block cleared, marker set) for outcome math.
+	cur, proceed, err := persistStartMarker(opts, j.ID, now)
+	if err != nil {
 		return true, false, err
 	}
+	if !proceed {
+		return false, false, nil
+	}
+	j = cur
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
 
 	res, rerr := run(ctx, j)
@@ -336,15 +345,19 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			ferr = j2.Reason
 		}
 	}
-	if ferr != "" {
-		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
-			job.KV{Key: "to", Value: string(j2.State)}, job.KV{Key: "reason", Value: ferr})
-	}
 	progress = outcomeChanged(j, j2) || rerr != nil
 	j2.RunningSince = nil
 	j2.RunPID = 0
-	if err := persist(opts, j2); err != nil {
+	// Merge tick-owned outcome fields into the CURRENT record inside
+	// jobs.lock (F7): a concurrent cancel (terminal state/reason/
+	// finished) survives; only progress fields are merged onto it.
+	merged, err := persistOutcome(opts, j2, end)
+	if err != nil {
 		return true, false, err
+	}
+	if ferr != "" && merged.State == j2.State {
+		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
+			job.KV{Key: "to", Value: string(merged.State)}, job.KV{Key: "reason", Value: ferr})
 	}
 	return false, progress, nil
 }
@@ -537,16 +550,102 @@ func reapCrashMarkers(opts Options) {
 	})
 }
 
-// persist writes one job's record back to the store (short jobs.lock
-// critical section only).
-func persist(opts Options, j job.Job) error {
-	return opts.Store.Update(func(cur []job.Job) ([]job.Job, error) {
-		for i := range cur {
-			if cur[i].ID == j.ID {
-				cur[i] = j
-				return cur, nil
-			}
+// mutateJob re-reads the store inside jobs.lock, applies fn to the
+// CURRENT record for id, and saves only when fn changed it. Every
+// tick transition goes through here (F7): snapshot fields loaded at
+// cycle start never blindly replace a record a concurrent actor
+// (cancel/resume/re-add) changed underneath the run. fn returns
+// whether the record changed; the post-mutation record is returned.
+func mutateJob(opts Options, id string, fn func(cur *job.Job) bool) (job.Job, bool, error) {
+	var out job.Job
+	changed := false
+	err := opts.Store.WithLock(func(tx *store.Tx) error {
+		cur, err := tx.Load()
+		if err != nil {
+			return err
 		}
-		return cur, fmt.Errorf("tick: job %s vanished from the store", j.ID)
+		for i := range cur {
+			if cur[i].ID != id {
+				continue
+			}
+			changed = fn(&cur[i])
+			out = cur[i]
+			if !changed {
+				return nil
+			}
+			return tx.Save(cur)
+		}
+		return fmt.Errorf("tick: job %s vanished from the store", id)
 	})
+	return out, changed, err
+}
+
+// persistBlockedTransition merges a blocked transition (or no-op when
+// already blocked with this reason) into the current record. Records
+// in a non-active/non-blocked state (concurrent cancel/resume) are
+// left untouched; changed reports whether anything was written.
+func persistBlockedTransition(opts Options, id, reason string, now time.Time) (job.Job, bool, error) {
+	return mutateJob(opts, id, func(cur *job.Job) bool {
+		if cur.State != job.StateActive && cur.State != job.StateBlocked {
+			return false
+		}
+		if cur.State == job.StateBlocked && cur.Reason == reason {
+			return false
+		}
+		cur.State = job.StateBlocked
+		cur.Reason = reason
+		store.ApplyState(cur, now)
+		return true
+	})
+}
+
+// persistStartMarker sets the crash marker on the current record
+// (clearing a block that reachability just proved stale). proceed is
+// false when the job is no longer active/blocked — the runner must
+// not be invoked on the stale cycle snapshot.
+func persistStartMarker(opts Options, id string, now time.Time) (job.Job, bool, error) {
+	proceed := false
+	rec, _, err := mutateJob(opts, id, func(cur *job.Job) bool {
+		if cur.State != job.StateActive && cur.State != job.StateBlocked {
+			return false
+		}
+		if cur.State == job.StateBlocked {
+			cur.State = job.StateActive
+			cur.Reason = ""
+		}
+		t := now
+		cur.RunningSince = &t
+		cur.RunPID = 0
+		store.ApplyState(cur, now)
+		proceed = true
+		return true
+	})
+	return rec, proceed, err
+}
+
+// persistOutcome merges tick-owned outcome fields (counts, stall
+// counters, last run/error, kill record, marker cleared) into the
+// current record. State/Reason/Finished are taken from the outcome
+// only when the current record is still non-terminal; a concurrent
+// terminal transition (e.g. user cancel mid-run) keeps its state,
+// reason and Finished and gains only the merged progress fields.
+func persistOutcome(opts Options, o job.Job, end time.Time) (job.Job, error) {
+	rec, _, err := mutateJob(opts, o.ID, func(cur *job.Job) bool {
+		cur.LastCount = o.LastCount
+		cur.StallTicks = o.StallTicks
+		cur.ConsecutiveTimeouts = o.ConsecutiveTimeouts
+		cur.LastRun = o.LastRun
+		cur.LastError = o.LastError
+		cur.KilledBy = o.KilledBy
+		cur.RunningSince = nil
+		cur.RunPID = 0
+		if cur.State.Terminal() {
+			return true
+		}
+		cur.State = o.State
+		cur.Reason = o.Reason
+		store.ApplyState(cur, end)
+		return true
+	})
+	return rec, err
 }
