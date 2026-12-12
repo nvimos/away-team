@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"away/internal/job"
@@ -57,6 +58,10 @@ func chdir(t *testing.T, dir string) {
 // database dump (one matchable variable JOBS) plus a passing probe status
 // line. The extra status line is ignored by the dump parser.
 const healthyDump = "# Variables|# makefile (from 'Makefile', line 1)|JOBS = 2|remaining work = yes [count=2]"
+
+// noStatusDump is a parseable dump with no status line: discovery and
+// the target check pass, but the probe reports no remaining-work line.
+const noStatusDump = "# Variables|# makefile (from 'Makefile', line 1)|JOBS = 2"
 
 // setFakeEnv configures the fakemake for the whole admission sequence.
 func setFakeEnv(t *testing.T, kv ...string) {
@@ -270,6 +275,149 @@ func TestAddMaxRunEmptyIsUsage(t *testing.T) {
 				t.Fatalf("store = %+v, want nothing persisted on a usage error", jobs)
 			}
 		})
+	}
+}
+
+// TestAddRejectAfterAcceptTransitionsToRejected pins F4: re-adding an
+// existing active job whose probe now fails must transition the
+// EXISTING record to rejected (state, new reason, Finished set) —
+// store.Add alone keeps the old state. A repeat rejection must update
+// the reason on the same record.
+func TestAddRejectAfterAcceptTransitionsToRejected(t *testing.T) {
+	st := admitFixture(t)
+	writeMakefile(t)
+	setFakeEnv(t, "FAKE_LINES", healthyDump)
+	cfg := Config{StateDir: st.Dir}
+	code, _, errw := runMain(cfg, "add", "all", "jobs=4")
+	if code != ExitOK {
+		t.Fatalf("accept exit = %d (stderr: %s)", code, errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateActive {
+		t.Fatalf("after accept: %+v", jobs)
+	}
+	acceptedID := jobs[0].ID
+
+	// Probe now fails (no status line): same identity, rejected.
+	setFakeEnv(t, "FAKE_LINES", noStatusDump)
+	code, _, errw = runMain(cfg, "add", "all", "jobs=4")
+	if code != ExitRejected {
+		t.Fatalf("reject exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	wantReason := `probe printed no "remaining work = yes|no" status line`
+	if errw.String() != "rejected: "+wantReason+"\n" {
+		t.Fatalf("stderr = %q", errw.String())
+	}
+	jobs, _ = st.Load()
+	if len(jobs) != 1 {
+		t.Fatalf("store = %+v, want the single existing record", jobs)
+	}
+	j := jobs[0]
+	if j.ID != acceptedID || j.State != job.StateRejected || j.Reason != wantReason || j.Finished == nil {
+		t.Fatalf("transitioned record = %+v", j)
+	}
+
+	// Repeat rejection with a different failure updates the reason.
+	setFakeEnv(t, "FAKE_LINES", healthyDump, "FAKE_EXIT", "1")
+	code, _, errw = runMain(cfg, "add", "all", "jobs=4")
+	if code != ExitRejected {
+		t.Fatalf("repeat reject exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	jobs, _ = st.Load()
+	if len(jobs) != 1 {
+		t.Fatalf("store = %+v, want still one record", jobs)
+	}
+	j = jobs[0]
+	if j.ID != acceptedID || j.State != job.StateRejected || !strings.Contains(j.Reason, "target check failed") || j.Finished == nil {
+		t.Fatalf("repeat-rejected record = %+v (stderr %q)", j, errw.String())
+	}
+}
+
+// TestAddReAddAfterRejectedRevivesToActive pins the mirror transition:
+// a successful re-add of a rejected record transitions the existing
+// record back to active (same id, reason cleared, Finished cleared).
+func TestAddReAddAfterRejectedRevivesToActive(t *testing.T) {
+	st := admitFixture(t)
+	writeMakefile(t)
+	setFakeEnv(t, "FAKE_LINES", noStatusDump)
+	cfg := Config{StateDir: st.Dir}
+	code, _, _ := runMain(cfg, "add", "all", "jobs=4")
+	if code != ExitRejected {
+		t.Fatalf("first add exit = %d, want %d", code, ExitRejected)
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateRejected || jobs[0].Finished == nil {
+		t.Fatalf("rejected record = %+v", jobs)
+	}
+	rejectedID := jobs[0].ID
+
+	setFakeEnv(t, "FAKE_LINES", healthyDump)
+	code, out, errw := runMain(cfg, "add", "all", "jobs=4")
+	if code != ExitOK {
+		t.Fatalf("re-add exit = %d (stderr: %s)", code, errw.String())
+	}
+	if got := lastLine(out.String()); got != rejectedID {
+		t.Fatalf("re-add printed id %q, want existing %q", got, rejectedID)
+	}
+	jobs, _ = st.Load()
+	if len(jobs) != 1 {
+		t.Fatalf("store = %+v, want one record", jobs)
+	}
+	j := jobs[0]
+	if j.ID != rejectedID || j.State != job.StateActive || j.Reason != "" || j.Finished != nil {
+		t.Fatalf("revived record = %+v", j)
+	}
+	if v, ok := j.Vars["JOBS"]; !ok || v != "4" {
+		t.Fatalf("vars = %v, want normalized JOBS=4", j.Vars)
+	}
+}
+
+// TestAddEarlyRejectionUsesNormalizedIdentity: a rejection before the
+// probe (here: missing target) must persist under the identity built
+// from normalized vars (JOBS), not the raw user spelling (jobs) —
+// otherwise fixing the target forks a second record. The fakemake
+// exit-2 on -pq forces the regex-scan fallback, which finds JOBS in
+// the Makefile file, so normalization succeeds before the target check.
+func TestAddEarlyRejectionUsesNormalizedIdentity(t *testing.T) {
+	st := admitFixture(t)
+	if err := os.WriteFile("Makefile", []byte("JOBS = 2\n\nall:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setFakeEnv(t, "FAKE_EXIT", "2", "FAKE_LINES", healthyDump)
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all", "jobs=4")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if want := `rejected: target "all" has no rule in the Makefile`; errw.String() != want+"\n" {
+		t.Fatalf("stderr = %q, want %q", errw.String(), want+"\n")
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 {
+		t.Fatalf("store = %+v, want one rejected record", jobs)
+	}
+	j := jobs[0]
+	if v, ok := j.Vars["JOBS"]; !ok || v != "4" {
+		t.Fatalf("vars = %v, want normalized JOBS=4", j.Vars)
+	}
+	if _, ok := j.Vars["jobs"]; ok {
+		t.Fatalf("raw spelling stored: %v", j.Vars)
+	}
+	wantID, err := store.ComputeID(j.Dir, "all", map[string]string{"JOBS": "4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ID != wantID {
+		t.Fatalf("id = %s, want normalized-identity id %s", j.ID, wantID)
+	}
+	rawID, err := store.ComputeID(j.Dir, "all", map[string]string{"jobs": "4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ID == rawID {
+		t.Fatalf("id %s equals the raw-vars identity; normalization was not applied", j.ID)
 	}
 }
 

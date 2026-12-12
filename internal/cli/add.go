@@ -128,7 +128,10 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string)
 				if cur[i].ID == stored.ID {
 					cur[i].State = job.StateActive
 					cur[i].Reason = ""
-					cur[i].Finished = nil
+					cur[i].KilledBy = ""
+					cur[i].RunningSince = nil
+					cur[i].RunPID = 0
+					store.ApplyState(&cur[i], nowUTC())
 					break
 				}
 			}
@@ -189,6 +192,34 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return nil, rejectReason(st, j, "no Makefile in folder (looked for GNUmakefile, makefile, Makefile)"), ExitRejected
 	}
 
+	// Job identity (spec section 4.1) is over normalized vars, so
+	// discover + normalize as soon as a Makefile is available — before
+	// the target check can reject — and let early rejections persist
+	// under the normalized identity. Errors are deferred and reported
+	// after the target check, preserving the previous reporting order
+	// (target errors win over discovery/normalization errors).
+	//
+	// Identity deferral, explicitly: where normalization is impossible
+	// (no folder/Makefile above, or discovery/normalization itself
+	// fails, e.g. an unknown variable), the rejected record persists
+	// under the raw user vars because the Makefile spelling is
+	// unknowable without a successful discovery. A later re-add that
+	// reaches normalization computes the normalized id, so fixing the
+	// folder/Makefile and re-adding may orphan a record persisted
+	// under a deferred (raw-vars) identity. Persisting the rejection
+	// under the deferred identity is kept — rather than dropping the
+	// record — because failed admissions are expected to leave a
+	// rejected record (existing store consumers rely on it).
+	disc, discErr := makefile.Discover(ctx, folder, "")
+	var normErr error
+	if discErr == nil {
+		var norm map[string]string
+		norm, normErr = makefile.NormalizeVars(a.vars, disc)
+		if normErr == nil {
+			j.Vars = norm
+		}
+	}
+
 	// Step 2 (owner order): target existence via make -pn, classified by
 	// exit code only.
 	exists, err := makefile.CheckTarget(ctx, folder, "", a.target)
@@ -198,18 +229,12 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	if !exists {
 		return nil, rejectReason(st, j, fmt.Sprintf("target %q has no rule in the Makefile", a.target)), ExitRejected
 	}
-
-	// Step 3 (owner order): variable normalization (case-insensitive
-	// match, Makefile spelling, DRY never stored).
-	disc, err := makefile.Discover(ctx, folder, "")
-	if err != nil {
-		return nil, rejectReason(st, j, fmt.Sprintf("variable discovery failed: %v", err)), ExitRejected
+	if discErr != nil {
+		return nil, rejectReason(st, j, fmt.Sprintf("variable discovery failed: %v", discErr)), ExitRejected
 	}
-	norm, err := makefile.NormalizeVars(a.vars, disc)
-	if err != nil {
-		return nil, rejectReason(st, j, err.Error()), ExitRejected
+	if normErr != nil {
+		return nil, rejectReason(st, j, normErr.Error()), ExitRejected
 	}
-	j.Vars = norm
 
 	// Step 5: the probe — `make <target> <normalized vars> DRY=1` under a
 	// 5-minute cap, run directly through runner.Run (not the job.Runner
@@ -220,7 +245,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	res, err := runner.Run(ctx, runner.Options{
 		Dir:    folder,
 		Target: a.target,
-		Vars:   runner.SortedVars(norm),
+		Vars:   runner.SortedVars(j.Vars),
 		Probe:  true,
 		Cap:    probeCap,
 	})
@@ -248,14 +273,31 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 
 // rejectReason stores a rejected record for the identity (best effort: a
 // store failure must not mask the rejection reason) and returns the reason.
+//
+// store.Add alone does not transition an existing record (it updates only
+// UI/MaxRun and keeps state), so after Add the record is transitioned to
+// rejected — state, reason, and Finished via store.ApplyState — in one
+// locked Update whether it already existed or was just inserted. That
+// makes a re-add of an active job whose probe now fails land as rejected
+// with the new reason, and a repeat rejection update the reason, instead
+// of leaving the old state/reason in place.
 func rejectReason(st *store.Store, j *job.Job, reason string) string {
 	rec := *j
 	rec.State = job.StateRejected
 	rec.Reason = reason
 	if rec.Dir != "" {
-		if _, _, err := st.Add(rec); err != nil {
-			// best effort
-			_ = err
+		if stored, _, err := st.Add(rec); err == nil {
+			_ = st.Update(func(cur []job.Job) ([]job.Job, error) {
+				for i := range cur {
+					if cur[i].ID == stored.ID {
+						cur[i].State = job.StateRejected
+						cur[i].Reason = reason
+						store.ApplyState(&cur[i], nowUTC())
+						break
+					}
+				}
+				return cur, nil
+			})
 		}
 	}
 	return reason
