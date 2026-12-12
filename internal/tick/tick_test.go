@@ -155,7 +155,7 @@ func TestApplyOutcomeTable(t *testing.T) {
 				j.ConsecutiveTimeouts = 2
 				return j
 			},
-			out: res(1, "unknown", nil, runner.KilledByCap),
+			out:       res(1, "unknown", nil, runner.KilledByCap),
 			wantState: job.StateStalled, wantTimeouts: 3, wantReason: "cap-loop",
 		},
 		{
@@ -169,7 +169,7 @@ func TestApplyOutcomeTable(t *testing.T) {
 			wantState: job.StateActive, wantTimeouts: 0, wantStall: 0, wantCount: intp(2),
 		},
 		{
-			name:      "unknown status is uninformative: last_count untouched (D33)",
+			name: "unknown status is uninformative: last_count untouched (D33)",
 			job: func() job.Job {
 				j := base()
 				j.LastCount = intp(9)
@@ -182,6 +182,12 @@ func TestApplyOutcomeTable(t *testing.T) {
 			name:      "run-start error alone leaves the job active (infra counter owns failure)",
 			job:       base,
 			rerr:      runner.ErrIncomplete,
+			wantState: job.StateActive,
+		},
+		{
+			name:      "generic run error is infra too (no first-sight failure, F8)",
+			job:       base,
+			rerr:      errors.New("wait: no process state"),
 			wantState: job.StateActive,
 		},
 	}
@@ -284,21 +290,65 @@ func TestRunYesToDoneEndToEnd(t *testing.T) {
 			}
 			return res(0, "no", intp(0), ""), nil
 		}}
-	// count decreases each run: 1, then 0 on the next pass.
-	if err := Run(context.Background(), opts); err != nil {
-		t.Fatal(err)
-	}
-	if got := findJob(t, st, j.ID); got.State != job.StateActive {
-		t.Fatalf("state = %s after first run", got.State)
-	}
+	// D35a: ONE Run call is the long-lived supervisor — it loops,
+	// re-loads, and consumes both runs itself (no manual re-invoke).
 	if err := Run(context.Background(), opts); err != nil {
 		t.Fatal(err)
 	}
 	if got := findJob(t, st, j.ID); got.State != job.StateDone {
-		t.Fatalf("state = %s, want done", got.State)
+		t.Fatalf("state = %s, want done after one Run", got.State)
 	}
 	if runs != 2 {
 		t.Fatalf("runs = %d, want 2", runs)
+	}
+}
+
+// TestRunSettlesAndSeesJobAddedDuringWindow pins D35a settle: with an
+// initially empty queue the supervisor waits briefly and re-loads
+// before exiting, so a job added during the window still runs.
+func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	j := activeJob(t, "settle1")
+	runs := 0
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: 600 * time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			runs++
+			return res(0, "no", nil, ""), nil
+		}}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, _, _ = st.Add(j)
+	}()
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1 (job added during settle window was seen)", runs)
+	}
+}
+
+// TestRunUnknownStatusDoesNotHangLoop pins the no-progress exit: an
+// always-unknown job is run once per Run and the supervisor exits
+// instead of spinning on it indefinitely.
+func TestRunUnknownStatusDoesNotHangLoop(t *testing.T) {
+	j := activeJob(t, "unk00001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	runs := 0
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			runs++
+			return res(0, "unknown", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want exactly 1 (no-progress cycle exits)", runs)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateActive {
+		t.Fatalf("state = %s, want active (unknown is stall-neutral)", got.State)
 	}
 }
 
@@ -378,8 +428,10 @@ func TestRunUIAndNonUIDoNotMix(t *testing.T) {
 	if err := Run(context.Background(), opts); err != nil {
 		t.Fatal(err)
 	}
-	if len(ran) != 1 || ran[0] != ui.ID {
-		t.Fatalf("ran = %v, want only the UI job %s", ran, ui.ID)
+	// UI and CPU jobs never mix within one cycle; the D35a loop
+	// still drains both, UI cycle first.
+	if len(ran) != 2 || ran[0] != ui.ID || ran[1] != cpu.ID {
+		t.Fatalf("ran = %v, want [%s %s] (UI cycle, then CPU cycle)", ran, ui.ID, cpu.ID)
 	}
 }
 
@@ -431,17 +483,24 @@ func TestInfraErrorsFailAfterThree(t *testing.T) {
 	j := activeJob(t, "infra01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	infra := map[string]int{} // shared across passes, like a long-lived supervisor
-	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Infra: infra,
+	// D35a production reachability (F8): no shared map, ONE Run call —
+	// the supervisor loop itself must advance the counter to 3.
+	calls := 0
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
 		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			calls++
 			return runner.RunResult{}, fmt.Errorf("%w: make missing", runner.ErrIncomplete)
 		}}
-	for i := 0; i < 3; i++ {
-		if err := Run(context.Background(), opts); err != nil {
-			t.Fatal(err)
-		}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatalf("runner calls = %d, want 3 (loop retries infra failures)", calls)
 	}
 	if got := findJob(t, st, j.ID); got.State != job.StateFailed {
 		t.Fatalf("state = %s, want failed after 3 infra errors", got.State)
+	}
+	if got := findJob(t, st, j.ID); got.Reason != "repeated infra errors" {
+		t.Fatalf("reason = %q, want repeated infra errors", got.Reason)
 	}
 }

@@ -1,6 +1,11 @@
 // Package tick implements the away tick loop (away-spec.md §6.2, build
-// order item 6): pick active jobs, gate each on idle and power, run it via
-// the runner, classify the outcome (D1/D33), and persist the transition.
+// order item 6, D11/D35a): a long-lived supervisor that repeatedly
+// re-loads the store, picks runnable jobs, gates each on idle and
+// power, runs it via the runner, classifies the outcome (D1/D33), and
+// persists the transition — until the queue is empty (after a short
+// settle re-check) or a full cycle makes no progress (gates closed /
+// nothing left that changed), so Run never hangs indefinitely and
+// always honours ctx cancellation.
 //
 // Outcome classification (D1, D33, spec §6.1):
 //   - "remaining work = no"  -> done
@@ -55,6 +60,10 @@ const (
 	InfraErrorsToFailed = 3
 	// CrashMargin is added to max_run when reaping crash markers.
 	CrashMargin = 5 * time.Minute
+	// DefaultSettleDelay is how long an empty queue is re-checked
+	// before the supervisor exits, so a job added during the settle
+	// window is still seen in this session (D35a).
+	DefaultSettleDelay = 200 * time.Millisecond
 )
 
 // RunFunc executes one real run of j (without DRY) and reports the raw
@@ -76,8 +85,9 @@ func RealRun(ctx context.Context, j job.Job) (runner.RunResult, error) {
 
 // Options carries the injected seams for one tick session. Store is
 // required; Runner defaults to RealRun; Idle and Power default to nil,
-// which means "no restriction" (the wave-E implementations plug in here;
-// a nil Idle deliberately fails OPEN rather than blocking tests).
+// which means "no restriction" (library/test use; the production CLI
+// wires fail-closed placeholders, D35b, and wave E plugs the real
+// sources into these same fields).
 type Options struct {
 	Store  *store.Store
 	Runner RunFunc
@@ -86,12 +96,39 @@ type Options struct {
 	Log    job.Logger
 	// Now overrides the clock (tests). Nil means time.Now, stored UTC.
 	Now func() time.Time
-	// Infra tracks consecutive run-start failures per job across passes
-	// (3 -> failed, spec §6.1). Run allocates it when nil; tests and
-	// long-lived supervisors pass a shared map.
+	// Infra tracks consecutive infra errors per job across cycles of
+	// this Run (3 -> failed, spec §6.1; D35a makes the counter
+	// production-reachable by keeping one Run looping). Run allocates
+	// it when nil; a shared map may be passed to carry counts across
+	// Run calls (tests).
 	Infra map[string]int
 	// IdleAfter overrides the idle threshold; <= 0 means IdleAfter.
 	IdleAfter time.Duration
+	// SettleDelay overrides the empty-queue settle re-check;
+	// <= 0 means DefaultSettleDelay.
+	SettleDelay time.Duration
+}
+
+func (o *Options) settleDelay() time.Duration {
+	if o.SettleDelay > 0 {
+		return o.SettleDelay
+	}
+	return DefaultSettleDelay
+}
+
+// waitCtx sleeps d or until ctx is cancelled.
+func waitCtx(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 func (o *Options) now() time.Time {
@@ -121,9 +158,15 @@ type FakeIdleSource struct{}
 // LastRealInput implements job.IdleSource with a sentinel long past.
 func (FakeIdleSource) LastRealInput() time.Time { return time.Unix(0, 0).UTC() }
 
-// Run is the tick loop: reap crash markers, pick runnable jobs (UI lock
-// aware), run each one, persist each transition, and return when the queue
-// is empty, the user is active, a gate fails, or ctx is cancelled.
+// Run is the D11/D35a long-lived supervisor: reap crash markers once,
+// then loop — re-load the store every cycle (jobs added mid-session
+// are seen), pick runnable jobs (UI-aware), run each one, persist
+// each transition — until the queue is empty (after a settle re-check
+// window) or a full cycle makes no progress (every remaining job is
+// gated or changed nothing; the next scheduled trigger retries it).
+// ctx cancellation is honoured between jobs and while settling, so
+// Run cannot hang indefinitely: every non-terminating outcome is
+// bounded (stall ticks, cap-kills and infra errors all cap at 3).
 func Run(ctx context.Context, opts Options) error {
 	if opts.Store == nil {
 		return errors.New("tick: nil store")
@@ -137,46 +180,70 @@ func Run(ctx context.Context, opts Options) error {
 
 	reapCrashMarkers(opts)
 
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	jobs, err := opts.Store.Load()
-	if err != nil {
-		return fmt.Errorf("tick: load store: %w", err)
-	}
-	pick := pickable(jobs)
-	if len(pick) == 0 {
-		return nil // queue empty: the supervisor exits (spec §6.2)
-	}
-	// UI lock (OPEN-9): one UI job at a time, and UI and non-UI jobs do
-	// not mix in one pass.
-	if hasUI(pick) {
-		pick = uiOnly(pick)
-	}
 	if opts.Infra == nil {
 		opts.Infra = map[string]int{}
 	}
 	infra := opts.Infra
-	for _, j := range pick {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		stop, err := runOne(ctx, opts, run, j, infra)
-		if err != nil {
-			opts.logf("tick_error", j.ID, job.KV{Key: "error", Value: err.Error()})
-		}
-		if stop {
+	for {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		jobs, err := opts.Store.Load()
+		if err != nil {
+			return fmt.Errorf("tick: load store: %w", err)
+		}
+		pick := pickable(jobs)
+		if len(pick) == 0 {
+			// Queue empty: settle briefly and re-check once so a job
+			// added during the window is seen before exiting (§6.2).
+			if err := waitCtx(ctx, opts.settleDelay()); err != nil {
+				return err
+			}
+			jobs, err = opts.Store.Load()
+			if err != nil {
+				return fmt.Errorf("tick: load store: %w", err)
+			}
+			pick = pickable(jobs)
+			if len(pick) == 0 {
+				return nil // queue empty: the supervisor exits (spec §6.2)
+			}
+		}
+		// UI lock (OPEN-9): one UI job at a time, and UI and non-UI
+		// jobs do not mix within one cycle.
+		if hasUI(pick) {
+			pick = uiOnly(pick)
+		}
+		cycleProgress := false
+		for _, j := range pick {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			stop, progress, rerr := runOne(ctx, opts, run, j, infra)
+			if rerr != nil {
+				opts.logf("tick_error", j.ID, job.KV{Key: "error", Value: rerr.Error()})
+				return rerr // fatal store-level error: stop condition (§6.2)
+			}
+			cycleProgress = cycleProgress || progress
+			if stop {
+				break // gate closed for every remaining job this cycle
+			}
+		}
+		if !cycleProgress {
+			// Nothing ran or changed this cycle (gates closed, or
+			// every outcome was stall-neutral with no state change):
+			// exit rather than spin; the next trigger retries.
+			return nil
+		}
 	}
-	return nil
 }
 
 // runOne gates, runs and persists one job. infra counts consecutive
-// run-start failures per job (3 -> failed, spec §6.1). stop reports whether
-// the loop must end (gate failed for every remaining job, or a fatal store
-// error).
-func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int) (stop bool, err error) {
+// infra errors per job (3 -> failed, spec §6.1). stop reports that a
+// gate closed for every remaining job this cycle; progress reports
+// that the job's record materially changed (or an infra error was
+// counted) so the supervisor should run another cycle. err is a
+// fatal store-level failure.
+func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int) (stop bool, progress bool, err error) {
 	now := opts.now()
 
 	// Reachability (D12): unreachable folder or make -> blocked, no
@@ -187,11 +254,11 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		j2.Reason = reason
 		store.ApplyState(&j2, now)
 		if err := persist(opts, j2); err != nil {
-			return true, err
+			return true, false, err
 		}
 		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
 			job.KV{Key: "to", Value: string(job.StateBlocked)}, job.KV{Key: "reason", Value: reason})
-		return false, nil
+		return false, true, nil
 	}
 
 	// Idle start gate (§7.3): unknown input -> fail closed to "not idle".
@@ -200,7 +267,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		idle := !last.IsZero() && now.Sub(last) >= opts.idleAfter()
 		opts.logf("gate_idle", j.ID, job.KV{Key: "idle", Value: fmt.Sprint(idle)})
 		if !idle {
-			return true, nil // user active: the whole pass stops
+			return true, false, nil // user active: the whole cycle stops
 		}
 	}
 
@@ -215,7 +282,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			opts.logf("gate_power", j.ID, job.KV{Key: "allowed", Value: fmt.Sprint(allowed)},
 				job.KV{Key: "percent", Value: fmt.Sprint(ps.Percent)})
 			if !allowed {
-				return true, nil // battery floor: stop the pass
+				return true, false, nil // battery floor: stop the cycle
 			}
 		}
 	}
@@ -224,7 +291,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	j.RunningSince = &now
 	j.RunPID = 0
 	if err := persist(opts, j); err != nil {
-		return true, err
+		return true, false, err
 	}
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
 
@@ -235,10 +302,14 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		job.KV{Key: "killed_by", Value: res.KilledBy},
 		job.KV{Key: "remaining", Value: res.Remaining})
 
-	j2, fatal, ferr := applyOutcome(j, res, rerr, end)
+	j2, _, ferr := applyOutcome(j, res, rerr, end)
 	if rerr == nil {
 		delete(infra, j.ID)
-	} else if errors.Is(rerr, runner.ErrIncomplete) || errors.Is(rerr, runner.ErrKillFailed) {
+	} else {
+		// Every runner error (start failure, unconfirmed kill, wait
+		// failure) is an infra error counted toward the spec §6.1
+		// rule; the D35a loop keeps this counter advancing within
+		// one Run until the job fails at 3 (F8).
 		infra[j.ID]++
 		if infra[j.ID] >= InfraErrorsToFailed {
 			j2.State = job.StateFailed
@@ -251,12 +322,28 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
 			job.KV{Key: "to", Value: string(j2.State)}, job.KV{Key: "reason", Value: ferr})
 	}
+	progress = outcomeChanged(j, j2) || rerr != nil
 	j2.RunningSince = nil
 	j2.RunPID = 0
 	if err := persist(opts, j2); err != nil {
-		return true, err
+		return true, false, err
 	}
-	return fatal, nil
+	return false, progress, nil
+}
+
+// outcomeChanged reports whether b materially differs from a for
+// supervisor progress purposes (timestamps/markers excluded — an
+// "unknown" run only stamps LastRun and must not keep the loop alive).
+func outcomeChanged(a, b job.Job) bool {
+	if a.State != b.State || a.Reason != b.Reason || a.StallTicks != b.StallTicks ||
+		a.ConsecutiveTimeouts != b.ConsecutiveTimeouts || a.LastError != b.LastError ||
+		a.KilledBy != b.KilledBy {
+		return true
+	}
+	if (a.LastCount == nil) != (b.LastCount == nil) {
+		return true
+	}
+	return a.LastCount != nil && b.LastCount != nil && *a.LastCount != *b.LastCount
 }
 
 // applyOutcome classifies one run per D1/D33 and returns the updated job.
@@ -266,19 +353,15 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time) (j
 	j2.LastRun = &end
 	j2.KilledBy = res.KilledBy
 
-	// The run could not start (missing make, unreadable dir despite the
-	// reachability check, spawn failure): an infra error, not a stall.
+	// The run could not start or did not complete cleanly (missing
+	// make, spawn failure, unconfirmed kill, wait failure): an infra
+	// error, not a stall and not an immediate failure. The caller
+	// counts consecutive infra errors across cycles (3 -> failed,
+	// spec §6.1) — including generic wait errors, which previously
+	// bypassed the counter and failed the job on first sight (F8).
 	if rerr != nil {
-		if errors.Is(rerr, runner.ErrIncomplete) || errors.Is(rerr, runner.ErrKillFailed) {
-			j2.LastError = rerr.Error()
-			// counted by the caller across runs; here stay active
-			return j2, false, ""
-		}
 		j2.LastError = rerr.Error()
-		j2.State = job.StateFailed
-		j2.Reason = rerr.Error()
-		store.ApplyState(&j2, end)
-		return j2, false, "run error: " + rerr.Error()
+		return j2, false, ""
 	}
 
 	// Killed runs print no status line and are stall-neutral (D1).
