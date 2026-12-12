@@ -28,12 +28,18 @@ const probeCap = 5 * time.Minute
 
 // rejection is unused placeholder removal (rejections are plain strings).
 
+// defaultMaxRunSeconds is the spec section 5 per-run cap default
+// (20 minutes). An explicit --max-run 0 stores 0 = no cap; unset must
+// never be stored as 0.
+const defaultMaxRunSeconds = 20 * 60
+
 // addArgs is the parsed `away add` invocation.
 type addArgs struct {
-	ui     bool
-	maxRun string // raw --max-run value ("" = unset), parsed after the target is known
-	target string
-	vars   map[string]string
+	ui        bool
+	maxRun    string // raw --max-run value, parsed after the target is known
+	maxRunSet bool   // distinguishes unset from an explicit (possibly empty or zero) value
+	target    string
+	vars      map[string]string
 }
 
 // parseAddArgs splits add arguments into flags (before the target), the
@@ -53,8 +59,10 @@ func parseAddArgs(args []string) (*addArgs, int) {
 			}
 			i++
 			a.maxRun = args[i]
+			a.maxRunSet = true
 		case strings.HasPrefix(s, "--max-run="):
 			a.maxRun = strings.TrimPrefix(s, "--max-run=")
+			a.maxRunSet = true
 		case strings.HasPrefix(s, "--"):
 			return nil, ExitUsage
 		default:
@@ -143,9 +151,11 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	j := &job.Job{Target: a.target, Vars: a.vars, UI: a.ui}
 
 	// --max-run must parse before anything expensive runs (usage error,
-	// not a rejection: it is not a property of the job folder).
-	var maxRun dur.Duration
-	if a.maxRun != "" {
+	// not a rejection: it is not a property of the job folder). Unset
+	// stores the 20m spec default; an explicit 0/0s stores 0 = no cap;
+	// an explicit empty or unparseable value is a usage error.
+	maxRun := dur.Duration{Seconds: defaultMaxRunSeconds}
+	if a.maxRunSet {
 		d, err := dur.Parse(a.maxRun)
 		if err != nil {
 			return nil, "", ExitUsage

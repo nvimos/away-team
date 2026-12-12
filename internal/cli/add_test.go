@@ -205,6 +205,74 @@ func TestAddReAddIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestAddMaxRunStoredValue pins the three --max-run sentinels at the
+// stored level (spec section 5): unset = 20m default, explicit 0/0s =
+// no cap (stored 0), --max-run=<dur> = that duration.
+func TestAddMaxRunStoredValue(t *testing.T) {
+	cases := []struct {
+		name        string
+		args        []string
+		wantSeconds int64
+	}{
+		{"unset defaults to 20m", []string{"all"}, 20 * 60},
+		{"explicit space form", []string{"--max-run", "30m", "all"}, 30 * 60},
+		{"equals form", []string{"--max-run=1h", "all"}, 60 * 60},
+		{"explicit 0 is no cap", []string{"--max-run", "0", "all"}, 0},
+		{"explicit 0s is no cap", []string{"--max-run", "0s", "all"}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := admitFixture(t)
+			writeMakefile(t)
+			setFakeEnv(t, "FAKE_LINES", healthyDump)
+			cfgArgs := append([]string{"add"}, tc.args...)
+			code, _, errw := runMain(Config{StateDir: st.Dir}, cfgArgs...)
+			if code != ExitOK {
+				t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+			}
+			jobs, err := st.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 1 {
+				t.Fatalf("store = %+v, want one accepted job", jobs)
+			}
+			if jobs[0].MaxRun.Seconds != tc.wantSeconds {
+				t.Fatalf("stored max_run = %s (%ds), want %ds", jobs[0].MaxRun, jobs[0].MaxRun.Seconds, tc.wantSeconds)
+			}
+		})
+	}
+}
+
+// TestAddMaxRunEmptyIsUsage: --max-run= (and --max-run "") is a usage
+// error, never silently the unset/no-cap sentinel, and persists nothing.
+func TestAddMaxRunEmptyIsUsage(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"equals empty", []string{"--max-run=", "all"}},
+		{"separate empty arg", []string{"--max-run", "", "all"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := admitFixture(t)
+			writeMakefile(t)
+			code, _, errw := runMain(Config{StateDir: st.Dir}, append([]string{"add"}, tc.args...)...)
+			if code != ExitUsage {
+				t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitUsage, errw.String())
+			}
+			jobs, err := st.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 {
+				t.Fatalf("store = %+v, want nothing persisted on a usage error", jobs)
+			}
+		})
+	}
+}
+
 func TestAddBadMaxRunIsUsage(t *testing.T) {
 	st := admitFixture(t)
 	writeMakefile(t)

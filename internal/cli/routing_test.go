@@ -57,14 +57,17 @@ func TestParseAddArgs(t *testing.T) {
 		wantNil bool
 		target  string
 		vars    map[string]string
-		ui      bool
-		maxRun  string
+		ui        bool
+		maxRun    string
+		maxRunSet bool
 	}{
 		{name: "bare target", args: []string{"all"}, target: "all"},
 		{name: "target and vars", args: []string{"all", "JOBS=2", "mode=fast"}, target: "all",
 			vars: map[string]string{"JOBS": "2", "mode": "fast"}},
-		{name: "flags before target", args: []string{"--ui", "--max-run", "20m", "all"}, target: "all", ui: true, maxRun: "20m"},
-		{name: "max-run= form", args: []string{"--max-run=0", "all"}, target: "all", maxRun: "0"},
+		{name: "flags before target", args: []string{"--ui", "--max-run", "20m", "all"}, target: "all", ui: true, maxRun: "20m", maxRunSet: true},
+		{name: "max-run= form", args: []string{"--max-run=0", "all"}, target: "all", maxRun: "0", maxRunSet: true},
+		{name: "max-run= empty is set", args: []string{"--max-run=", "all"}, target: "all", maxRun: "", maxRunSet: true},
+		{name: "max-run empty arg is set", args: []string{"--max-run", "", "all"}, target: "all", maxRun: "", maxRunSet: true},
 		{name: "flag after target is a var error", args: []string{"all", "--ui"}, wantNil: true},
 		{name: "var without = is usage", args: []string{"all", "JOBS"}, wantNil: true},
 		{name: "no target", args: []string{"--ui"}, wantNil: true},
@@ -83,8 +86,8 @@ func TestParseAddArgs(t *testing.T) {
 			if a == nil {
 				t.Fatalf("parseAddArgs(%v) = nil", tc.args)
 			}
-			if a.target != tc.target || a.ui != tc.ui || a.maxRun != tc.maxRun {
-				t.Fatalf("got %+v, want target=%q ui=%v maxRun=%q", a, tc.target, tc.ui, tc.maxRun)
+			if a.target != tc.target || a.ui != tc.ui || a.maxRun != tc.maxRun || a.maxRunSet != tc.maxRunSet {
+				t.Fatalf("got %+v, want target=%q ui=%v maxRun=%q maxRunSet=%v", a, tc.target, tc.ui, tc.maxRun, tc.maxRunSet)
 			}
 			if len(a.vars) != len(tc.vars) {
 				t.Fatalf("vars = %v, want %v", a.vars, tc.vars)
