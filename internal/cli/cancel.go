@@ -205,20 +205,24 @@ func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, tim
 }
 
 // applyParsedSelection cancels the listed jobs selected by the parsed
-// selection line; a failed line does not stop the others (exit 1 if any).
+// selection line. The whole selection is validated before anything is
+// cancelled: an out-of-range line cancels NOTHING. Once validated, a
+// per-job failure (e.g. a concurrent state change) does not stop the
+// others (exit 1 if any).
 func applyParsedSelection(st *store.Store, list []job.Job, line string, out, errw io.Writer) int {
 	nums, err := ParseSelection(line)
 	if err != nil {
 		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
 		return ExitUsage
 	}
+	for _, n := range nums {
+		if n < 1 || n > len(list) {
+			fmt.Fprintf(errw, "away cancel -i: no such line %d\n", n)
+			return ExitRejected
+		}
+	}
 	failed := 0
 	for _, n := range nums {
-		if n > len(list) {
-			fmt.Fprintf(errw, "away cancel -i: no such line %d\n", n)
-			failed++
-			continue
-		}
 		j := list[n-1]
 		if _, err := cancelJob(st, j.ID, "cancel"); err != nil {
 			fmt.Fprintf(errw, "away cancel -i: %v\n", err)

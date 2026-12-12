@@ -294,6 +294,42 @@ func TestMainDefaultsStdinToOsStdin(t *testing.T) {
 	}
 }
 
+// TestCancelInteractiveMixedSelectionCancelsNothing pins F2: a
+// selection mixing a valid line with an out-of-range one ("1 99") must
+// cancel NOTHING — the whole selection is validated before the first
+// cancellation is applied.
+func TestCancelInteractiveMixedSelectionCancelsNothing(t *testing.T) {
+	st, idA, idF, _ := seedJobs(t)
+	code, out, errw := applySelection(t, st, "1 99", []string{idA, idF})
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if !strings.Contains(errw.String(), "no such line 99") {
+		t.Fatalf("stderr = %q, want the out-of-range line", errw.String())
+	}
+	if strings.Contains(out.String(), "cancelled") {
+		t.Fatalf("out = %q, want no cancellations", out.String())
+	}
+	if got := stateOf(t, st, idA); got != job.StateActive {
+		t.Fatalf("valid-line job state = %s, want untouched active", got)
+	}
+	if got := stateOf(t, st, idF); got != job.StateFailed {
+		t.Fatalf("other job state = %s, want untouched failed", got)
+	}
+
+	// A range that runs past the end likewise cancels nothing.
+	code, out, errw = applySelection(t, st, "1-99", []string{idA, idF})
+	if code != ExitRejected {
+		t.Fatalf("range exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if strings.Contains(out.String(), "cancelled") {
+		t.Fatalf("range out = %q, want no cancellations", out.String())
+	}
+	if got := stateOf(t, st, idA); got != job.StateActive {
+		t.Fatalf("after range job state = %s, want untouched active", got)
+	}
+}
+
 func TestReadLineWithTimeout(t *testing.T) {
 	// A pipe with no data: the read blocks until the timeout fires.
 	r, w, err := os.Pipe()
