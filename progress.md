@@ -1,0 +1,264 @@
+# Away Team — Progress Record
+
+**PM-only writer.** One record for phase, decisions, streams, tests and open questions. Reviewers
+write only their own review file. Seeded 2026-12-12 from the stage-0 planning by the DeepSeek session
+at the owner's request; the PM session extends it from here.
+
+**Status:** stage 0c — brief v2 written, five reviews in (four brief, one record review), brief v3
+owed, waiting for the owner's final go. Owner has answered UI (D8) and tick lifetime (D11) — see §6.
+No code, no delegation, no spike runs.
+
+---
+
+## 1. Phase and gates
+
+| Stage | What | Owner | State |
+|---|---|---|---|
+| 0a | Spec written, three spec reviews collected | owner + reviewers | done |
+| 0b | Brief v1 → v2 after reviews | PM | done (v2) |
+| 0c | Owner's final go | owner | **waiting** |
+| W0 | Spike: sleep/wake lock, Job Object kill, hook lifetime, injected flags | PM + 1 agent | blocked on go |
+| 1 | Freeze `internal/job` + interfaces (after W0) | PM | blocked |
+| 2 | Foundation: paths, Makefile scan, store, ids | Agent A | blocked |
+| 3 | Execution: probe, runner, process tree | Agent B | blocked |
+| 4 | CLI core + vertical slice (dummy Makefile e2e) | Agent C | blocked |
+| 5 | Tick loop, scheduler XML, power | Agent D | blocked |
+| 6 | Input hooks + UI jobs (gated on W0e) | Agent E | blocked |
+| R | Fresh-model review of each wave | Reviewer R | blocked |
+
+---
+
+## 2. Artifacts
+
+| File | What | Writer |
+|---|---|---|
+| `away-spec.md` | binding specification | owner |
+| `.archive/away-spec.gemini-3-flash-preview#google.2026-12-12_1026.md` | spec review | reviewer |
+| `.archive/away-spec.mistral.2026-12-12_0945.md` | spec review | reviewer |
+| `.archive/away-spec.deepseek-v4.1-flash-free#opencode.2026-12-12_1032.md` | spec review | reviewer |
+| `initial-prompt.md` | implementation brief **v2** (supersedes v1) | PM |
+| `.archive/initial-prompt.gemini-3-flash-preview#google.2026-12-12_1049.md` | brief review (v1) | reviewer |
+| `.archive/initial-prompts.gemini-flash-latest.2026-12-12_1048.md` | brief review (v1) | reviewer |
+| `.archive/initial-prompts.muse-ember-1.1-free.2026-12-12_1047.md` | brief review (v1) | reviewer |
+| `.archive/initial-prompts.deepseek-v4.1-flash-free.2026-12-12_1051.md` | brief review (v1) | reviewer |
+| `*.claude-sonnet-5-5#anthropic.2026-12-12_1056.md` (4 files) | record reviews of spec, brief v2, board, progress | reviewer |
+| `agent-swarm.md` | board: roster, claims, interface log, handoffs, working rules | PM |
+| `progress.md` | this file | PM |
+| `nvimos-meta/openspec/changes/away-team/` | proposal + tasks | PM |
+| `nvimos-meta/backlog/tasks/task-312 …` | backlog task | PM |
+
+Naming rule from here on: `<document>.<agent-tag>.<YYYY-MM-DD_HHMM>.md`; superseded files move to
+`.archive/`.
+
+---
+
+## 3. Decision log
+
+> **Do not cite this table by D-number.** The normative ids are the brief's D1–D14
+> (`initial-prompt.md` §2.2). The ids below are legacy local aliases from the first seed; several
+> mean something different from the brief's same-numbered decision (e.g. local D3 = snapshot, brief
+> D3 = tick session pass). The row text is authoritative. Pending v3 items are D16–D28 and are cited
+> by those ids.
+
+### 3.1 Spec OPEN questions
+
+| Id | Decision | Source |
+|---|---|---|
+| OPEN-1 | Git Bash GNU make, resolved `make.exe`, recipes POSIX-shell | all reviews |
+| OPEN-2 | `mo` = 30 days; zero/negative rejected; `--max-run 0` = no cap | all reviews |
+| OPEN-3 | Activity gap 60 s, named constant | all reviews |
+| OPEN-4 | Keyboard 0x10/0x02, mouse 0x01/0x02; decoder unit-tested, live spike | Gemini/Mistral/DeepSeek |
+| OPEN-5 | Probe snapshot = dir mtimes + count; include `.git`; exclude OS/sync artefacts; tripwire | Mistral/DeepSeek/Muse |
+| OPEN-6 | `--max-run` included, flags before target, default 20m | all |
+| OPEN-7 | Prune 30 days, terminal states only, age from terminal state, `--dry-run` | Mistral/Muse |
+| OPEN-8 | Long path: **warn**, do not reject (**spec amendment**, owner yes needed) | Mistral/DeepSeek/Muse |
+| OPEN-9 | One run at a time in v1; `ui.lock` serializes UI only | DeepSeek/Muse |
+
+### 3.2 Decisions the reviews forced
+
+| Id | Decision | Status |
+|---|---|---|
+| D1 | Status line on every run: `remaining work = yes\|no [count=N]`; killed runs stall-neutral; optional count degrades the guard | **OWNER confirmed 2026-12-12:** yes — the status line is part of the job contract |
+| D2 | Task name | PM (owner delegated): plain `away-tick`; if the name is taken (second Windows account), `enable` appends the username |
+| D3 | Snapshot tripwire, not a guarantee; out-of-tree writes documented as invisible | accepted |
+| D4 | `jobs.lock` only around state mutations; per-job lock for runs; one stale rule (PID + heartbeat); crash markers `running_since`/`run_pid` | accepted |
+| D5 | Battery: start ≥35%, stop <30%, charging exempt, two consecutive low readings, 255 = no restriction | accepted |
+| D6 | `SetThreadExecutionState(ES_CONTINUOUS\|ES_SYSTEM_REQUIRED)` during runs, no display required | accepted |
+| D7 | Capture `PATH` and resolved `make.exe` at `add`; strip `MAKEFLAGS`/`MFLAGS`/`MAKELEVEL` | accepted |
+| D8 | UI jobs + hooks spike-gated; if the spike fails, defer to v1.1 and use `GetLastInputInfo` + 5-min grace for CPU jobs | **owner-decided 2026-12-12:** spike-gated after core slice (muse-ember session, owner's answers) |
+| D9 | Windows Job Object kill; `taskkill /T` fallback with PID+creation-time verification | accepted |
+| D11 | tick lifetime | **OWNER (2026-12-12): long-lived** — one `tick-all` process per idle window, runs jobs back to back so it can observe the keyboard and enforce the grace; exits when the queue is empty or the user is back. Not a Windows service, not a resident daemon. Second concurrent instance refuses with "already running (pid N)". Supersedes the earlier "session pass" decision (v1.1 note retired; owner chose long-lived now). |
+| D29 | Scheduler interface | **OWNER (2026-12-12): no XML files** — away talks to Task Scheduler through PowerShell cmdlets (`Register-ScheduledTask` / `Get-ScheduledTask` / `Enable-ScheduledTask` / `Disable-ScheduledTask`, which accept multiple triggers and settings natively). XML exists nowhere in away; Task Scheduler's own storage is its business. Supersedes the XML parts of D18/D19 (the *settings* they protect — battery flags, `ExecutionTimeLimit=PT0S`, `StartWhenAvailable`, `WakeToRun`, `IgnoreNew` — must still be set explicitly via cmdlet parameters). |
+| D30 | Portability scope | **OWNER (2026-12-12): away will run on several systems, not only Windows** — the core (store, probe, runner, CLI, duration/selection parsing) stays OS-agnostic behind interfaces from day one; Windows-specific bits (hooks, job objects, power, scheduler) live behind platform adapters. Warn-only long-path behaviour needs a Windows test. |
+| D12 | Network/removable drive unreachable at tick = defer/blocked, not `failed` | accepted |
+| D13 | Log rotation; `tick start/end`; decision context (battery/idle/sleep); per-run capped output | accepted |
+| D14 | UTC in storage, local in display; monotonic deadlines for caps | accepted |
+| D15 | Single shared hash input `dir + "\n" + target + "\n" + sortedVars`; idempotent re-add returns the existing id | accepted |
+
+### 3.3 Review round-up (v1 brief)
+
+| Reviewer | Model | Verdict | Must-fix it raised |
+|---|---|---|---|
+| Muse Ember | `opencode/muse-ember-1.1-free` | ready with changes | crash recovery, lock scope, stay-awake, battery hysteresis, UI deferral, observability |
+| Gemini Flash | `google/gemini-flash-latest` | ready with changes | count source, lock scope, freeze interfaces, env capture, prune terminal-only |
+| Gemini 3 Flash | `google/gemini-3-flash-preview` | not self-contained | count source, env mismatch, job objects, task XML, tick lifetime, interfaces |
+| DeepSeek | `opencode/deepseek-v4.1-flash-free` | **not ready** | same four blockers + lock primitive, log/dur/tick packages, task XML UTF-16, battery/task defaults, `finished` timestamp, RDP injected-input caveat |
+| Claude Sonnet 5.5 | `*.claude-sonnet-5-5#anthropic.2026-12-12_1056.md` | ready with changes | `make -p` runs the Makefile; D3 tick contradiction; cap-run repeat; count computed before work; `omitempty` on `time.Time`; stale review names; phantom config-file rule; W0 blocks too much |
+
+All must-fix items are folded into brief v2 except the owner decisions D1 and D8. The DeepSeek
+verdict is the strictest; its extra findings are tracked as D16–D24 below and must be closed in v3
+before stage 1. Sonnet's are D25–D28.
+
+### 3.4 Extra findings to close in brief v3
+
+| Id | Finding | Fix |
+|---|---|---|
+| D16 | Cross-process lock primitive unspecified; `O_CREATE\|O_EXCL` files leak on crash and wedge the queue | `LockFileEx` (via `golang.org/x/sys/windows`) or named mutexes; stale rule for every lock |
+| D17 | Logging owned by D (merged last) but needed by A/B/C/E; duration parser owned by C but needed by B (merged earlier) | PM freezes `internal/log`, `internal/dur` and `internal/tick` before delegation |
+| D18 | `schtasks /F` clobbers the user's `WakeToRun`; task XML must be read-merge-written; XML is UTF-16LE | Merge, never blind `/F`; write UTF-16LE; tests assert the XML |
+| D19 | Task Scheduler defaults `StopIfGoingOnBatteries=true` kill the session on unplug, and `ExecutionTimeLimit` defaults to 72 h | Set both explicitly in XML; `StartWhenAvailable=true` |
+| D20 | `prune` by `created` deletes a job that failed yesterday; no `finished` timestamp | Add `Finished time.Time`; age from terminal-state time |
+| D21 | `MaxRun string` forces the runner to re-parse; `len()` vs UTF-16 for MAX_PATH; `make -pn` vs regex scanner; includes rejected | One duration type; `≥260` UTF-16 units; `make -pn` baseline with regex fast path |
+| D22 | `taskkill /T` PID reuse and re-parenting; `exec.CommandContext` kills only the direct child; `ErrWaitDelay` on a legitimate kill | Job Object primary; verify PID+creation time in the fallback; ignore `ErrWaitDelay` when we killed it |
+| D23 | RDP, pen/touch, on-screen keyboard and some touchpad drivers set the injected bit, so an RDP user is counted idle | Document; treat a sustained non-away injected stream as activity (open design point) |
+| D24 | `HIBERNATEIDLE` not queried; localized `powercfg`/`schtasks` output; `BatteryLifePercent=255`; low-level hook timeout is 300 ms and unhooks silently | Query hibernate; parse GUID/value lines or the registry; 255 = no restriction; watchdog reinstall of the hook |
+| D25 | Brief D14 `make -p` **runs the Makefile** (prints DB, then builds the default target) — `add` could execute real work; also `-n` still runs `$(shell …)`, `$(MAKE)`, `+` lines (Sonnet review of brief v2, must-fix 1) | Discovery via `make -pq` / `make -pn <target>` only, inside the probe tripwire; never bare `-p` |
+| D26 | Killed-for-cap runs are stall-neutral (D1), so a job that always hits the cap repeats forever (Sonnet must-fix 3; also its spec-review point 4) | Add `consecutive_timeouts`; at N (suggest 3) → `stalled` with reason `cap-loop`. PM to confirm N at freeze |
+| D27 | Status-line example computes `PENDING` before the recipe runs, so `count=` is stale after real work (Sonnet must-fix 4, tested) | Canonical pattern recomputes the count **after** the work, in both DRY and real branches |
+| D28 | `omitempty` on `time.Time` is a no-op; Go 1.23 → use `*time.Time` (Sonnet should-fix) | Fix in the frozen `internal/job` contract |
+
+---
+
+## 4. Streams
+
+| Stream | Model chain | Fork / branch | Commits | Tests + proof | Review | Merge |
+|---|---|---|---|---|---|---|
+| W0 spike | PM + 1 free model | `../nvimos-away-team-spike`, `PR-spike` | — | — | — | — |
+| A foundation | see board §1 | `..-foundation`, `PR-foundation` | — | — | — | — |
+| B execution | see board §1 | `..-exec`, `PR-exec` | — | — | — | — |
+| C cli | see board §1 | `..-cli`, `PR-cli` | — | — | — | — |
+| D sched | see board §1 | `..-sched`, `PR-sched` | — | — | — | — |
+| E io | see board §1 | `..-io`, `PR-io` | — | — | — | — |
+
+Merge order: foundation → exec → cli → sched → io, one at a time, PM only, tag `pre-join-<lane>`
+before any rebase.
+
+Model fallback rule: transient transport error → one retry on the same model; credit/quota error →
+next model in the board chain, recorded below.
+
+### Delegation log
+
+| When | Role | Model | Session | Result |
+|---|---|---|---|---|
+| 2026-12-12 | Spec review ×3 | gemini 3 flash, mistral, deepseek | main | done |
+| 2026-12-12 | Brief review | `opencode/muse-ember-1.1-free` | `ses_d965afea1ffekJ0wvh65SVZ7bW` | done |
+| 2026-12-12 | Brief review | `google/gemini-flash-latest` | `ses_d965b1c1bffeWf8VqK30lw4bKv` | done |
+| 2026-12-12 | Brief review | `google/gemini-3-flash-preview` | other session | done |
+| 2026-12-12 | Brief review | `opencode/deepseek-v4.1-flash-free` | `ses_d965b3658ffeTdFPPGN0h4fIqm` | done — **not ready**, see D16–D24 |
+| 2026-12-12 11:20 | Brief v3 (editor) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-f12903c3be1da22d1bee3237` | running — archived brief v2 to `.archive/initial-prompt.v2.2026-12-12_1120.md`, writing v3 |
+| 2026-12-12 11:20 | Spec v2 (editor) | `google/gemini-flash-latest` | pid `process-e5079e4d32ae-0a1a9727b373b0e2e65392a0` | **stopped 11:35** — rate-limited ("high demand", retries), wrong-cwd confusion, and raced the brief editor's archive of `initial-prompt.md` (PM error: parallel spawn over a file dependency). No output |
+| 2026-12-12 11:20 | Meta openspec + backlog | `opencode/muse-ember-1.1-free` | pid `process-e5079e4d32ae-588c3fee83543dbad01deedd` | **done** (exit 0) — proposal + tasks rewritten, backlog TASK-313 created, stamped |
+| 2026-12-12 11:36 | Spec v2 (editor, fallback 2) | `google/gemini-3.5-flash-lite` | pid `process-e5079e4d32ae-5b7a290c1bb30c35cd3faffa` | **done, exit 1** (quota on its verify-read) — wrote away-spec.md v2, but: "short-lived tick-all" against instruction, sections 12–14 dropped, LaTeX markup; repair spawned |
+| 2026-12-12 ~12:05 | Spec v2 repair | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-a7c8755e02efd9c7f324a658` | running — restore long-lived tick-all, sections 12–14, plain-text markup |
+| 2026-12-12 | Brief v3 (editor) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-f12903c3be1da22d1bee3237` | **done** (exit 0) — initial-prompt.md v3 written, v2 archived |
+| 2026-12-12 | Roster | PM | — | `roster.md` created: active/available/poor-work/quota sections, 24 h retry rule, `ask-gemini`/`ask-claude` shims added to `~/.bash_profile.d/ask-ai.fn` |
+
+**Owner rule (2026-12-12, standing):** every owner-requested task is delegated to agents
+(opencode when local spawning is unavailable); at most 3 agents run concurrently; every written
+file carries its author model in the file name or header; this log records every spawn and
+result; reviewers never edit another agent's review. No git commits in this phase; the repo is
+initialized only after the archive round is settled.
+
+---
+
+## 5. Verification log
+
+No check has run. Everything in spec §12 and the W0 spike is owner-gated: the owner's machine and
+keyboard are not test fixtures; building a check is not permission to run it.
+
+Planned lasting checks: dummy-Makefile e2e through the built `away.exe`; path/UNC/MSYS table; store
+atomicity and corrupt-store recovery; stale-lock reap; process-tree kill with a sleeping child;
+battery decision table 29/30/31/32; duration and cancel-selection parsers; task XML round-trip;
+activity-grace state machine on a fake clock.
+
+---
+
+## 6. Open questions for the owner
+
+Aligned with `initial-prompt.md` §10; the brief is the decision document.
+
+1. **Brief D1 status-line contract** — confirm the added `count=N` (optional), killed runs
+   stall-neutral, and the D27 fix (count computed after the work).
+2. **Brief D3 tick lifetime** — **answered 2026-12-12 (via muse-ember session): session pass**
+   (iterate until none runnable, then exit; 15-min periodic + logon triggers). Long-lived supervisor
+   is v1.1 only if UI hooks land.
+3. **Brief §2.3 UI/hooks after the core slice, spike-gated** — **answered 2026-12-12: yes.**
+4. **Brief D5+D7 spec amendments** (`blocked` state; battery 35/30) — yes?
+5. **Brief D14 dropping the `make -n` admission step** — yes? (D25 adds: discovery must use
+   `make -pq`/`make -pn <target>`, never bare `-p`.)
+6. **Brief D6 task name** `away-tick-<username>` — confirm; the brief fixes it, this file no longer
+   asks.
+7. **Single PM pick** — three sessions wrote in this folder on 2026-12-12 (DeepSeek-seeded records,
+   Claude Sonnet 5.5 review round, muse-ember brief v2). Pick one; until then, surgical attributed
+   appends only, no wholesale rewrites. The owner's earlier instruction named this DeepSeek session
+   PM; brief §7.1 names Muse Ember.
+8. **Spec v2** — the brief amends the spec (long path warn, `blocked`, battery 35/30, no `make -n`,
+   status line). Write these into `away-spec.md` as v2 before the build, or keep the brief as the
+   only place they live?
+
+---
+
+## 7. Working-rules sources (what we know, where it came from)
+
+- `nvimos-ops/doc-wip/readme.2026-11-19.agent-collaboration.md` — the playbook this project uses:
+  commit the decision before spawning; contract as code; ownership table incl. tests; worktree per
+  agent; one integrator; PM is the message bus; report deviations; four done-states; targeted tests
+  then one integrated sweep; never machine-wide kills; bookkeeping owner; rules mid-run go to running
+  agents; verify from the user's seat; resume, don't re-spawn.
+- `nvimos-ops/doc-wip/readme.2026-12-10.workflow-review.md` — spec as source of truth, dated
+  decisions, measured performance, test hygiene, verification from the user's seat; the failure
+  modes: CLAUDE.md as a book, generated output in shared files, too many branches, infra in the wrong
+  place, verification on the only desktop, invisible cost.
+- `nvimos-meta/openspec/changes/agentic-planning/proposal.md` — one file per unit of truth, lanes
+  computed from owned paths, refuse overlapping claims, one file per coordination event, human
+  decides meaning conflicts.
+- `nvimos-meta/openspec/changes/verify-agent-work/proposal.md` — done means proven; builder does not
+  grade; every correction becomes a check; retire a check only when something else guards it.
+- `nvimos-meta/openspec/changes/ops-agent-workflow/proposal.md` — written rules become mechanisms:
+  per-branch results, guards, budget visibility, per-commit chores, few branches at a time.
+- `nvimos-meta/CLAUDE.md` + `nvimos-ops/CLAUDE.md` — task naming (action first, 3–5 words), the
+  build/verify split, commit trailers, worktrees from local HEAD, add only your own paths, no
+  invented Makefile targets, test cleanup, two-level timeouts.
+
+---
+
+## 8. Immediate next actions
+
+1. Owner answers §6 (D1, D8, OPEN-8, D11, D2) or says "go with the recommended".
+2. PM records the answers here and in `agent-swarm.md` §9, then starts W0 (spike) only.
+3. After W0: freeze `internal/job` + interfaces; then A → B → C → D → E as waves, each with a fresh
+   reviewer R on a different model.
+
+Recorded 2026-12-12 by the muse-ember session (OpenCode): three sessions claimed PM in this folder
+the same day — the DeepSeek-seeded board/progress above, a Claude Sonnet 5.5 session (brief v1,
+reviewer spawns, `.archive/` tidy at 10:55, `CLAUDE.md` dated-review naming rule, and its own
+reviews of all four records at `*.claude-sonnet-5-5#anthropic.2026-12-12_1056.md`), and this
+muse-ember session (spec review now archived 10:32, brief v2 = root `initial-prompt.md`, owner
+Q&A). Sonnet's must-fixes on brief v2 are D25–D28 above; its review round already covers what the
+muse-ember session planned to re-run, so no duplicate reviews were launched. **Single-PM ownership
+is the owner's pick (asked 2026-12-12); until then no session rewrites shared files wholesale —
+surgical, attributed appends only.** Review naming from `CLAUDE.md` applies from here on:
+`<document>.<agent-tag>.<YYYY-MM-DD_HHMM>.md`, superseded files to `.archive/`.
+
+Dating audit 2026-12-12_1059 (muse-ember session, per `CLAUDE.md` project rule, re-read this
+session): my spec review already compliant at
+`.archive/away-spec.deepseek-v4.1-flash-free#opencode.2026-12-12_1032.md` (26,893 B, byte-equal
+to the file I created); dated snapshot of the brief v2 I authored placed at
+`.archive/initial-prompt.muse-ember-1.1-free#opencode.2026-12-12_1059.md` (hash-equal to root
+`initial-prompt.md`); living records (`initial-prompt.md`, `progress.md`, `agent-swarm.md`,
+`away-spec.md`) keep their board-referenced names un-dated by design. My original turn-2
+`progress.md` no longer exists (overwritten at the same path by the DeepSeek-seeded record
+above) — no archive copy was made before the overwrite. Note: `CLAUDE.md` itself (660 B, the
+rules file, present at 10:55) is absent from the whole tree as of 10:59 (searched
+`~/ws` depth 3); its rules survive in `agent-swarm.md` §8 and §7 of this file. Restoring it is
+the PM's call once single-PM ownership is picked.

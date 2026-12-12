@@ -1,0 +1,66 @@
+# Away Team — Agent Roster
+
+Living record of which agents exist, which are in use, and how they perform.
+The PM updates it as we go; every spawn in `progress.md`'s delegation log refers to a row here.
+
+**Retry rule (owner, 2026-12-12):** free-token allowances are usually per day. When a task failed
+on quota, record the failure date here; the same model may be retried for the same task once more
+than 24 hours have passed.
+
+**Timeout rule:** every spawned CLI agent runs as a background process with a bounded wait; a
+process that shows no file output and no progress for ~10 minutes is stopped and swapped per the
+board's fallback chain. `ask-gemini` / `ask-claude` shims (in `~/.bash_profile.d/ask-ai.fn`) wrap
+their backends in `timeout --foreground` (default 300 s, `$ASK_TIMEOUT` overrides).
+
+---
+
+## Active now
+
+| Agent | Backend | Since | On |
+|---|---|---|---|
+| PM / integrator | this Vibe session (Mistral) | 2026-12-12 | coordination, ledger, merges |
+| Brief editor | `opencode/deepseek-v4.1-flash-free` | 2026-12-12 | brief v3 (done, exit 0) |
+| Spec repair | `opencode/deepseek-v4.1-flash-free` | 2026-12-12 | spec v2 repair (running) |
+| Planning writer | `opencode/muse-ember-1.1-free` | 2026-12-12 | meta openspec + TASK-313 (done, exit 0) |
+
+## Available (tested, ready to spawn)
+
+| Agent | Backend | Strengths | Watch out |
+|---|---|---|---|
+| `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reasoning so far; writes thorough reviews; follows multi-part instructions | can be verbose; strictest reviewer — its verdicts raise the bar |
+| `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
+| `google/gemini-3-flash-preview` | opencode | fast confirmation pass | re-raises already-settled findings; verify its citations against the actual files |
+| `google/gemini-3.5-flash-lite` | opencode | completed a spec fold unattended | hit a per-minute token quota (250k input tokens); weak section retention — dropped sections 12–14 |
+| `google/gemini-flash-latest` | opencode | good structural reviews (interface freezing) | stalled on "high demand" rate limits mid-task (2026-12-12); killed and swapped |
+| `ask-gemini` shim | aichat (gemini, `%APPDATA%/aichat/config.yaml`) | one-shot Q&A / diff review from Git Bash (`ask-gemini "prompt"`, stdin supported) | the aichat binary is not on the Git Bash PATH — resolves via `pwsh -command woot`; single-turn, no file tools |
+| `ask-claude` shim | claude print mode | one-shot Q&A from Git Bash | same single-turn limits |
+
+## On call (untested here, from the opencode model list)
+
+`opencode/flint-v1.1-free`, `opencode/mimo-v2.6-flash-free`, `opencode/hy4-flash-free`,
+`opencode/nemotron-3.5-lightning-free`, `opencode/nemotron-3.5-super-vl-free`,
+`opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`,
+`opencode/iceman-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
+
+## Poor work / do not use
+
+| Agent | What went wrong | Verdict |
+|---|---|---|
+| `google/gemini-flash-latest` (as builder) | Rate-limit stall + wrong working directory during the spec-v2 fold; no output after 15 min | Reviews yes, unattended edits no |
+| `google/gemini-3.5-flash-lite` (as builder) | Wrote "short-lived tick-all" against an explicit long-lived instruction; silently dropped three spec sections; LaTeX markup in markdown | Only with a checklist-style verification pass afterwards |
+
+## Free-tier quota incidents
+
+| Date | Agent | Error | Retry allowed |
+|---|---|---|---|
+| 2026-12-12 | `google/gemini-flash-latest` | "high demand" retries, task killed | any time (rate limit, not quota) |
+| 2026-12-12 | `google/gemini-3.5-flash-lite` | input token-per-minute quota (250k) | ~1 min, or next day for volume |
+
+## Evaluation notes (append as we go)
+
+- 2026-12-12 — spec-review round: DeepSeek > Mistral > Gemini 3 Flash on Windows-API depth; the
+  two blockers that mattered (count source, task XML) came from DeepSeek.
+- 2026-12-12 — brief-review round: Muse Ember found the failure-recovery class (crash markers,
+  stale locks, corrupt store); Gemini Flash Latest found the process/structure class (freeze
+  interfaces, lock scope); Sonnet 5.5 (one-off, not on opencode) found the only real spec bugs.
+  Cross-model review is worth more than a second pass by one model.
