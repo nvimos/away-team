@@ -19,7 +19,8 @@
 //   - a missing/unparseable status line (Remaining == "unknown") is
 //     uninformative: last_count untouched, stall-neutral (D33)
 //   - an unreachable folder or make binary -> blocked (D12): recoverable,
-//     consumes no stall ticks, not failed
+//     consumes no stall ticks, not failed, and re-checked every cycle
+//     (F4: blocked jobs are re-picked and run once reachable again)
 //
 // IdleSource and PowerChecker are the frozen job seams (implementations are
 // wave E); they are injected via Options and consulted before each job. The
@@ -246,9 +247,16 @@ func Run(ctx context.Context, opts Options) error {
 func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int) (stop bool, progress bool, err error) {
 	now := opts.now()
 
-	// Reachability (D12): unreachable folder or make -> blocked, no
-	// stall tick, recoverable.
+	// Reachability (D12, F4): unreachable folder or make -> blocked,
+	// no stall tick. Blocked is NOT sticky: pickable includes blocked
+	// jobs and reachability is re-checked every cycle, so a transient
+	// outage (drive not yet mounted at logon) recovers on a later
+	// cycle. Still unreachable with the same reason: no persist, no
+	// repeated state_changed log, no progress.
 	if reason := unreachable(j); reason != "" {
+		if j.State == job.StateBlocked && j.Reason == reason {
+			return false, false, nil
+		}
 		j2 := j
 		j2.State = job.StateBlocked
 		j2.Reason = reason
@@ -259,6 +267,16 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
 			job.KV{Key: "to", Value: string(job.StateBlocked)}, job.KV{Key: "reason", Value: reason})
 		return false, true, nil
+	}
+	if j.State == job.StateBlocked {
+		// Reachable again: clear the block and run this cycle. The
+		// cleared state reaches the store with the crash-marker
+		// persist below (a gate stop leaves the stored record
+		// blocked for the next cycle/trigger to re-check).
+		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(job.StateBlocked)},
+			job.KV{Key: "to", Value: string(job.StateActive)}, job.KV{Key: "reason", Value: "folder/make reachable again"})
+		j.State = job.StateActive
+		j.Reason = ""
 	}
 
 	// Idle start gate (§7.3): unknown input -> fail closed to "not idle".
@@ -453,11 +471,12 @@ func unreachable(j job.Job) string {
 	return ""
 }
 
-// pickable returns the active jobs in stable id order.
+// pickable returns the runnable jobs (active, plus blocked for the
+// F4 reachability re-check) in stable id order.
 func pickable(jobs []job.Job) []job.Job {
 	var out []job.Job
 	for _, j := range jobs {
-		if j.State == job.StateActive {
+		if j.State == job.StateActive || j.State == job.StateBlocked {
 			out = append(out, j)
 		}
 	}

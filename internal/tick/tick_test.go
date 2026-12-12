@@ -472,10 +472,108 @@ func TestPickableOrderAndFiltering(t *testing.T) {
 		func() job.Job { j := activeJob(t, "b"); j.State = job.StateDone; return j }(),
 		activeJob(t, "c"),
 		activeJob(t, "a"),
+		func() job.Job { j := activeJob(t, "d"); j.State = job.StateBlocked; return j }(),
 	}
+	// F4: blocked jobs are pickable (reachability re-check each cycle);
+	// terminal jobs never are.
 	got := pickable(jobs)
-	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
+	if len(got) != 3 || got[0].ID != "a" || got[1].ID != "c" || got[2].ID != "d" {
 		t.Fatalf("pickable = %v", got)
+	}
+}
+
+// recLogger records log events for assertions.
+type recLogger struct{ events []recEvent }
+
+type recEvent struct {
+	event, id string
+	kv        map[string]string
+}
+
+func (r *recLogger) Log(event, id string, kv ...job.KV) {
+	m := map[string]string{}
+	for _, p := range kv {
+		m[p.Key] = p.Value
+	}
+	r.events = append(r.events, recEvent{event, id, m})
+}
+
+func (r *recLogger) countStateChanged(id, to string) int {
+	n := 0
+	for _, e := range r.events {
+		if e.event == "state_changed" && e.id == id && e.kv["to"] == to {
+			n++
+		}
+	}
+	return n
+}
+
+// TestRunBlockedRetriedWhenReachableAgain pins F4 both ways: a job
+// parked blocked by a transient outage runs on a later cycle once
+// the folder is back (no manual resume needed).
+func TestRunBlockedRetriedWhenReachableAgain(t *testing.T) {
+	j := activeJob(t, "blk002")
+	j.Dir = filepath.Join(t.TempDir(), "gone")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	runs := 0
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			runs++
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateBlocked {
+		t.Fatalf("state = %s, want blocked while folder missing", got.State)
+	}
+	// Folder comes back (drive mounted): the next supervisor cycle
+	// must re-check, clear the block, and run the job.
+	if err := os.MkdirAll(j.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(j.Dir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1 after recovery", runs)
+	}
+	got := findJob(t, st, j.ID)
+	if got.State != job.StateDone {
+		t.Fatalf("state = %s, want done after blocked retry", got.State)
+	}
+	if got.Reason != "" {
+		t.Fatalf("reason = %q, want cleared block reason", got.Reason)
+	}
+}
+
+// TestRunBlockedStillUnreachableDoesNotRelog: a job that stays
+// blocked across cycles logs state_changed exactly once.
+func TestRunBlockedStillUnreachableDoesNotRelog(t *testing.T) {
+	j := activeJob(t, "blk003")
+	j.Dir = filepath.Join(t.TempDir(), "gone")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	lg := &recLogger{}
+	opts := Options{Store: st, Log: lg, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
+		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+			t.Fatal("runner must not be called for an unreachable job")
+			return runner.RunResult{}, nil
+		}}
+	for i := 0; i < 2; i++ {
+		if err := Run(context.Background(), opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := lg.countStateChanged(j.ID, string(job.StateBlocked)); n != 1 {
+		t.Fatalf("state_changed->blocked logged %d times, want exactly 1 (%v)", n, lg.events)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateBlocked || got.StallTicks != 0 {
+		t.Fatalf("job = %+v, want blocked with no stall ticks", got)
 	}
 }
 
