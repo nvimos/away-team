@@ -19,6 +19,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 
 - Own only the paths in your scope. `internal/job` is a frozen contract — never
   edit it; report a deviation instead. Spec changes go through the PM only.
+- Zero third-party dependencies is a strong preference, not a red line: keep
+  `go.mod` dependency-free where the stdlib suffices, but a well-maintained
+  package is allowed when it clearly beats hand-rolling (owner, 2026-12-12).
+  State the trade-off in the final report when adding one.
 - **Never** edit text files with heredocs, `python`, `sed`, or `perl` batch
   rewrites — use editor tools. This has caused repeated stalls.
 - Wrap every shell command in an explicit timeout.
