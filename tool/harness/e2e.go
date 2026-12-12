@@ -129,8 +129,9 @@ func main() {
 	})
 
 	step("probe", 20*time.Second, func(ctx context.Context) (string, error) {
-		// The probe is admission's step 5; a re-add exercises it again on
-		// an active job (state kept, no duplicate record).
+		// A re-add exercises admission again on an active job (state
+		// kept, no duplicate record); under D37 it never runs the job
+		// target, only the fixture's cheap `remaining` polling target.
 		out, err := away(ctx, exe, fixtureDir, nil, "add", "--max-run", "10s", "all")
 		if err != nil {
 			return out, err
