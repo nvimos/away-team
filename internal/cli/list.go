@@ -67,6 +67,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	shown := 0
+	level := listColorLevel(out) // D41: no color in --json (handled above)
 	for _, s := range stateOrder {
 		if filter != "" && string(s) != filter {
 			continue
@@ -83,7 +84,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(out, "%s:%d\n", s, len(group))
 		for _, j := range group {
 			fmt.Fprintf(out, "  %s  dir=%s target=%s vars=%s",
-				j.ID, pathutil.ToReport(j.Dir), j.Target, sortedVarString(j.Vars))
+				j.ID, colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)), j.Target, sortedVarString(j.Vars))
 			if j.UI {
 				fmt.Fprint(out, " ui")
 			}
