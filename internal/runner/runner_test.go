@@ -241,6 +241,40 @@ func TestRunCap(t *testing.T) {
 		}
 	})
 
+	// The child heartbeat ticks every 50ms while it lives; after a cap
+	// kill the file must stop growing. A surviving grandchild fails this.
+	t.Run("cap kills spawned child (heartbeat stops)", func(t *testing.T) {
+		hb := filepath.Join(t.TempDir(), "hb.txt")
+		o := Options{Dir: ".", MakeBin: bin, Target: "all",
+			Env: append(os.Environ(), "FAKE_SLEEP=30", "FAKE_SPAWN=1", "FAKE_HEARTBEAT="+hb),
+			Cap: 600 * time.Millisecond}
+		res, err := Run(context.Background(), o)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if !res.Killed || res.KilledBy != KilledByCap {
+			t.Fatalf("Killed/KilledBy = %v/%q, want true/cap", res.Killed, res.KilledBy)
+		}
+		childSize := func() int64 {
+			fi, err := os.Stat(hb)
+			if err != nil {
+				t.Fatalf("heartbeat file: %v (child never ticked?)", err)
+			}
+			return fi.Size()
+		}
+		// Let any tick from a child still dying at Run's return land,
+		// then require silence: a survivor ticks every 50ms.
+		time.Sleep(400 * time.Millisecond)
+		before := childSize()
+		if before == 0 {
+			t.Fatal("heartbeat empty: spawned child never ran")
+		}
+		time.Sleep(700 * time.Millisecond)
+		if after := childSize(); after != before {
+			t.Fatalf("grandchild survived the cap kill: heartbeat grew %d -> %d bytes", before, after)
+		}
+	})
+
 	t.Run("no cap runs to completion", func(t *testing.T) {
 		o := Options{Dir: ".", MakeBin: bin, Target: "all",
 			Env: append(os.Environ(), "FAKE_SLEEP=1")}

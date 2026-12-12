@@ -10,6 +10,9 @@
 //	FAKE_SPAWN     start a child copy that sleeps 30s before exiting
 //	FAKE_SLEEP     seconds to sleep before exiting
 //	FAKE_EXIT      process exit code
+//	FAKE_CHILD     set only in the spawned child (by execCommand)
+//	FAKE_HEARTBEAT in the child: append a tick every 50ms to this file
+//	               instead of sleeping silently (tree-death test)
 package main
 
 import (
@@ -53,7 +56,9 @@ func main() {
 			}
 		}
 	}
-	if s := os.Getenv("FAKE_SLEEP"); s != "" {
+	if os.Getenv("FAKE_CHILD") == "1" && os.Getenv("FAKE_HEARTBEAT") != "" {
+		sleepWithHeartbeat(os.Getenv("FAKE_HEARTBEAT"), os.Getenv("FAKE_SLEEP"))
+	} else if s := os.Getenv("FAKE_SLEEP"); s != "" {
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
 			time.Sleep(time.Duration(f * float64(time.Second)))
 		}
@@ -65,4 +70,25 @@ func main() {
 		}
 	}
 	os.Exit(code)
+}
+
+// sleepWithHeartbeat ticks into path every 50ms for the FAKE_SLEEP
+// duration (default 30s). The tree-death test proves the spawned child
+// died by observing that the heartbeat stops.
+func sleepWithHeartbeat(path, sleep string) {
+	dur := 30 * time.Second
+	if f, err := strconv.ParseFloat(sleep, 64); err == nil {
+		dur = time.Duration(f * float64(time.Second))
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		time.Sleep(dur)
+		return
+	}
+	defer file.Close()
+	deadline := time.Now().Add(dur)
+	for time.Now().Before(deadline) {
+		fmt.Fprintln(file, "tick")
+		time.Sleep(50 * time.Millisecond)
+	}
 }
