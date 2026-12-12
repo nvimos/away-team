@@ -120,6 +120,11 @@ func TestFixtureVariants(t *testing.T) {
 			runExit: -1, // real run asserted separately (progressive)
 		},
 		{
+			name: "ok with 0 todos reports no count=0", variant: VariantOK, todos: 0,
+			dryExit: 0, dryYes: false, dryCnt: 0, dryHas: true,
+			runExit: 0, runYes: false, runCnt: 0, runHas: true,
+		},
+		{
 			name: "fail dry probes clean, real run fails silently", variant: VariantFail, todos: 1,
 			dryExit: 0, dryYes: true, dryCnt: 1, dryHas: true,
 			// GNU make exits 2 when a recipe fails, even though the
@@ -311,6 +316,100 @@ func TestUnknownVariantIsAnError(t *testing.T) {
 	if err := Generate(root, Variant("totally-bogus"), 1); err == nil {
 		t.Fatal("Generate with an unknown variant returned nil error")
 	}
+}
+
+// TestVariantStatusShapes covers the §12.4 shapes the variant table cannot
+// express: a count-less line, the comma form, and the DRY tripwire.
+func TestVariantStatusShapes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	t.Run("nocount line has no count token", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "nocount")
+		if err := Generate(root, VariantNoCount, 2); err != nil {
+			t.Fatal(err)
+		}
+		res := runMake(t, root, true, ctx)
+		if res.exit != 0 {
+			t.Fatalf("dry exit = %d (out: %q)", res.exit, res.out)
+		}
+		yes, cnt, found := statusOf(res.out)
+		if !found || !yes || cnt != nil {
+			t.Fatalf("dry status = (yes=%v cnt=%v found=%v), want (yes=true cnt=nil found=true); out: %q",
+				yes, cnt, found, res.out)
+		}
+		if strings.Contains(res.out, "count=") {
+			t.Fatalf("nocount variant printed a count token: %q", res.out)
+		}
+		res = runMake(t, root, false, ctx)
+		if res.exit != 0 {
+			t.Fatalf("run exit = %d (out: %q)", res.exit, res.out)
+		}
+		yes, cnt, found = statusOf(res.out)
+		if !found || !yes || cnt != nil {
+			t.Fatalf("run status = (yes=%v cnt=%v found=%v), want yes with no count; out: %q",
+				yes, cnt, found, res.out)
+		}
+		if n := todoCount(t, root); n != 1 {
+			t.Fatalf("run did not consume exactly one todo: %d left", n)
+		}
+	})
+
+	t.Run("comma form is accepted and parsed", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "comma")
+		if err := Generate(root, VariantComma, 2); err != nil {
+			t.Fatal(err)
+		}
+		res := runMake(t, root, true, ctx)
+		if res.exit != 0 {
+			t.Fatalf("dry exit = %d (out: %q)", res.exit, res.out)
+		}
+		if !strings.Contains(res.out, "remaining work = yes, count=2") {
+			t.Fatalf("comma form missing from dry output: %q", res.out)
+		}
+		if strings.Contains(res.out, "[count=") {
+			t.Fatalf("comma variant printed the bracket form: %q", res.out)
+		}
+		yes, cnt, found := statusOf(res.out)
+		if !found || !yes || cnt == nil || *cnt != 2 {
+			t.Fatalf("dry status = (yes=%v cnt=%v found=%v), want (yes=true cnt=2); out: %q",
+				yes, cnt, found, res.out)
+		}
+		res = runMake(t, root, false, ctx)
+		if res.exit != 0 || !strings.Contains(res.out, "remaining work = yes, count=1") {
+			t.Fatalf("run exit=%d out=%q, want comma count=1", res.exit, res.out)
+		}
+	})
+
+	t.Run("tripwire dry writes file, real run does not", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "tripwire")
+		if err := Generate(root, VariantTripwire, 1); err != nil {
+			t.Fatal(err)
+		}
+		res := runMake(t, root, true, ctx)
+		if res.exit != 0 {
+			t.Fatalf("dry exit = %d (out: %q)", res.exit, res.out)
+		}
+		if _, err := os.Stat(filepath.Join(root, DryTripwireFile)); err != nil {
+			t.Fatalf("dry run did not write %s: %v", DryTripwireFile, err)
+		}
+		if n := todoCount(t, root); n != 1 {
+			t.Fatalf("dry run touched work/: %d todos left", n)
+		}
+		if err := os.Remove(filepath.Join(root, DryTripwireFile)); err != nil {
+			t.Fatal(err)
+		}
+		res = runMake(t, root, false, ctx)
+		if res.exit != 0 {
+			t.Fatalf("run exit = %d (out: %q)", res.exit, res.out)
+		}
+		if _, err := os.Stat(filepath.Join(root, DryTripwireFile)); !os.IsNotExist(err) {
+			t.Fatalf("real run left %s behind (dry side effect leaked)", DryTripwireFile)
+		}
+		if n := todoCount(t, root); n != 0 {
+			t.Fatalf("real run left %d todos", n)
+		}
+	})
 }
 
 func readPidFile(t *testing.T, path string) int {
