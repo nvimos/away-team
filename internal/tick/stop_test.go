@@ -3,6 +3,7 @@ package tick
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,9 +14,16 @@ import (
 // lowAfterStart allows the FIRST Status call (the tick's start gate:
 // 90% discharging is above the 35% floor) and reports a confirmed low
 // battery (29%, spec 7.1) on every later call (the monitor's polls).
-type lowAfterStart struct{ calls int }
+// Safe for concurrent use: the start gate and the monitor goroutine
+// both call Status.
+type lowAfterStart struct {
+	mu    sync.Mutex
+	calls int
+}
 
 func (l *lowAfterStart) Status() (job.PowerStatus, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.calls++
 	if l.calls == 1 {
 		return job.PowerStatus{Percent: 90}, nil // start gate: above the 35% floor
@@ -23,11 +31,23 @@ func (l *lowAfterStart) Status() (job.PowerStatus, error) {
 	return job.PowerStatus{Percent: 29}, nil // monitor polls: confirmed low
 }
 
+// polls reports the number of Status calls so far.
+func (l *lowAfterStart) polls() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
+}
+
 // flappyPower alternates low/high readings after the start gate: never
 // two consecutive lows.
-type flappyPower struct{ calls int }
+type flappyPower struct {
+	mu    sync.Mutex
+	calls int
+}
 
 func (f *flappyPower) Status() (job.PowerStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls++
 	if f.calls == 1 {
 		return job.PowerStatus{Percent: 90}, nil // start gate: allowed
@@ -41,24 +61,51 @@ func (f *flappyPower) Status() (job.PowerStatus, error) {
 // activeIdle models a user who is idle 11 minutes at the start gate
 // and comes back the moment the run starts: LastRealInput returns
 // clock.now - offset, and the run-start hook sets offset to 0 (input
-// becomes recent and continuous from then on).
+// becomes recent and continuous from then on). offset is written by
+// the runner goroutine and read by the monitor goroutine, so it is
+// mutex-guarded.
 type activeIdle struct {
-	clock  *fakeClock
+	clock *fakeClock
+
+	mu     sync.Mutex
 	offset time.Duration
 }
 
-func (a *activeIdle) LastRealInput() time.Time { return a.clock.now.Add(-a.offset) }
+func (a *activeIdle) LastRealInput() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.clock.peek().Add(-a.offset)
+}
 
 // userReturns is the run-start hook: the user starts typing (fresh,
 // continuous input) exactly when the run begins.
-func (a *activeIdle) userReturns() { a.offset = 0 }
+func (a *activeIdle) userReturns() {
+	a.mu.Lock()
+	a.offset = 0
+	a.mu.Unlock()
+}
 
 // fakeClock advances one step per read, so the stop monitor's real
-// StopPoll ticker sees an accelerated user clock.
-type fakeClock struct{ now time.Time }
+// StopPoll ticker sees an accelerated user clock. Guarded: read() runs
+// on whatever goroutine needs the time (tick loop, monitor, idle
+// source).
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
 func (f *fakeClock) read() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.now = f.now.Add(time.Minute)
+	return f.now
+}
+
+// peek reads the clock without advancing it (input timestamps must not
+// consume a tick; only time passing advances this clock).
+func (f *fakeClock) peek() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.now
 }
 
@@ -143,25 +190,85 @@ func TestStopMonitorNotTwoReadingsYetDoesNotKill(t *testing.T) {
 	}
 }
 
-// TestStopMonitorParentShutdownStaysCancel pins the "cancel wins" rule:
-// when the parent context dies during the run, the run is a supervisor
-// shutdown — killed_by stays "cancel" even though the battery monitor
-// has seen low readings.
-func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
-	j := activeJob(t, "parstop01")
+// TestRelabelKilledByTable pins the whole relabel decision (spec 9):
+// only a confirmed monitor cause, only while the parent is alive, and
+// only over the runner's cancel label — a cap kill keeps cap.
+func TestRelabelKilledByTable(t *testing.T) {
+	cases := []struct {
+		name          string
+		runner, cause string
+		parentAlive   bool
+		want          string
+	}{
+		{"battery cause, parent alive, cancel", runner.KilledByCancel, KilledByBattery, true, KilledByBattery},
+		{"activity cause, parent alive, cancel", runner.KilledByCancel, KilledByActivity, true, KilledByActivity},
+		{"no cause, parent alive", runner.KilledByCancel, "", true, runner.KilledByCancel},
+		{"cause but parent dead (shutdown)", runner.KilledByCancel, KilledByBattery, false, runner.KilledByCancel},
+		{"cap kill is never relabelled", runner.KilledByCap, KilledByBattery, true, runner.KilledByCap},
+		{"cap kill, parent dead", runner.KilledByCap, KilledByBattery, false, runner.KilledByCap},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := relabelKilledBy(tc.runner, tc.cause, tc.parentAlive); got != tc.want {
+				t.Fatalf("relabelKilledBy(%q, %q, %v) = %q, want %q", tc.runner, tc.cause, tc.parentAlive, got, tc.want)
+			}
+		})
+	}
+}
+
+// singleLowThenHigh allows the start gate, reports exactly ONE low
+// reading, then stays high forever: a single low reading must never
+// stop a run (the two-consecutive-readings rule, spec 7.1).
+type singleLowThenHigh struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (s *singleLowThenHigh) Status() (job.PowerStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	if s.calls == 1 {
+		return job.PowerStatus{Percent: 90}, nil // start gate
+	}
+	if s.calls == 2 {
+		return job.PowerStatus{Percent: 29}, nil // one low reading
+	}
+	return job.PowerStatus{Percent: 90}, nil
+}
+
+// TestStopConstantsMatchSpec is a drift alarm for the stop-side
+// constants (spec 7.1): the battery rule's two readings are 10 s apart
+// and two consecutive low readings stop a run. The behavioural pins
+// above (single-low never kills, two lows kill) are the proof; this
+// catches a constant silently edited away from the spec.
+func TestStopConstantsMatchSpec(t *testing.T) {
+	if StopPoll != 10*time.Second {
+		t.Fatalf("StopPoll = %v, spec 7.1 says readings 10 s apart", StopPoll)
+	}
+	if LowReadingsToStop != 2 {
+		t.Fatalf("LowReadingsToStop = %d, spec 7.1 says two consecutive low readings", LowReadingsToStop)
+	}
+}
+
+func TestStopMonitorSingleLowReadingDoesNotKill(t *testing.T) {
+	j := activeJob(t, "onebatt01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	killed := false
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	opts := Options{
 		Store:    st,
 		Idle:     FakeIdleSource{},
-		Power:    &lowAfterStart{},
-		StopPoll: 100 * time.Millisecond,
+		Power:    &singleLowThenHigh{},
+		StopPoll: 5 * time.Millisecond,
 		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+			// Let the monitor take well more than two StopPoll ticks
+			// so the single low reading is long consumed, then shut
+			// down from the parent side.
+			time.Sleep(50 * time.Millisecond)
 			cancel()
-			return blockRunner(&killed)(ctx, j)
+			return blockRunner(nil)(ctx, j)
 		},
 		Infra:       map[string]int{},
 		SettleDelay: time.Millisecond,
@@ -169,9 +276,88 @@ func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
 	if err := Run(ctx, opts); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run err = %v, want context.Canceled", err)
 	}
+	if got := findJob(t, st, j.ID); got.KilledBy != runner.KilledByCancel {
+		t.Fatalf("killed_by = %q, want cancel (one low reading never stops a run)", got.KilledBy)
+	}
+}
+
+// TestStopMonitorParentShutdownStaysCancel stages the real race: the
+// battery monitor has already polled at least one CONFIRMED LOW
+// reading when the parent context dies mid-run — the run is a
+// supervisor shutdown and killed_by stays "cancel" (spec 9: the
+// parent ctx must not be relabelled by a monitor cause).
+func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
+	j := activeJob(t, "parstop01")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	pow := &lowAfterStart{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opts := Options{
+		Store:    st,
+		Idle:     FakeIdleSource{},
+		Power:    pow,
+		StopPoll: 5 * time.Millisecond,
+		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+			// Wait until the monitor has seen low readings (2+
+			// polls beyond the start gate), THEN kill the parent.
+			// Synchronization: the counter is mutex-guarded; the
+			// monitor fires only on the second consecutive low, but
+			// the parent dies right after the first low is seen, so
+			// the relabel sees a dead parent either way.
+			deadline := time.Now().Add(5 * time.Second)
+			for pow.polls() < 2 && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+			return blockRunner(nil)(ctx, j)
+		},
+		Infra:       map[string]int{},
+		SettleDelay: time.Millisecond,
+	}
+	if err := Run(ctx, opts); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v, want context.Canceled", err)
+	}
+	if pow.polls() < 2 {
+		t.Fatalf("test did not stage the race: monitor polled %d times", pow.polls())
+	}
 	got := findJob(t, st, j.ID)
 	if got.KilledBy != runner.KilledByCancel {
 		t.Fatalf("killed_by = %q, want cancel (parent shutdown must stay cancel, not %q)", got.KilledBy, KilledByBattery)
+	}
+}
+
+// TestStopMonitorCapKillPreservesCap pins cap preservation: a runner
+// cap kill (the runner's own label) must survive the relabel even with
+// the power monitor armed — only the runner's CANCEL label can become
+// battery/activity (spec 9: killed_by is recorded explicitly, never
+// inferred).
+func TestStopMonitorCapKillPreservesCap(t *testing.T) {
+	j := activeJob(t, "capkeep01")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	// Monitor armed with a checker that reads low on every poll after
+	// the start gate; the runner is killed by its CAP long before any
+	// monitor cause could exist, and the parent stays alive.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opts := Options{
+		Store:    st,
+		Idle:     FakeIdleSource{},
+		Power:    &lowAfterStart{},
+		StopPoll: time.Hour, // monitor can never poll during this run
+		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+			cancel() // parent shutdown, but the runner reports CAP
+			return res(1, "unknown", nil, runner.KilledByCap), nil
+		},
+		Infra:       map[string]int{},
+		SettleDelay: time.Millisecond,
+	}
+	if err := Run(ctx, opts); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run err = %v, want context.Canceled", err)
+	}
+	if got := findJob(t, st, j.ID); got.KilledBy != runner.KilledByCap {
+		t.Fatalf("killed_by = %q, want cap (cap kills are never relabelled)", got.KilledBy)
 	}
 }
 

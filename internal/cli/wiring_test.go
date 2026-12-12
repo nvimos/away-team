@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +110,9 @@ func (errPowerChecker) Status() (job.PowerStatus, error) {
 // the real CLI path with injected unknown-reading sources: the job is
 // untouched and the per-job gate lines are loud in away.log.
 func TestTickAllFailClosedSourcesPin(t *testing.T) {
+	// Clear the ambient fake-idle switch: these scenarios wire their
+	// own sources explicitly.
+	t.Setenv("AWAY_FAKE_IDLE", "")
 	// Scenario 1: unknown last-input time fails the idle start gate
 	// closed; the cycle stops there, so the log shows gate_idle (and
 	// the job is untouched).
@@ -151,8 +153,15 @@ func TestTickAllFailClosedSourcesPin(t *testing.T) {
 	}
 
 	logText := runTickAllUntouchedJob(t)
-	if !strings.Contains(logText, "gate_mode") || !strings.Contains(logText, "idle=lastinput_info") || !strings.Contains(logText, "power=get_system_power_status") {
-		t.Fatalf("away.log gate_mode line must name the wired modes:\n%s", logText)
+	// gate_mode must be honest about the substituted source: the log
+	// names the actual wired idle type, never a real idle mode it is
+	// not running. Power is still the real checker here, so its
+	// constructor-reported mode is correct.
+	if !strings.Contains(logText, "gate_mode") ||
+		!strings.Contains(logText, "idle=cli.zeroIdleSource") ||
+		strings.Contains(logText, "idle=lastinput_info") ||
+		!strings.Contains(logText, "power="+power.CheckerMode()) {
+		t.Fatalf("away.log gate_mode must name the substituted idle type and the real power mode:\n%s", logText)
 	}
 	if !strings.Contains(logText, "gate_idle") {
 		t.Fatalf("away.log must keep the fail-closed idle state loud (gate_idle):\n%s", logText)
@@ -166,6 +175,10 @@ func TestTickAllFailClosedSourcesPin(t *testing.T) {
 	logText = runTickAllUntouchedJob(t)
 	if !strings.Contains(logText, "gate_power_error") {
 		t.Fatalf("away.log must keep the fail-closed power state loud (gate_power_error):\n%s", logText)
+	}
+	if !strings.Contains(logText, "idle=fake_idle_seam") ||
+		!strings.Contains(logText, "power=cli.errPowerChecker") {
+		t.Fatalf("gate_mode must name the wired fake seam and the substituted checker:\n%s", logText)
 	}
 }
 
@@ -185,10 +198,10 @@ func TestTickAllGateModeNamesRealSources(t *testing.T) {
 		t.Fatalf("read away.log: %v", err)
 	}
 	logText := string(logData)
-	wantIdle, wantPower := "stub_always_idle", "stub_unknown"
-	if runtime.GOOS == "windows" {
-		wantIdle, wantPower = "lastinput_info", "get_system_power_status"
-	}
+	// Platform-independent: the mode names come from the constructors'
+	// own reporters, compared against what the constructors report on
+	// THIS host (no GOOS branching).
+	wantIdle, wantPower := idle.SourceMode(), power.CheckerMode()
 	if !strings.Contains(logText, "gate_mode") ||
 		!strings.Contains(logText, "idle="+wantIdle) ||
 		!strings.Contains(logText, "power="+wantPower) {
@@ -208,11 +221,11 @@ func TestTickAllCtxCancelledIs130(t *testing.T) {
 
 func TestIdleSourceFakeEnv(t *testing.T) {
 	t.Setenv("AWAY_FAKE_IDLE", "1")
-	idle := idleSource()
-	if _, ok := idle.(tick.FakeIdleSource); !ok {
-		t.Fatalf("AWAY_FAKE_IDLE=1 must select tick.FakeIdleSource, got %T", idle)
+	src := idleSource()
+	if _, ok := src.(tick.FakeIdleSource); !ok {
+		t.Fatalf("AWAY_FAKE_IDLE=1 must select tick.FakeIdleSource, got %T", src)
 	}
-	if idle.LastRealInput().IsZero() {
+	if src.LastRealInput().IsZero() {
 		t.Fatal("fake idle must report a non-zero past timestamp")
 	}
 	if ps, err := powerSource().Status(); err != nil || !ps.OnAC {
@@ -222,12 +235,12 @@ func TestIdleSourceFakeEnv(t *testing.T) {
 	// Without the seam the REAL sources are wired (wave E): the same
 	// dynamic types idle.Source()/power.Checker() return, per platform.
 	t.Setenv("AWAY_FAKE_IDLE", "")
-	idle = idleSource()
-	if idle == nil {
+	src = idleSource()
+	if src == nil {
 		t.Fatal("without AWAY_FAKE_IDLE the real idle source must be wired, got nil")
 	}
-	if reflect.TypeOf(idle) != reflect.TypeOf(newIdleSource()) {
-		t.Fatalf("idle source = %T, want the real idle.Source() type %T", idle, newIdleSource())
+	if reflect.TypeOf(src) != reflect.TypeOf(newIdleSource()) {
+		t.Fatalf("idle source = %T, want the real idle.Source() type %T", src, newIdleSource())
 	}
 	pw := powerSource()
 	if pw == nil {
@@ -237,19 +250,19 @@ func TestIdleSourceFakeEnv(t *testing.T) {
 		t.Fatalf("power source = %T, want the real power.Checker() type %T", pw, newPowerSource())
 	}
 
-	// The mode names follow the platform, and the D32 fake wins over
-	// the real sources in the mode log too.
-	idleMode, powerMode := idlePowerModes()
-	if runtime.GOOS == "windows" {
-		if idleMode != "lastinput_info" || powerMode != "get_system_power_status" {
-			t.Fatalf("windows modes = %q/%q", idleMode, powerMode)
-		}
-	} else if idleMode != "stub_always_idle" || powerMode != "stub_unknown" {
-		t.Fatalf("non-windows modes = %q/%q", idleMode, powerMode)
+	// The mode names follow the wired implementation on this host, and
+	// the D32 fake wins over the real sources in the mode log too.
+	if got := idleMode(idleSource()); got != idle.SourceMode() {
+		t.Fatalf("real idle mode = %q, want the constructor-reported %q", got, idle.SourceMode())
+	}
+	if got := powerMode(powerSource()); got != power.CheckerMode() {
+		t.Fatalf("real power mode = %q, want the constructor-reported %q", got, power.CheckerMode())
 	}
 	t.Setenv("AWAY_FAKE_IDLE", "1")
-	idleMode, powerMode = idlePowerModes()
-	if idleMode != "fake_idle_seam" || powerMode != "fake_power_seam" {
-		t.Fatalf("fake modes = %q/%q (D32 fake must win)", idleMode, powerMode)
+	if got := idleMode(idleSource()); got != "fake_idle_seam" {
+		t.Fatalf("fake idle mode = %q, want fake_idle_seam (D32 fake must win)", got)
+	}
+	if got := powerMode(powerSource()); got != "fake_power_seam" {
+		t.Fatalf("fake power mode = %q, want fake_power_seam (D32 fake must win)", got)
 	}
 }
