@@ -12,6 +12,11 @@ No code, no builder delegation.
 rows, decisions fully landed) are removed once they are more than ~7–14 days old; anything
 unfinished stays regardless of age. History is recoverable from `git log`, not kept here.
 
+**Tagging plan (owner, 2026-12-12):** tag `initial-prompt` marks the planning phase
+(applied to `a43ef6a`). Tag `v1-multi-culti` marks the first working build produced by the
+multi-agent process — applied when the vertical slice passes the seat-of-the-user e2e and the
+owner accepts it.
+
 ---
 
 ## 1. Phase and gates
