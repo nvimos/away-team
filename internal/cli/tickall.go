@@ -52,7 +52,10 @@ var (
 )
 
 // runTickAll runs one tick session to completion.
-func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer) int {
+func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []string) int {
+	if code := noArgsCmd("tick-all", argv, "away tick-all", out, errw); code != -1 {
+		return code
+	}
 	dir, err := stateDir(cfg)
 	if err != nil {
 		fmt.Fprintln(errw, err)

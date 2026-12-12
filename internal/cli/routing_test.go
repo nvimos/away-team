@@ -52,11 +52,11 @@ func TestRoutingDeferredMessage(t *testing.T) {
 
 func TestParseAddArgs(t *testing.T) {
 	cases := []struct {
-		name    string
-		args    []string
-		wantNil bool
-		target  string
-		vars    map[string]string
+		name      string
+		args      []string
+		wantNil   bool
+		target    string
+		vars      map[string]string
 		ui        bool
 		maxRun    string
 		maxRunSet bool

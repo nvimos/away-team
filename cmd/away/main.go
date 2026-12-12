@@ -11,6 +11,13 @@ import (
 	"away/internal/cli"
 )
 
+// version is the away version line for `away -V`/`--version`. It is a
+// var (not a const) so the Makefile's build target can inject the short
+// commit hash at link time with
+// -ldflags "-X main.version=<version>"; without the flag the fallback
+// below keeps a plain `go build` working.
+var version = "v1.0.0-dev"
+
 func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	sig := make(chan os.Signal, 1)
@@ -25,7 +32,7 @@ func main() {
 		case <-done:
 		}
 	}()
-	code := cli.Main(cli.Config{Args: os.Args[1:], Context: ctx, Stdin: os.Stdin})
+	code := cli.Main(cli.Config{Args: os.Args[1:], Context: ctx, Stdin: os.Stdin, Version: version})
 	close(done)
 	signal.Stop(sig)
 	// Ctrl-C is exit 130 (spec section 3): cli maps the cancelled

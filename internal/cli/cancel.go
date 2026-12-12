@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"away/internal/args"
 	"away/internal/dur"
 	"away/internal/job"
 	"away/internal/pathutil"
@@ -27,33 +28,33 @@ var cancellableStates = map[job.State]bool{
 	job.StateActive: true, job.StateStalled: true, job.StateFailed: true,
 }
 
-func runCancel(ctx context.Context, cfg Config, out, errw io.Writer, args []string) int {
-	interactive := false
-	var timeout time.Duration
-	rest := args[:0:0]
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "-i":
-			interactive = true
-		case a == "-t":
-			if i+1 >= len(args) {
-				fmt.Fprintln(errw, "usage: away cancel -i [-t <duration>]")
-				return ExitUsage
-			}
-			i++
-			d, err := dur.Parse(args[i])
-			if err != nil || d.IsZero() {
-				fmt.Fprintf(errw, "away cancel: invalid -t duration %q\n", args[i])
-				return ExitUsage
-			}
-			timeout = d.Std()
-		case len(a) > 1 && a[0] == '-' && a != "--":
-			fmt.Fprintf(errw, "away cancel: unknown flag %q\n", a)
-			return ExitUsage
-		default:
-			rest = append(rest, a)
-		}
+const cancelUsage = "away cancel <id> | away cancel <dir> <target> | away cancel -i [-t <duration>]"
+
+func runCancel(ctx context.Context, cfg Config, out, errw io.Writer, argv []string) int {
+	res := parseSub("cancel", withHelp(args.Spec{
+		Shorts: map[byte]args.Arity{
+			'i': args.NoArg,
+			't': args.RequiredArg,
+		},
+	}), argv, cancelUsage, errw)
+	if res == nil {
+		return ExitUsage
 	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
+	interactive := res.Bool("i")
+	var timeout time.Duration
+	if v, ok := res.Value("t"); ok {
+		d, err := dur.Parse(v)
+		if err != nil || d.IsZero() {
+			fmt.Fprintf(errw, "away cancel: invalid -t duration %q\n", v)
+			return ExitUsage
+		}
+		timeout = d.Std()
+	}
+	rest := res.Args
 	if interactive {
 		if len(rest) != 0 {
 			fmt.Fprintln(errw, "usage: away cancel -i [-t <duration>] (no id with -i)")
@@ -291,8 +292,16 @@ func readLineWithTimeout(ctx context.Context, r io.Reader, timeout time.Duration
 	}
 }
 
-func runResume(cfg Config, out, errw io.Writer, args []string) int {
-	if len(args) != 1 {
+func runResume(cfg Config, out, errw io.Writer, argv []string) int {
+	res := parseSub("resume", withHelp(args.Spec{}), argv, "away resume <id>", errw)
+	if res == nil {
+		return ExitUsage
+	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
+	if len(res.Args) != 1 || len(res.Opts) > 0 {
 		fmt.Fprintln(errw, "usage: away resume <id>")
 		return ExitUsage
 	}
@@ -301,7 +310,7 @@ func runResume(cfg Config, out, errw io.Writer, args []string) int {
 		fmt.Fprintf(errw, "away resume: %v\n", err)
 		return ExitRejected
 	}
-	j, err := findJob(st, args[0])
+	j, err := findJob(st, res.Args[0])
 	if err != nil {
 		fmt.Fprintf(errw, "away resume: %v\n", err)
 		return ExitRejected
@@ -335,29 +344,34 @@ func runResume(cfg Config, out, errw io.Writer, args []string) int {
 // pruneDefaultAge is the default --older-than (open question 7).
 const pruneDefaultAge = 30 * 24 * time.Hour
 
-func runPrune(cfg Config, out, errw io.Writer, args []string) int {
+func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
+	const usage = "away prune [--older-than <duration>] [--dry-run]"
+	res := parseSub("prune", withHelp(args.Spec{
+		Longs: map[string]args.Arity{
+			"dry-run":    args.NoArg,
+			"older-than": args.RequiredArg,
+		},
+	}), argv, usage, errw)
+	if res == nil {
+		return ExitUsage
+	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
 	age := dur.Duration{Seconds: int64(pruneDefaultAge / time.Second)}
-	dryRun := false
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--dry-run":
-			dryRun = true
-		case a == "--older-than":
-			if i+1 >= len(args) {
-				fmt.Fprintln(errw, "usage: away prune [--older-than <duration>] [--dry-run]")
-				return ExitUsage
-			}
-			i++
-			d, err := dur.Parse(args[i])
-			if err != nil || d.IsZero() {
-				fmt.Fprintf(errw, "away prune: invalid --older-than %q (must be positive)\n", args[i])
-				return ExitUsage
-			}
-			age = d
-		default:
-			fmt.Fprintln(errw, "usage: away prune [--older-than <duration>] [--dry-run]")
+	dryRun := res.Bool("dry-run")
+	if v, ok := res.Value("older-than"); ok {
+		d, err := dur.Parse(v)
+		if err != nil || d.IsZero() {
+			fmt.Fprintf(errw, "away prune: invalid --older-than %q (must be positive)\n", v)
 			return ExitUsage
 		}
+		age = d
+	}
+	if len(res.Args) > 0 || len(res.Opts) > 0 {
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
 	}
 	st, err := openStore(cfg)
 	if err != nil {
@@ -406,8 +420,16 @@ func runPrune(cfg Config, out, errw io.Writer, args []string) int {
 	return ExitOK
 }
 
-func runLogs(cfg Config, out, errw io.Writer, args []string) int {
-	if len(args) != 1 {
+func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
+	res := parseSub("logs", withHelp(args.Spec{}), argv, "away logs <id>", errw)
+	if res == nil {
+		return ExitUsage
+	}
+	if res.Help() {
+		printHelp(out)
+		return ExitOK
+	}
+	if len(res.Args) != 1 || len(res.Opts) > 0 {
 		fmt.Fprintln(errw, "usage: away logs <id>")
 		return ExitUsage
 	}
@@ -416,7 +438,7 @@ func runLogs(cfg Config, out, errw io.Writer, args []string) int {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
 	}
-	j, err := findJob(st, args[0])
+	j, err := findJob(st, res.Args[0])
 	if err != nil {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
