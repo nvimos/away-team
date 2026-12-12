@@ -487,7 +487,7 @@ func TestListGroupsAndJSON(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
-	for _, want := range []string{"active (1)", "failed (1)", "cancelled (1)", idA, idC, "target=all"} {
+	for _, want := range []string{"active:1", "failed:1", "cancelled:1", idA, idC, "target=all"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("out = %q, want %q", out.String(), want)
 		}
@@ -501,7 +501,7 @@ func TestListGroupsAndJSON(t *testing.T) {
 	}
 	// Filter.
 	code, out, _ = runMain(Config{StateDir: st.Dir}, "list", "failed")
-	if code != ExitOK || !strings.Contains(out.String(), "failed (1)") || strings.Contains(out.String(), "active (") {
+	if code != ExitOK || !strings.Contains(out.String(), "failed:1") || strings.Contains(out.String(), "active:") {
 		t.Fatalf("filter: exit %d out %q", code, out.String())
 	}
 	// Unknown state filter: usage error.

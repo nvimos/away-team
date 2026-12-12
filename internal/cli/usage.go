@@ -31,6 +31,7 @@ Checking state:
 
 Controlling runs:
   away cancel <id> | <dir> <target> | -i [-t <duration>]
+  away remove [--rejected] [--cancelled] [--active | --all]
   away stop
 
 Task Scheduler:

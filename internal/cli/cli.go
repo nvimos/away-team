@@ -42,7 +42,7 @@ const (
 var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
-	"stop": true, "logs": true, "tick-all": true,
+	"stop": true, "logs": true, "tick-all": true, "remove": true,
 }
 
 // Config carries the injectable seams for tests. The zero value is the
@@ -119,6 +119,8 @@ func Main(cfg Config) int {
 		return runResume(cfg, out, errw, rest)
 	case "prune":
 		return runPrune(cfg, out, errw, rest)
+	case "remove":
+		return runRemove(cfg, out, errw, rest)
 	case "logs":
 		return runLogs(cfg, out, errw, rest)
 	case "enable":
