@@ -88,14 +88,36 @@ func TestRun(t *testing.T) {
 			wantExit: 0,
 		},
 		{
-			name: "non-status lines ignored",
+			name: "bracket count form accepted",
 			opts: func() Options {
 				o := base(nil)
 				o.Env = []string{"FAKE_LINES=remaining work = maybe|remaining work = yes [count=9]"}
 				return o
 			}(),
-			wantRem:  "unknown",
-			wantCnt:  nil,
+			wantRem:  "yes",
+			wantCnt:  iptr(9),
+			wantExit: 0,
+		},
+		{
+			name: "comma count form accepted",
+			opts: func() Options {
+				o := base(nil)
+				o.Env = []string{"FAKE_LINES=remaining work = no, count=5"}
+				return o
+			}(),
+			wantRem:  "no",
+			wantCnt:  iptr(5),
+			wantExit: 0,
+		},
+		{
+			name: "spaces around count equals accepted",
+			opts: func() Options {
+				o := base(nil)
+				o.Env = []string{"FAKE_LINES=Remaining Work = YES count = 6"}
+				return o
+			}(),
+			wantRem:  "yes",
+			wantCnt:  iptr(6),
 			wantExit: 0,
 		},
 		{
@@ -283,6 +305,10 @@ func TestStatusLineRegexDirect(t *testing.T) {
 		{"remaining work = yes", true, "yes", nil},
 		{"remaining work = no", true, "no", nil},
 		{"remaining work = yes count=3", true, "yes", iptr(3)},
+		{"remaining work = yes [count=9]", true, "yes", iptr(9)},
+		{"remaining work = no, count=4", true, "no", iptr(4)},
+		{"remaining work = yes count = 12", true, "yes", iptr(12)},
+		{"REMAINING WORK = NO [COUNT=2]", true, "no", iptr(2)},
 		{"  REMAINING WORK = NO  ", true, "no", nil},
 		{"remaining work= yes count=12", true, "yes", iptr(12)},
 		{"remaining work =", false, "", nil},
@@ -303,8 +329,8 @@ func TestStatusLineRegexDirect(t *testing.T) {
 			t.Errorf("%q: rem = %q, want %q", c.line, m[1], c.rem)
 		}
 		var got *int
-		if m[3] != "" {
-			n, _ := strconv.Atoi(m[3])
+		if m[2] != "" {
+			n, _ := strconv.Atoi(m[2])
 			got = &n
 		}
 		if (got == nil) != (c.count == nil) || (got != nil && *got != *c.count) {

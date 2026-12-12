@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -80,11 +81,12 @@ type RunResult struct {
 	Duration time.Duration
 }
 
-// statusLineRe matches the D1 status line: case-insensitive, optional
-// count, whole line. Spec §4.4 additionally allows ", count=N" and
-// "[count=N]" forms for the probe parser; that wider pattern belongs to the
-// probe layer and is intentionally not widened here.
-var statusLineRe = regexp.MustCompile(`(?i)^\s*remaining work\s*=\s*(yes|no)(\s+count=(\d+))?\s*$`)
+// statusLineRe matches the D1 status line (away-spec.md §4.4): case-
+// insensitive, whole line, optional count. Accepts the bare "count=N",
+// ", count=N" and "[count=N]" suffixes (§5.1 canonical pattern), with
+// optional spaces around "count =" and the brackets/comma. Group 1 is
+// yes|no, group 2 is the count digits (empty when absent).
+var statusLineRe = regexp.MustCompile(`(?i)^\s*remaining work\s*=\s*(yes|no)\s*(?:,?\s*\[?\s*count\s*=\s*(\d+)\s*\]?)?\s*$`)
 
 // ErrIncomplete is returned when make could not be started (missing binary,
 // unreadable directory). A completed run — including a nonzero exit or a
@@ -221,12 +223,10 @@ func noteLine(res *RunResult, line string) {
 	}
 	res.Remaining = strings.ToLower(m[1])
 	res.Count = nil
-	if m[3] != "" {
-		n := 0
-		for _, c := range m[3] {
-			n = n*10 + int(c-'0')
+	if m[2] != "" {
+		if n, err := strconv.Atoi(m[2]); err == nil {
+			res.Count = &n
 		}
-		res.Count = &n
 	}
 }
 
