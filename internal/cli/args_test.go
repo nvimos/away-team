@@ -7,7 +7,9 @@ import (
 )
 
 // TestHelpSynonyms pins the owner request: -h, --help and the help
-// subcommand print byte-identical help and exit 0.
+// subcommand print byte-identical help and exit 0. Content checks are
+// structural only — every subcommand must appear, section headers must
+// exist — so minor wording changes do not break the test.
 func TestHelpSynonyms(t *testing.T) {
 	var outs [3]string
 	for i, args := range [][]string{{"-h"}, {"--help"}, {"help"}} {
@@ -24,9 +26,21 @@ func TestHelpSynonyms(t *testing.T) {
 	if outs[0] != outs[1] || outs[1] != outs[2] {
 		t.Fatalf("help outputs differ: %q vs %q vs %q", outs[0], outs[1], outs[2])
 	}
-	for _, want := range []string{"--max-run", "-V, --version", "--json"} {
-		if !strings.Contains(outs[0], want) {
-			t.Fatalf("help text lacks %q:\n%s", want, outs[0])
+	for _, sub := range []string{"add", "list", "status", "cancel", "resume",
+		"prune", "logs", "enable", "disable", "tick-all", "stop"} {
+		if !strings.Contains(outs[0], " "+sub) {
+			t.Fatalf("help text does not mention subcommand %q", sub)
+		}
+	}
+	for _, section := range []string{"Scheduling jobs:", "Checking state:",
+		"Controlling runs:", "Task Scheduler:", "General:", "Options:", "Exit codes:"} {
+		if !strings.Contains(outs[0], section) {
+			t.Fatalf("help text lacks section %q:\n%s", section, outs[0])
+		}
+	}
+	for _, opt := range []string{"-h", "--help", "-V", "--version"} {
+		if !strings.Contains(outs[0], opt) {
+			t.Fatalf("help text lacks option %q", opt)
 		}
 	}
 }
