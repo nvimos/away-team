@@ -162,6 +162,10 @@ func resolveFoldDir(dir string) (string, error) {
 }
 
 func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, timeout time.Duration) int {
+	if interrupted(ctx) {
+		fmt.Fprintln(errw, "away cancel -i: interrupted")
+		return ExitSignal
+	}
 	if timeout == 0 {
 		timeout = interactiveDefaultTimeout
 	}
@@ -198,6 +202,10 @@ func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, tim
 
 	line, err := readLineWithTimeout(ctx, cfg.Stdin, timeout)
 	if err != nil {
+		if interrupted(ctx) {
+			fmt.Fprintln(errw, "away cancel -i: interrupted")
+			return ExitSignal
+		}
 		fmt.Fprintf(errw, "away cancel -i: %v\n", err)
 		return ExitTimeout
 	}

@@ -330,6 +330,40 @@ func TestCancelInteractiveMixedSelectionCancelsNothing(t *testing.T) {
 	}
 }
 
+// TestCancelInteractiveContextCancelIs130: Ctrl-C while the selection
+// prompt is waiting exits 130 (not the prompt-timeout code 3) and
+// cancels nothing.
+func TestCancelInteractiveContextCancelIs130(t *testing.T) {
+	st, idA, idF, _ := seedJobs(t)
+	wantFirst := firstCancellableID(t, st)
+	forceTTYGate(t)
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close() // unblocks the leaked reader goroutine at test end
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	code, _, errw := runMain(Config{StateDir: st.Dir, Stdin: r, Context: ctx}, "cancel", "-i", "-t", "10s")
+	if code != ExitSignal {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitSignal, errw.String())
+	}
+	if !strings.Contains(errw.String(), "interrupted") {
+		t.Fatalf("stderr = %q, want the interrupt message", errw.String())
+	}
+	if got := stateOf(t, st, wantFirst); got == job.StateCancelled {
+		t.Fatalf("job %s cancelled on interrupt; want untouched", wantFirst)
+	}
+	_ = idA
+	_ = idF
+}
+
 func TestReadLineWithTimeout(t *testing.T) {
 	// A pipe with no data: the read blocks until the timeout fires.
 	r, w, err := os.Pipe()

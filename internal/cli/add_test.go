@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"away/internal/job"
+	"away/internal/runner"
 	"away/internal/store"
 )
 
@@ -418,6 +421,173 @@ func TestAddEarlyRejectionUsesNormalizedIdentity(t *testing.T) {
 	}
 	if j.ID == rawID {
 		t.Fatalf("id %s equals the raw-vars identity; normalization was not applied", j.ID)
+	}
+}
+
+// stubProbe replaces the probe runner for one test (restored after).
+func stubProbe(t *testing.T, fn func(ctx context.Context, opts runner.Options) (runner.RunResult, error)) {
+	t.Helper()
+	old := probeRun
+	probeRun = fn
+	t.Cleanup(func() { probeRun = old })
+}
+
+// probeFixture is an admit fixture whose discovery/target check pass
+// against fakemake; the probe itself is stubbed per test.
+func probeFixture(t *testing.T) *store.Store {
+	t.Helper()
+	st := admitFixture(t)
+	writeMakefile(t)
+	setFakeEnv(t, "FAKE_LINES", healthyDump)
+	return st
+}
+
+// TestProbeCapKillIsTimeout: a runner-confirmed cap kill is the one
+// probe outcome reported as "probe timed out" (exit 3, persisted rejected).
+func TestProbeCapKillIsTimeout(t *testing.T) {
+	st := probeFixture(t)
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{Killed: true, KilledBy: runner.KilledByCap}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitTimeout {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitTimeout, errw.String())
+	}
+	if want := "rejected: probe timed out after 5m0s\n"; errw.String() != want {
+		t.Fatalf("stderr = %q, want %q", errw.String(), want)
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateRejected || jobs[0].Finished == nil {
+		t.Fatalf("store = %+v, want one rejected record with Finished", jobs)
+	}
+}
+
+// TestProbeUserCancelIs130NotTimeout: a user cancel during the probe
+// (KilledBy=cancel) is exit 130, persists nothing, and is never
+// reported as a probe timeout.
+func TestProbeUserCancelIs130NotTimeout(t *testing.T) {
+	st := probeFixture(t)
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{Killed: true, KilledBy: runner.KilledByCancel}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitSignal {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitSignal, errw.String())
+	}
+	if strings.Contains(errw.String(), "timed out") || strings.Contains(errw.String(), "rejected:") {
+		t.Fatalf("stderr = %q, want an interrupt, never a timeout/rejection", errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 0 {
+		t.Fatalf("store = %+v, want nothing persisted on interrupt", jobs)
+	}
+}
+
+// TestProbeKillFailedIsHonestRejectionNotTimeout: an unconfirmed kill
+// (ErrKillFailed, Killed=false by design) is its own infra rejection
+// with an honest reason — never a fabricated "probe timed out", and
+// killed_by is never inferred (spec section 9).
+func TestProbeKillFailedIsHonestRejectionNotTimeout(t *testing.T) {
+	st := probeFixture(t)
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{}, errors.Join(runner.ErrKillFailed, errors.New("verifier offline"))
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if !strings.Contains(errw.String(), "kill attempted but not confirmed") {
+		t.Fatalf("stderr = %q, want the honest kill-failed reason", errw.String())
+	}
+	if strings.Contains(errw.String(), "timed out") {
+		t.Fatalf("stderr = %q, must never claim a timeout for an unconfirmed kill", errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateRejected || jobs[0].KilledBy != "" {
+		t.Fatalf("store = %+v, want one rejected record with no inferred killed_by", jobs)
+	}
+}
+
+// TestProbeStartErrorWithKillSubstringIsNotTimeout pins the removal of
+// substring-based kill classification: an error whose text merely
+// contains "kill" ("skill") is a could-not-start rejection, not a timeout.
+func TestProbeStartErrorWithKillSubstringIsNotTimeout(t *testing.T) {
+	st := probeFixture(t)
+	stubProbe(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{}, errors.New("skill: exec format error")
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if !strings.Contains(errw.String(), "probe could not start") || strings.Contains(errw.String(), "timed out") {
+		t.Fatalf("stderr = %q, want could-not-start, never timed out", errw.String())
+	}
+}
+
+// TestAddPreCancelledContextIs130NoPersist: Ctrl-C before/during
+// admission (here: already-cancelled context) exits 130 and persists
+// no rejected record.
+func TestAddPreCancelledContextIs130NoPersist(t *testing.T) {
+	st := probeFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	code, _, errw := runMain(Config{StateDir: st.Dir, Context: ctx}, "add", "all")
+	if code != ExitSignal {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitSignal, errw.String())
+	}
+	if strings.Contains(errw.String(), "rejected:") || strings.Contains(errw.String(), "timed out") {
+		t.Fatalf("stderr = %q, want an interrupt only", errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 0 {
+		t.Fatalf("store = %+v, want nothing persisted on interrupt", jobs)
+	}
+}
+
+// TestClassifyProbe pins every probe-classification branch directly,
+// including context precedence and the no-inference rules.
+func TestClassifyProbe(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	yesCount := 3
+	cases := []struct {
+		name       string
+		ctx        context.Context
+		res        runner.RunResult
+		err        error
+		wantCode   int
+		wantReason string // substring; "" means reason must be empty
+	}{
+		{"cap kill is timeout", context.Background(), runner.RunResult{Killed: true, KilledBy: runner.KilledByCap}, nil, ExitTimeout, "probe timed out after"},
+		{"user cancel is 130", context.Background(), runner.RunResult{Killed: true, KilledBy: runner.KilledByCancel}, nil, ExitSignal, ""},
+		{"cancelled ctx beats cap result", cancelled, runner.RunResult{Killed: true, KilledBy: runner.KilledByCap}, nil, ExitSignal, ""},
+		{"cancelled ctx beats kill-failed", cancelled, runner.RunResult{}, runner.ErrKillFailed, ExitSignal, ""},
+		{"kill failed is honest rejection", context.Background(), runner.RunResult{}, runner.ErrKillFailed, ExitRejected, "not confirmed"},
+		{"plain error with kill substring", context.Background(), runner.RunResult{}, errors.New("skill issue"), ExitRejected, "could not start"},
+		{"killed without cause never inferred", context.Background(), runner.RunResult{Killed: true}, nil, ExitRejected, "unconfirmed cause"},
+		{"nonzero exit", context.Background(), runner.RunResult{ExitCode: 2, Tail: []string{"boom"}}, nil, ExitRejected, "probe exited 2"},
+		{"no status line", context.Background(), runner.RunResult{Remaining: "unknown"}, nil, ExitRejected, "no \"remaining work"},
+		{"no remaining work", context.Background(), runner.RunResult{Remaining: "no", Count: &yesCount}, nil, ExitRejected, "no remaining work (count=3)"},
+		{"success", context.Background(), runner.RunResult{Remaining: "yes", Count: &yesCount}, nil, ExitOK, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reason, code := classifyProbe(tc.ctx, tc.res, tc.err)
+			if code != tc.wantCode {
+				t.Fatalf("code = %d, want %d (reason %q)", code, tc.wantCode, reason)
+			}
+			if tc.wantReason == "" {
+				if reason != "" {
+					t.Fatalf("reason = %q, want empty", reason)
+				}
+			} else if !strings.Contains(reason, tc.wantReason) {
+				t.Fatalf("reason = %q, want substring %q", reason, tc.wantReason)
+			}
+			if code != ExitTimeout && strings.Contains(reason, "timed out") {
+				t.Fatalf("reason = %q claims a timeout at code %d", reason, code)
+			}
+		})
 	}
 }
 

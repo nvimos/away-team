@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,8 +24,14 @@ import (
 	"away/internal/store"
 )
 
-// probeCap is the fixed 5-minute probe timeout (spec section 4.4).
-const probeCap = 5 * time.Minute
+// probeCap is the fixed 5-minute probe timeout (spec section 4.4). A
+// var seam so tests can shorten it instead of waiting 5 minutes.
+var probeCap = 5 * time.Minute
+
+// probeRun runs the probe (runner.Run, D33) behind a var seam so probe
+// classification tests can fabricate cap/cancel/kill-failed outcomes
+// deterministically.
+var probeRun = runner.Run
 
 // rejection is unused placeholder removal (rejections are plain strings).
 
@@ -100,6 +107,10 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string)
 		return ExitRejected
 	}
 	j, reason, code := admit(ctx, st, cfg, a, errw)
+	if code == ExitSignal {
+		fmt.Fprintln(errw, "away add: interrupted")
+		return code
+	}
 	if code == ExitUsage {
 		fmt.Fprintln(errw, "usage: away add [--ui] [--max-run <duration>] <target> [VAR=value ...] (flags before the target)")
 		return code
@@ -146,6 +157,56 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, args []string)
 	return ExitOK
 }
 
+// interrupted reports whether ctx was cancelled (in the binary, Ctrl-C
+// via the signal context wired in cmd/away).
+func interrupted(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.Canceled)
+}
+
+// classifyProbe maps a probe outcome to a rejection reason and exit
+// code (spec section 3: 130 = Ctrl-C, 3 = probe timeout). ExitSignal
+// means interrupted: the caller persists nothing and prints no
+// rejection. Classification uses only the runner's confirmed KilledBy
+// and errors.Is(err, runner.ErrKillFailed) — never substring matching
+// on error text, and never an inferred killed_by (spec section 9: a
+// kill is recorded only when confirmed; ErrKillFailed leaves
+// Killed/KilledBy unset by design and is its own infra rejection,
+// never a fabricated "probe timed out").
+func classifyProbe(ctx context.Context, res runner.RunResult, err error) (string, int) {
+	if interrupted(ctx) {
+		return "", ExitSignal
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, runner.ErrKillFailed):
+			return fmt.Sprintf("probe kill attempted but not confirmed: %v", err), ExitRejected
+		case res.KilledBy == runner.KilledByCancel:
+			return "", ExitSignal
+		case res.KilledBy == runner.KilledByCap:
+			return fmt.Sprintf("probe timed out after %s", probeCap), ExitTimeout
+		default:
+			return fmt.Sprintf("probe could not start: %v", err), ExitRejected
+		}
+	}
+	switch {
+	case res.KilledBy == runner.KilledByCancel:
+		return "", ExitSignal
+	case res.KilledBy == runner.KilledByCap:
+		return fmt.Sprintf("probe timed out after %s", probeCap), ExitTimeout
+	case res.Killed:
+		// Killed with no confirmed cause: the runner invariant says
+		// this cannot happen; never infer a timeout from it.
+		return "probe killed with unconfirmed cause", ExitRejected
+	case res.ExitCode != 0:
+		return fmt.Sprintf("probe exited %d: %s", res.ExitCode, strings.Join(res.Tail, "; ")), ExitRejected
+	case res.Remaining == "unknown":
+		return "probe printed no \"remaining work = yes|no\" status line", ExitRejected
+	case res.Remaining == "no":
+		return fmt.Sprintf("probe reported no remaining work (count=%d)", derefOrZero(res.Count)), ExitRejected
+	}
+	return "", ExitOK
+}
+
 // admit runs the admission steps in order. On rejection it writes a
 // rejected record when a folder+target identity exists, and returns the
 // reason plus an exit code. On acceptance it returns the job (state unset;
@@ -167,12 +228,24 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	}
 	j.MaxRun = maxRun
 
+	// fail rejects with a persisted record unless the invocation was
+	// interrupted (Ctrl-C): an interrupt exits 130 and persists nothing.
+	fail := func(reason string, code int) (*job.Job, string, int) {
+		if interrupted(ctx) {
+			return nil, "", ExitSignal
+		}
+		return nil, rejectReason(st, j, reason), code
+	}
+	if interrupted(ctx) {
+		return nil, "", ExitSignal
+	}
+
 	// Step 1: folder exists and contains a Makefile. away is always run
 	// inside the job folder (spec section 1), so the folder is the
 	// process working directory.
 	folder, err := os.Getwd()
 	if err != nil {
-		return nil, rejectReason(st, j, fmt.Sprintf("cannot determine the working directory: %v", err)), ExitRejected
+		return fail(fmt.Sprintf("cannot determine the working directory: %v", err), ExitRejected)
 	}
 	if nfolder, err := pathutil.Normalize(folder); err == nil {
 		folder = nfolder
@@ -186,10 +259,10 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	}
 
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-		return nil, rejectReason(st, j, fmt.Sprintf("folder does not exist: %s", pathutil.ToReport(folder))), ExitRejected
+		return fail(fmt.Sprintf("folder does not exist: %s", pathutil.ToReport(folder)), ExitRejected)
 	}
 	if _, err := makefile.FindMakefile(folder); err != nil {
-		return nil, rejectReason(st, j, "no Makefile in folder (looked for GNUmakefile, makefile, Makefile)"), ExitRejected
+		return fail("no Makefile in folder (looked for GNUmakefile, makefile, Makefile)", ExitRejected)
 	}
 
 	// Job identity (spec section 4.1) is over normalized vars, so
@@ -224,16 +297,16 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// exit code only.
 	exists, err := makefile.CheckTarget(ctx, folder, "", a.target)
 	if err != nil {
-		return nil, rejectReason(st, j, fmt.Sprintf("target check failed: %v", err)), ExitRejected
+		return fail(fmt.Sprintf("target check failed: %v", err), ExitRejected)
 	}
 	if !exists {
-		return nil, rejectReason(st, j, fmt.Sprintf("target %q has no rule in the Makefile", a.target)), ExitRejected
+		return fail(fmt.Sprintf("target %q has no rule in the Makefile", a.target), ExitRejected)
 	}
 	if discErr != nil {
-		return nil, rejectReason(st, j, fmt.Sprintf("variable discovery failed: %v", discErr)), ExitRejected
+		return fail(fmt.Sprintf("variable discovery failed: %v", discErr), ExitRejected)
 	}
 	if normErr != nil {
-		return nil, rejectReason(st, j, normErr.Error()), ExitRejected
+		return fail(normErr.Error(), ExitRejected)
 	}
 
 	// Step 5: the probe — `make <target> <normalized vars> DRY=1` under a
@@ -242,28 +315,19 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// the snapshot tripwire (directory mtimes + file count) belong to the
 	// runner/probe layer and are not wired yet; the probe here relies on
 	// the runner's status-line parse (D1) only.
-	res, err := runner.Run(ctx, runner.Options{
+	res, err := probeRun(ctx, runner.Options{
 		Dir:    folder,
 		Target: a.target,
 		Vars:   runner.SortedVars(j.Vars),
 		Probe:  true,
 		Cap:    probeCap,
 	})
-	if err != nil {
-		if res.Killed || strings.Contains(err.Error(), "kill") {
-			return nil, rejectReason(st, j, fmt.Sprintf("probe timed out after %s", probeCap)), ExitTimeout
-		}
-		return nil, rejectReason(st, j, fmt.Sprintf("probe could not start: %v", err)), ExitRejected
+	reason, pcode := classifyProbe(ctx, res, err)
+	if pcode == ExitSignal {
+		return nil, "", ExitSignal
 	}
-	switch {
-	case res.Killed:
-		return nil, rejectReason(st, j, fmt.Sprintf("probe timed out after %s", probeCap)), ExitTimeout
-	case res.ExitCode != 0:
-		return nil, rejectReason(st, j, fmt.Sprintf("probe exited %d: %s", res.ExitCode, strings.Join(res.Tail, "; "))), ExitRejected
-	case res.Remaining == "unknown":
-		return nil, rejectReason(st, j, "probe printed no \"remaining work = yes|no\" status line"), ExitRejected
-	case res.Remaining == "no":
-		return nil, rejectReason(st, j, fmt.Sprintf("probe reported no remaining work (count=%d)", derefOrZero(res.Count))), ExitRejected
+	if reason != "" {
+		return fail(reason, pcode)
 	}
 
 	// --max-run already validated above.
