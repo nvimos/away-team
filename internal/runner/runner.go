@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -244,7 +245,7 @@ func scrubEnv(env []string) []string {
 		}
 		stripped = append(stripped, e)
 	}
-	if runtimeGOOS == "windows" {
+	if runtime.GOOS == "windows" {
 		// A Windows child without SystemRoot/SystemDrive hangs at startup.
 		stripped = ensureEnv(stripped, "SystemRoot")
 		stripped = ensureEnv(stripped, "SystemDrive")
