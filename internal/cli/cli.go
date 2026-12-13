@@ -45,8 +45,8 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "logs": true, "tick-all": true, "remove": true,
-	"run": true,
-	"completion": true, "__complete": true,
+	"run":        true,
+	"completion": true, "__complete": true, "contract": true,
 }
 
 // subcommandOrder is the spec section 3 declaration order (it matches
@@ -56,7 +56,7 @@ var subcommands = map[string]bool{
 var subcommandOrder = []string{
 	"add", "resume", "prune", "list", "status", "logs",
 	"run", "cancel", "remove", "stop", "enable", "disable",
-	"tick-all", "help", "completion",
+	"tick-all", "help", "completion", "contract",
 }
 
 // Config carries the injectable seams for tests. The zero value is the
@@ -198,6 +198,8 @@ func Main(cfg Config) int {
 		return runCompletion(cfg, out, errw, rest)
 	case "__complete":
 		return runComplete(cfg, out, errw, rest)
+	case "contract":
+		return runContract(out, errw, rest)
 	case "stop":
 		// Wave E seam: routing exists; the implementation does not.
 		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")

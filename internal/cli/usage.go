@@ -52,6 +52,12 @@ Shell completion:
       overrides detection); -i installs into ~/.profile.d/ (asking
       first, -y assumes yes); profiles are never edited.
 
+Resume contract:
+  away contract
+      prints the away-resume/away-remaining template (Makefile,
+      away-prompt.md, away-tasks.md) to copy into the project;
+      writes no files.
+
 General:
   away -h | --help | help
   away -V | --version
@@ -81,6 +87,13 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
+	"contract": `away contract
+
+Prints the resume-contract template to stdout in three labelled parts
+(Makefile, away-prompt.md, away-tasks.md); copy the parts into the
+project, write your tasks as checkboxes, then schedule with
+"away add away-resume agent=<agent>". Writes no files.
+`,
 	"remove": `away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
 
 Removes tasks from the list by state; without flags nothing is
