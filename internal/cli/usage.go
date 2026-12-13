@@ -26,18 +26,39 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
-	"logs": `away logs <id>
+	"logs": `away logs <id> [-N]
+away logs -l [<id>]
 away logs --prune --keep N
 
 Every run of a job writes one log file under <state dir>/logs/<job id>/
 (the UTC start of the run), holding make's combined output, capped at
 8 MiB with the last 64 KiB kept after the cut. ` + "`away logs <id>`" + `
-prints the file recorded in the job's last_run_log: a run without a
-footer is still in progress, or its supervisor died; a pruned or
-missing file says so (exit 0); anything else unreadable is an error
-(exit 1). A job that ran without a log shows that run's outcome, and
-names the scheduled task's away when it is not this one.
+prints the newest log file by name order (not necessarily the file
+recorded in the job's last_run_log): a run without a footer is still
+in progress, or its supervisor died; with no log files at all and no
+index, a pruned or missing recorded file says so (exit 0); anything
+else unreadable is an error (exit 1). A job that ran without a log
+shows that run's outcome, and names the scheduled task's away when
+it is not this one.
 
+  -N                 show the Nth log back from the newest (-1 is
+                     the one before it, -200 works as one number);
+                     -0 or no index is the newest, and an offset
+                     past the oldest clamps to the oldest. When an
+                     index is given, the effective index used is
+                     printed to stderr after the log as
+                     "away logs: showing -<k>" ("showing 0" for the
+                     newest). Selection is by recency order, not
+                     by last_run_log. A -N before the id, several
+                     -N, or -N with -l is a usage error (exit 2).
+  -l, --list         list the retained log files, newest first, as
+                     "<filename>  <bytes>". With an id, that job's
+                     files only; without one, every job directory
+                     under logs/ (removed jobs included), grouped
+                     under a bare job-id header. A known job with
+                     no files says so (exit 0); an unknown id is
+                     an error (exit 1). -l with --prune/--keep or
+                     -N is a usage error (exit 2).
   --prune --keep N   keep the N newest log files of every job (removed
                      jobs included) and delete the rest; prints one
                      line per job that lost files. --keep 0 deletes

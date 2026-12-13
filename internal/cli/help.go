@@ -89,7 +89,7 @@ var helpSections = []helpSection{
 		basic: `  away list                           all jobs, grouped by state
   away logs <id>                      the last run's log
 `,
-		cmds: `  away list [-v|--verbose] [.] [<state>] [--json]
+		cmds: `  away list [-v|--verbose] [.] [<state>] [--json] [--logs]
   away status
   away logs <id>                  (details: away logs --help)
 `,
@@ -103,6 +103,7 @@ var helpSections = []helpSection{
     scheduled  active, waiting for the next idle window
     -v         adds a stats block to each job
     --json     machine-readable, with full paths
+    --logs     list the available run logs instead of the jobs
   status       job counts and the state of the scheduled task
 
 `,
