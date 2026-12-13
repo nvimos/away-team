@@ -42,18 +42,10 @@ Controlling runs:
       without a marker; --active means both.
   away stop
 
-Task Scheduler:
-  away enable
-  away disable
+Task Scheduler:            General:                    Options:
+  away enable                away -h | --help | help     -h, --help, help   this help text (exit 0)
+  away disable               away -V | --version         -V, --version      print "away <version>" and exit 0
   away tick-all
-
-General:
-  away -h | --help | help
-  away -V | --version
-
-Options:
-  -h, --help, help   this help text (exit 0)
-  -V, --version      print "away <version>" and exit 0
 
 Exit codes: 0 success, 1 rejected/failed/no match, 2 usage error,
 3 timeout (probe, interactive prompt), 130 interrupted (Ctrl-C).
