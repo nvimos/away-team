@@ -53,8 +53,22 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	// Background by default (owner, 2026-12-13): the shell comes back
 	// immediately; a detached child does the waiting. --wait (or the
 	// AWAY_RUN_CHILD marker set by the re-exec below) keeps the
-	// foreground, blocking behaviour.
+	// foreground, blocking behaviour. The folder lock is probed first,
+	// so a busy folder refuses synchronously instead of failing
+	// invisibly in the detached child.
 	if !wait && os.Getenv("AWAY_RUN_CHILD") == "" {
+		lockName := runlock.Name(j.Dir)
+		probe := &store.Store{Dir: dir, LockTimeout: time.Millisecond}
+		plk, perr := probe.AcquireLock(lockName)
+		if perr != nil {
+			if errors.Is(perr, store.ErrLockBusy) {
+				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), holderPID(dir, lockName))
+				return ExitRejected
+			}
+			fmt.Fprintf(errw, "away run: %v\n", perr)
+			return ExitRejected
+		}
+		_ = plk.Release()
 		exe, err := os.Executable()
 		if err != nil {
 			fmt.Fprintf(errw, "away run: %v\n", err)
