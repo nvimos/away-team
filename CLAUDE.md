@@ -15,9 +15,13 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
 - **Prompt archive rule (owner, 2026-12-13):** every agent's task prompt is kept
-  in the repo at `.prompts/<ymd>-<builder-agent>-<task>.md`, with the agent's
-  final message/response/summary appended in a separate section (after
-  completion). One file per spawn; PM writes the file, agents never do.
+  in the repo at `.prompts/<ymd-hm>-<builder-agent>-<task>.md` (timestamped to
+  the minute, e.g. `2026-12-13-0120-states-builder-running-scheduled-split.md`),
+  with the agent's final message/response/summary appended in a separate
+  section after completion, and any review/testing summaries, conclusions, and
+  verdicts for that lane in their own section too. One file per spawn; the PM
+  writes the file, agents never do. If a prompt or response is unrecoverable,
+  archive the stub with an explicit note rather than dropping the lane.
 
 ## Hard rules for spawned agents (put these in every prompt)
 
