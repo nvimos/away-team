@@ -185,7 +185,11 @@ func (r Resolver) Builtins(tool string) []string {
 
 // Lookup returns the first existing executable for tool, or "" when no
 // tier hits: config entries first (an entry is tried as a file, then as
-// a directory holding the tool), then PATH, then built-in locations.
+// a directory holding the tool), then PATH, then — for sh/make on
+// Windows — the usr\bin directories relative to a git.exe found on
+// PATH (the same candidates the runner's POSIX-shell shim uses, so
+// provenance and the actually-used shell agree), then built-in
+// locations.
 func (r Resolver) Lookup(tool string) string {
 	env := r.envList()
 	exists := r.exists()
@@ -215,6 +219,21 @@ func (r Resolver) Lookup(tool string) string {
 	}
 	if hit := tryNameInPATH(tool, exts, envValue(env, "PATH"), exists); hit != "" {
 		return hit
+	}
+	if r.goos() == "windows" && (tool == "sh" || tool == "make") {
+		for _, d := range filepath.SplitList(envValue(env, "PATH")) {
+			if d == "" || !exists(filepath.Join(d, "git.exe")) {
+				continue
+			}
+			for _, cand := range []string{
+				filepath.Join(d, "..", "usr", "bin"),
+				filepath.Join(d, "..", "..", "usr", "bin"),
+			} {
+				if hit := tryName(cand); hit != "" {
+					return hit
+				}
+			}
+		}
 	}
 	for _, p := range r.Builtins(tool) {
 		if exists(p) {
