@@ -74,7 +74,8 @@ deletes or rewrites other boxes.
   Done (1b8aa1d): ifeq/$(error) guard on empty cmd_ expansion,
   required-file comment, CRLF fixture test + unknown-agent test
   (real make, skipped without make/sh on PATH).
-- [ ] Bare-invocation follow-up tests (openspec: .../away-bare-invocation/
+- [x] Bare-invocation follow-up tests (openspec: .../away-bare-invocation/
       proposal.md, review reconciliation).
   Done when: store-untouched assertion (no jobs.json created) and the
       shared-code-path test with admission exist.
+  Done (52a2f34): TestBareNeverCreatesStore + TestBareSharesAdmissionTargetCheck.
