@@ -1,7 +1,8 @@
 # away
 
 Runs `make` targets while the computer is idle: schedule a target, walk away, read the result.
-Windows 11 first. The behaviour is specified in [away-spec.md](away-spec.md).
+The behaviour is specified in [away-spec.md](away-spec.md).
+Leans on the win11 _task scheduler_ for now. Running with _cron_ or _at_ will be added later.
 
 ```
 make install            # build and copy away to ~/.local/bin
