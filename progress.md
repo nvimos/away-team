@@ -160,6 +160,7 @@ before stage 1. Sonnet's are D25–D28.
 | D49 | Owner (2026-12-13): the single-run lock is per project, not machine-wide | `internal/runlock` derives a lock name from the job folder; `away run` and the tick supervisor's pick (`tick.runOne`, skips a busy folder with a `run_busy` log; `Options.HoldsFolderLock` keeps RunOne self-consistent) take it. Unrelated folders run concurrently. Commit `4628112` |
 | D50 | Owner (2026-12-13): `away run` must not hold the shell | Background by default: detached self re-exec (`AWAY_RUN_CHILD` marker), exit 0 with child pid; `--wait` keeps blocking. The folder lock is probed before backgrounding so a busy folder refuses synchronously (commit `4153b8a`). Supersedes D44's foreground/tick-lock behaviour |
 | D51 | Owner (2026-12-13): busy messages must name the holder | The LockFileEx-held lock file is unreadable by design, so each acquirer also writes a readable `<name>.lock.pid` sidecar (removed on release); `holderPID` reads it and liveness-checks the pid (crash-stale sidecar → "unknown"). Commit `c411415` |
+| D52 | Owner (2026-12-13): the default per-run cap is 3 hours | `defaultMaxRunSeconds`; initial setting, to be refined. Jobs already added keep their stored cap |
 
 Open after D44:
 - `TestRoutingSubcommands/empty` fails on `main`: it expects a bare `away` to exit 2, but `f4ffee4` makes it exit 0.
