@@ -25,10 +25,10 @@ Scheduling jobs:
   away prune [--older-than <duration>] [--dry-run]
 
 Checking state:
-  away list [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]
+  away list [-v|--verbose] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]
       running = active and currently executing (run marker set);
       scheduled = active, waiting for the next idle window; the
-      'active' filter shows both groups.
+      'active' filter shows both groups. -v appends a stats block.
   away status
   away logs <id>
 
