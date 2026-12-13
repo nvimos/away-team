@@ -1,0 +1,379 @@
+package runlogs
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fixedClock returns a Now seam advancing one millisecond per call, so
+// every file name is distinct unless a test pins it.
+func fixedClock(start time.Time) func() time.Time {
+	t := start
+	return func() time.Time {
+		cur := t
+		t = t.Add(time.Millisecond)
+		return cur
+	}
+}
+
+var testStart = time.Date(2026, 12, 13, 11, 48, 8, 455e6, time.UTC)
+
+func testHeader() Header {
+	return Header{
+		Job:    "98abb4",
+		Target: "build",
+		Vars:   map[string]string{"wet": "1"},
+		Dir:    `C:\proj`,
+		Argv:   []string{"make", "build", "wet=1"},
+		PID:    4242,
+		Away:   "v1.0.0-dev",
+		Path:   `C:\bin;C:\make`,
+	}
+}
+
+// TestGolden freezes the on-disk format: two "#" JSON lines around the
+// raw body, with the exact field order of Header and Outcome.
+func TestGolden(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if rel != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z.log")) {
+		t.Fatalf("rel path: %q", rel)
+	}
+	if _, err := w.Write([]byte("hello make\ncompiling\r\nx")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := w.Finish(Outcome{
+		End:        "20261213T114838.455Z",
+		DurationMs: 30000,
+		Exit:       2,
+		KilledBy:   "",
+		Remaining:  "yes",
+		Error:      "make exited 2",
+	}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	want := "# away run log v1\n" +
+		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
+		"--- output ---\n" +
+		"hello make\ncompiling\r\nx" +
+		"--- end ---\n" +
+		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":2,"remaining":"yes","error":"make exited 2","bytes_cut":0}` + "\n"
+	if string(data) != want {
+		t.Fatalf("golden mismatch\n got: %q\nwant: %q", string(data), want)
+	}
+}
+
+// TestGoldenKilledBy pins the killed_by field (battery stops record their
+// real cause) and the zero-value shape of an unstarted run.
+func TestGoldenKilledBy(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114818.455Z", DurationMs: 10000, Exit: -1, KilledBy: "battery", Remaining: "unknown", Error: "spawn: gone"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	lines := strings.Split(string(data), "\n")
+	footer := lines[len(lines)-2]
+	want := `# {"end":"20261213T114818.455Z","duration_ms":10000,"exit":-1,"killed_by":"battery","remaining":"unknown","error":"spawn: gone","bytes_cut":0}`
+	if footer != want {
+		t.Fatalf("footer: got  %s\n       want %s", footer, want)
+	}
+}
+
+// TestCut proves the cap: body stops at MaxBytes, a cut line follows, and
+// the last TailBytes of the discarded overflow are kept so the end of a
+// noisy run is never lost.
+func TestCut(t *testing.T) {
+	state := t.TempDir()
+	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
+	w, rel, err := Start(state, testHeader(), opts)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	// 16 bytes fit exactly; the rest is discarded but tailed.
+	if _, err := w.Write([]byte("0123456789ABCDEF")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("GHIJKLMNOPQRSTUVWXYZ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114809.455Z", DurationMs: 1, Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	s := string(data)
+	if !strings.Contains(s, "0123456789ABCDEF") {
+		t.Fatal("first MaxBytes lost")
+	}
+	if !strings.Contains(s, "# cut: 20 bytes discarded; the last 8 bytes follow\n") {
+		t.Fatalf("cut line missing:\n%s", s)
+	}
+	if !strings.Contains(s, "STUVWXYZ--- end ---") {
+		t.Fatalf("tail of the overflow lost:\n%s", s)
+	}
+	if !strings.Contains(s, `"bytes_cut":20`) {
+		t.Fatalf("bytes_cut wrong:\n%s", s)
+	}
+}
+
+// TestCollision injects a frozen clock: the second file in the same
+// millisecond gets the -2 suffix.
+func TestCollision(t *testing.T) {
+	state := t.TempDir()
+	now := func() time.Time { return testStart }
+	w1, rel1, err := Start(state, testHeader(), StartOpts{Now: now})
+	if err != nil {
+		t.Fatalf("start 1: %v", err)
+	}
+	w2, rel2, err := Start(state, testHeader(), StartOpts{Now: now})
+	if err != nil {
+		t.Fatalf("start 2: %v", err)
+	}
+	_ = w1.Finish(Outcome{})
+	_ = w2.Finish(Outcome{})
+	if rel1 != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z.log")) {
+		t.Fatalf("rel1: %q", rel1)
+	}
+	if rel2 != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z-2.log")) {
+		t.Fatalf("rel2: %q", rel2)
+	}
+}
+
+// TestRetention deletes the oldest by name past the cap, never the file
+// just created.
+func TestRetention(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "98abb4")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{
+		"20261213T000001.000Z.log",
+		"20261213T000002.000Z.log",
+		"20261213T000003.000Z.log",
+		"foreign.txt", // never touched
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := "20261213T000004.000Z.log"
+	if err := os.WriteFile(filepath.Join(dir, keep), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := enforceRetention(dir, 3, keep); err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+	for _, gone := range []string{"20261213T000001.000Z.log"} {
+		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s should be deleted", gone)
+		}
+	}
+	for _, kept := range []string{"20261213T000002.000Z.log", "20261213T000003.000Z.log", keep, "foreign.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, kept)); err != nil {
+			t.Fatalf("%s should survive: %v", kept, err)
+		}
+	}
+}
+
+// TestRetentionNeverNewest proves the just-created file survives even when
+// it sorts oldest (a collision suffix can sort before an older-looking
+// name); the next-oldest file pays the cap instead.
+func TestRetentionNeverNewest(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"20261213T000001.000Z.log", "20261213T000002.000Z.log"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := "20261212T000000.000Z.log" // sorts oldest but is the live file
+	if err := os.WriteFile(filepath.Join(dir, keep), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := enforceRetention(dir, 2, keep); err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "20261213T000001.000Z.log")); !os.IsNotExist(err) {
+		t.Fatal("next-oldest file should pay the cap")
+	}
+	for _, n := range []string{"20261213T000002.000Z.log", keep} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Fatalf("%s should survive: %v", n, err)
+		}
+	}
+}
+
+// TestPrune keeps the N newest of every job dir (including removed jobs),
+// leaves foreign files and non-regular entries alone, and reports one line
+// per job that lost files.
+func TestPrune(t *testing.T) {
+	state := t.TempDir()
+	mk := func(job string, names ...string) {
+		t.Helper()
+		dir := filepath.Join(state, "logs", job)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range names {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk("aaaaaaa",
+		"20261213T000001.000Z.log", "20261213T000002.000Z.log", "20261213T000003.000Z.log",
+		"notes.txt", "20261213T000004.000Z.bak")
+	mk("bbbbbbb", "20261213T000001.000Z.log")
+	mk("ccccccc", "20261213T000001.000Z.log", "20261213T000002.000Z.log")
+	// A stray file (not a dir) one level under logs/ is left alone.
+	if err := os.WriteFile(filepath.Join(state, "logs", "stray"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := Prune(state, 2)
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if len(report) != 1 || report[0].JobID != "aaaaaaa" || report[0].Removed != 1 {
+		t.Fatalf("report: %+v", report)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs", "aaaaaaa", "20261213T000001.000Z.log")); !os.IsNotExist(err) {
+		t.Fatal("oldest of aaaaaaa should be gone")
+	}
+	for _, n := range []string{"20261213T000002.000Z.log", "20261213T000003.000Z.log", "notes.txt", "20261213T000004.000Z.bak"} {
+		if _, err := os.Stat(filepath.Join(state, "logs", "aaaaaaa", n)); err != nil {
+			t.Fatalf("%s should survive: %v", n, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs", "bbbbbbb", "20261213T000001.000Z.log")); err != nil {
+		t.Fatalf("bbbbbbb single file should survive: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs", "ccccccc", "20261213T000002.000Z.log")); err != nil {
+		t.Fatalf("ccccccc newest should survive: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs", "stray")); err != nil {
+		t.Fatalf("stray file should survive: %v", err)
+	}
+}
+
+// TestPruneKeepZero deletes everything matching the pattern.
+func TestPruneKeepZero(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "ddddddd")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "20261213T000001.000Z.log"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Prune(state, 0)
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if len(report) != 1 || report[0].Removed != 1 {
+		t.Fatalf("report: %+v", report)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "20261213T000001.000Z.log")); !os.IsNotExist(err) {
+		t.Fatal("keep=0 should delete the log")
+	}
+}
+
+// TestPruneAbsentState is a no-op on a fresh state dir and creates nothing.
+func TestPruneAbsentState(t *testing.T) {
+	state := t.TempDir()
+	report, err := Prune(state, 5)
+	if err != nil || report != nil {
+		t.Fatalf("prune: %v %+v", err, report)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs")); !os.IsNotExist(err) {
+		t.Fatal("prune must not create logs/")
+	}
+}
+
+// TestResolveRejectsOutside proves the stored path cannot escape
+// <state>/logs.
+func TestResolveRejectsOutside(t *testing.T) {
+	state := t.TempDir()
+	for _, rel := range []string{"jobs.json", "../jobs.json", "logs/../../etc/passwd", "logs/../away.log"} {
+		if _, err := Resolve(state, rel); err == nil {
+			t.Fatalf("%q accepted", rel)
+		}
+	}
+	if _, err := Resolve(state, ""); err == nil {
+		t.Fatal("empty accepted")
+	}
+	p, err := Resolve(state, "logs/98abb4/20261213T114808.455Z.log")
+	if err != nil {
+		t.Fatalf("valid rel rejected: %v", err)
+	}
+	want := filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z.log")
+	if p != want && !strings.EqualFold(p, want) {
+		t.Fatalf("got %q want %q", p, want)
+	}
+}
+
+// TestWriteNeverFails proves a logging error cannot fail a run: after the
+// backing file is removed, Write still reports success and Finish reports
+// (but does not panic on) the deferred error.
+func TestWriteNeverFails(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	_ = rel
+	if err := w.f.Close(); err != nil { // simulate the file dying
+		t.Fatal(err)
+	}
+	w.startErr = nil
+	if n, err := w.Write([]byte("body")); err != nil || n != 4 {
+		t.Fatalf("write after close: n=%d err=%v", n, err)
+	}
+	if err := w.Finish(Outcome{}); err == nil {
+		t.Fatal("Finish should report the deferred write error")
+	}
+}
+
+// TestVarsOrderIsDeterministic: two logs of the same header byte-match in
+// their header line (Go marshals map keys sorted), so the golden format is
+// stable regardless of var insertion order.
+func TestVarsOrderIsDeterministic(t *testing.T) {
+	state := t.TempDir()
+	h1 := testHeader()
+	h1.Vars = map[string]string{"b": "2", "a": "1"}
+	w1, _, err := Start(state, h1, StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The header line of a second writer must be identical.
+	h2 := testHeader()
+	h2.Vars = map[string]string{"a": "1", "b": "2"}
+	w2, _, err := Start(state, h2, StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, _ := os.ReadFile(filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z.log"))
+	r2, _ := os.ReadFile(filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z-2.log"))
+	l1 := strings.SplitN(string(r1), "\n", 3)
+	l2 := strings.SplitN(string(r2), "\n", 3)
+	if len(l1) > 1 && len(l2) > 1 && l1[1] != l2[1] {
+		t.Fatalf("header lines differ:\n%s\n%s", l1[1], l2[1])
+	}
+	_ = w1.Finish(Outcome{})
+	_ = w2.Finish(Outcome{})
+}
