@@ -1,0 +1,545 @@
+// Package runlogs keeps the output of every run (away-spec.md section 3,
+// run-logs proposal): one file per run under <state dir>/logs/<job id>/,
+// named after the UTC start instant. The header and the footer are each a
+// single JSON object on a "#" comment line, so make output containing
+// newlines cannot forge a header or footer line. The body is make's
+// combined output, capped at MaxBytes with a cut line followed by the last
+// TailBytes, so the end of a noisy run is never lost.
+//
+// A logging error never fails or stops a run: Start reports an error the
+// caller notes in away.log (and warns about once on the --wait path), and
+// Write never fails.
+package runlogs
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Tunables. MaxFilesPerJob caps how many log files one job keeps (owner
+// decision on the reviewer's 20-50 counter-proposal: the files stay
+// readable on disk); after creating one, the oldest by name are deleted.
+const (
+	MaxBytes       = 8 << 20 // 8 MiB of body per file before the cut
+	TailBytes      = 64 << 10
+	MaxFilesPerJob = 6942
+)
+
+// nameRe matches exactly the log file names this package writes:
+// <UTC start, 20261213T114808.455Z>[-N].log. Pruning and retention touch
+// only regular files matching it.
+var nameRe = regexp.MustCompile(`^\d{8}T\d{6}\.\d{3}Z(-\d+)?\.log$`)
+
+// Header is the fixed header record (one JSON object, frozen field order).
+type Header struct {
+	Job    string            `json:"job"`
+	Target string            `json:"target"`
+	Vars   map[string]string `json:"vars"`
+	Dir    string            `json:"dir"`
+	Argv   []string          `json:"argv"`
+	Start  string            `json:"start"`
+	PID    int               `json:"pid"`
+	Away   string            `json:"away"`
+	Path   string            `json:"path"` // the parent PATH; nothing else from the environment
+}
+
+// Outcome is the fixed footer record (one JSON object, frozen field order).
+type Outcome struct {
+	End        string `json:"end"`
+	DurationMs int64  `json:"duration_ms"`
+	Exit       int    `json:"exit"`
+	KilledBy   string `json:"killed_by,omitempty"`
+	Remaining  string `json:"remaining"`
+	Error      string `json:"error,omitempty"`
+	BytesCut   int64  `json:"bytes_cut"`
+}
+
+// StartOpts carries the injected seams (tests): Now for the file name and
+// header/footer stamps, MaxBytes/TailBytes/MaxFiles overrides (0 = default).
+type StartOpts struct {
+	Now       func() time.Time
+	MaxBytes  int64
+	TailBytes int
+	MaxFiles  int
+}
+
+func (o StartOpts) now() time.Time {
+	if o.Now != nil {
+		return o.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (o StartOpts) maxBytes() int64 {
+	if o.MaxBytes > 0 {
+		return o.MaxBytes
+	}
+	return MaxBytes
+}
+
+func (o StartOpts) tailBytes() int {
+	if o.TailBytes > 0 {
+		return o.TailBytes
+	}
+	return TailBytes
+}
+
+func (o StartOpts) maxFiles() int {
+	if o.MaxFiles > 0 {
+		return o.MaxFiles
+	}
+	return MaxFilesPerJob
+}
+
+// Writer is the per-run log sink. It implements io.Writer; Write never
+// returns an error (a logging error must never fail the run).
+type Writer struct {
+	f   *os.File
+	rel string
+
+	maxBytes  int64
+	tailBytes int
+
+	n        int64  // body bytes written before the cut
+	cut      bool   // the body cap was reached
+	last     byte   // last body byte written; 0 = no body yet
+	tail     []byte // last tailBytes of the discarded overflow
+	bytesCut int64  // bytes discarded beyond the cap
+
+	startErr error // deferred write failure (reported by Finish)
+
+	// retentionErr is a non-fatal failure applying retention at Start
+	// (reported by Finish, after the footer is written).
+	retentionErr error
+	finishErr    error // result of the first Finish (repeats are no-ops)
+
+	// mu guards the cut/tail/bytesCut state and the file: after a
+	// WaitDelay expiry cmd.Wait returns while an exec copy goroutine
+	// may still Write (runner's capture sink path); a late Write must
+	// not race Finish. finished drops those late writes.
+	mu       sync.Mutex
+	finished bool
+}
+
+// Start creates the log file exclusively (a "-2" suffix on a name
+// collision), applies retention, and writes the header before any make
+// process exists. It returns the writer and the path relative to stateDir
+// (what last_run_log stores).
+func Start(stateDir string, h Header, opts StartOpts) (*Writer, string, error) {
+	if stateDir == "" {
+		return nil, "", fmt.Errorf("runlogs: empty state dir")
+	}
+	start := opts.now()
+	h.Start = start.Format("20060102T150405.000Z")
+	if h.Path == "" {
+		h.Path = os.Getenv("PATH")
+	}
+
+	dir := filepath.Join(stateDir, "logs", h.Job)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, "", fmt.Errorf("runlogs: create log dir: %w", err)
+	}
+	f, err := createExclusive(dir, start)
+	if err != nil {
+		return nil, "", fmt.Errorf("runlogs: create log file: %w", err)
+	}
+	rel, rerr := relPath(stateDir, f.Name())
+	if rerr != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name()) // no caller will ever reference this file
+		return nil, "", rerr
+	}
+	w := &Writer{f: f, rel: rel, maxBytes: opts.maxBytes(), tailBytes: opts.tailBytes()}
+	if err := enforceRetention(dir, opts.maxFiles(), filepath.Base(f.Name())); err != nil {
+		// Retention is best-effort: a failed deletion must not cost the
+		// run its log, but it must be reported (Finish returns it, so
+		// the caller notes it in away.log).
+		w.retentionErr = fmt.Errorf("runlogs: retention: %w", err)
+	}
+
+	hj, err := json.Marshal(h)
+	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return nil, "", fmt.Errorf("runlogs: header: %w", err)
+	}
+	if _, werr := fmt.Fprintf(f, "# away run log v1\n# %s\n--- output ---\n", hj); werr != nil {
+		w.startErr = werr
+	}
+	return w, rel, nil
+}
+
+// createExclusive opens <stamp>.log with O_EXCL, retrying with -2, -3, ...
+// suffixes on a collision (same millisecond clock).
+func createExclusive(dir string, start time.Time) (*os.File, error) {
+	base := start.Format("20060102T150405.000Z") + ".log"
+	name := filepath.Join(dir, base)
+	for i := 2; ; i++ {
+		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) //nolint:gosec // state file we own
+		if err == nil {
+			return f, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		name = filepath.Join(dir, fmt.Sprintf("%s-%02d.log", strings.TrimSuffix(base, ".log"), i))
+	}
+}
+
+// relPath renders p relative to stateDir (slash-separated), or an error
+// when p is not inside it.
+func relPath(stateDir, p string) (string, error) {
+	root, err := filepath.Abs(stateDir)
+	if err != nil {
+		return "", fmt.Errorf("runlogs: %w", err)
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", fmt.Errorf("runlogs: %w", err)
+	}
+	r, err := filepath.Rel(root, abs)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("runlogs: %s is outside the state dir", p)
+	}
+	return filepath.ToSlash(r), nil
+}
+
+// Resolve validates rel as a stored last_run_log value: it must resolve to
+// a regular-file path inside <stateDir>/logs. It returns the absolute path.
+func Resolve(stateDir, rel string) (string, error) {
+	if rel == "" {
+		return "", fmt.Errorf("runlogs: empty log path")
+	}
+	root, err := filepath.Abs(filepath.Join(stateDir, "logs"))
+	if err != nil {
+		return "", err
+	}
+	native := filepath.FromSlash(rel)
+	abs := filepath.Clean(native)
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Clean(filepath.Join(stateDir, native))
+	}
+	if !filepath.IsAbs(abs) {
+		a, err := filepath.Abs(abs)
+		if err != nil {
+			return "", err
+		}
+		abs = a
+	}
+	root = filepath.Clean(root)
+	if !sameDirPrefix(abs, root) {
+		return "", fmt.Errorf("runlogs: %s is outside %s", rel, filepath.ToSlash(root))
+	}
+	// A stored last_run_log is exactly logs/<job>/<stamp>.log: the
+	// logs root itself, a bare file, and deeper paths are not logs.
+	relToRoot, rerr := filepath.Rel(root, abs)
+	if rerr != nil {
+		return "", fmt.Errorf("runlogs: %s is outside %s", rel, filepath.ToSlash(root))
+	}
+	parts := strings.Split(relToRoot, string(filepath.Separator))
+	if len(parts) != 2 || !nameRe.MatchString(parts[1]) {
+		return "", fmt.Errorf("runlogs: %s is not a run log path under %s", rel, filepath.ToSlash(root))
+	}
+	// Reject a link or (on Windows) a junction planted at the logs
+	// root or the job directory, and anything but a regular file at
+	// the leaf. Missing components are fine: the caller reports the
+	// missing log, so an Lstat error is not a Resolve error.
+	for _, p := range []string{root, filepath.Join(root, parts[0])} {
+		if fi, err := os.Lstat(p); err == nil && (fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir()) {
+			return "", fmt.Errorf("runlogs: %s is not a real directory", filepath.ToSlash(p))
+		}
+	}
+	if fi, err := os.Lstat(abs); err == nil && !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("runlogs: %s is not a regular file", rel)
+	}
+	return abs, nil
+}
+
+// sameDirPrefix reports whether p is root itself or under it. The
+// comparison is case-insensitive (Windows state dirs).
+func sameDirPrefix(p, root string) bool {
+	if len(p) == len(root) {
+		return strings.EqualFold(p, root)
+	}
+	if len(p) < len(root)+1 || !strings.EqualFold(p[:len(root)], root) {
+		return false
+	}
+	sep := p[len(root)]
+	return sep == filepath.Separator || sep == '/'
+}
+
+// Rel returns the log path relative to the state dir (the last_run_log
+// value).
+func (w *Writer) Rel() string { return w.rel }
+
+// Write appends body bytes. Past the cap it discards into the retained
+// tail (the last tailBytes of the overflow); it never returns an error,
+// so a logging problem can never fail the run.
+func (w *Writer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finished || w.startErr != nil {
+		return len(p), nil
+	}
+	if w.cut {
+		w.bytesCut += int64(len(p))
+		w.feedTail(p)
+		return len(p), nil
+	}
+	room := w.maxBytes - w.n
+	if int64(len(p)) <= room {
+		if _, err := w.f.Write(p); err != nil {
+			w.startErr = err
+			return len(p), nil
+		}
+		w.n += int64(len(p))
+		if len(p) > 0 {
+			w.last = p[len(p)-1]
+		}
+		return len(p), nil
+	}
+	head := p[:room]
+	if _, err := w.f.Write(head); err != nil {
+		w.startErr = err
+		return len(p), nil
+	}
+	w.n = w.maxBytes
+	if len(head) > 0 {
+		w.last = head[len(head)-1]
+	}
+	w.cut = true
+	rest := p[room:]
+	w.bytesCut += int64(len(rest))
+	w.feedTail(rest)
+	return len(p), nil
+}
+
+// feedTail retains the last tailBytes of the discarded overflow.
+func (w *Writer) feedTail(p []byte) {
+	w.tail = append(w.tail, p...)
+	if over := len(w.tail) - w.tailBytes; over > 0 {
+		w.tail = w.tail[over:]
+	}
+}
+
+// endLine adds a newline when the body so far does not end with one, so
+// the cut line and the end marker always start their own line.
+func (w *Writer) endLine(errs *[]error) {
+	if w.last == 0 || w.last == '\n' {
+		return
+	}
+	if _, err := fmt.Fprint(w.f, "\n"); err != nil {
+		*errs = append(*errs, fmt.Errorf("runlogs: newline: %w", err))
+	}
+	w.last = '\n'
+}
+
+// Finish writes the cut (when the cap was hit), the end marker and the
+// footer, then closes the file. It is called after the outcome is decided,
+// so battery and idle stops record their real cause. The footer is
+// attempted even after an earlier write failure (a transient failure
+// must not leave the log footerless); every failure — the deferred
+// write error, a retention failure at Start, and the Close error — is
+// reported. A repeated Finish is a no-op returning the first result.
+func (w *Writer) Finish(o Outcome) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finished {
+		return w.finishErr
+	}
+	w.finished = true // late Writes (post-WaitDelay copy goroutine) are dropped
+	w.finishErr = w.finishLocked(o)
+	return w.finishErr
+}
+
+// finishLocked writes the footer and closes the file. w.mu must be held.
+func (w *Writer) finishLocked(o Outcome) error {
+	// bytesCut counts everything past the cap; the retained tail is
+	// written below, so it is not discarded. The writer owns the count.
+	o.BytesCut = w.bytesCut - int64(len(w.tail))
+	var errs []error
+	if w.startErr != nil {
+		errs = append(errs, fmt.Errorf("runlogs: %w", w.startErr))
+	}
+	if o.BytesCut > 0 {
+		w.endLine(&errs)
+		if _, err := fmt.Fprintf(w.f, "# cut: %d bytes discarded; the last %d bytes follow\n", o.BytesCut, len(w.tail)); err != nil {
+			errs = append(errs, fmt.Errorf("runlogs: cut line: %w", err))
+		}
+		w.last = '\n'
+	}
+	if len(w.tail) > 0 {
+		if _, err := w.f.Write(w.tail); err != nil {
+			errs = append(errs, fmt.Errorf("runlogs: tail: %w", err))
+		}
+		w.last = w.tail[len(w.tail)-1]
+	}
+	w.endLine(&errs)
+	if _, err := fmt.Fprint(w.f, "--- end ---\n"); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: end marker: %w", err))
+	}
+	fj, err := json.Marshal(o)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	} else if _, err := fmt.Fprintf(w.f, "# %s\n", fj); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	}
+	if w.retentionErr != nil {
+		errs = append(errs, w.retentionErr)
+	}
+	if err := w.f.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: close: %w", err))
+	}
+	return errors.Join(errs...)
+}
+
+// sortLogNames orders log file names by age: the fixed-width UTC stamp
+// first, then the numeric collision suffix. Plain string order gets the
+// suffix wrong twice over ("-02" sorts before the unsuffixed name, and
+// "-10" before "-2"), so the newest file of a same-millisecond burst
+// could read as the oldest.
+func sortLogNames(names []string) {
+	sort.Slice(names, func(i, j int) bool {
+		si, ni := logNameKey(names[i])
+		sj, nj := logNameKey(names[j])
+		if si != sj {
+			return si < sj
+		}
+		return ni < nj
+	})
+}
+
+// logNameKey splits a log file name into its stamp and collision number
+// (0 for the unsuffixed first file of the millisecond).
+func logNameKey(name string) (string, int) {
+	base := strings.TrimSuffix(name, ".log")
+	if i := strings.LastIndexByte(base, '-'); i >= 0 {
+		if n, err := strconv.Atoi(base[i+1:]); err == nil {
+			return base[:i], n
+		}
+	}
+	return base, 0
+}
+
+// enforceRetention keeps at most max files matching the name pattern in
+// dir, deleting the oldest by name. keepName (the file just created) is
+// never deleted. A file that vanished underfoot counts toward the cap
+// (deleting another in its place would drop below it); any other failed
+// removal is reported so the caller can note it, and the next-oldest
+// file is tried instead.
+func enforceRetention(dir string, max int, keepName string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && nameRe.MatchString(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) <= max {
+		return nil
+	}
+	sortLogNames(names)
+	excess := len(names) - max
+	var firstErr error
+	for i := 0; i < len(names) && excess > 0; i++ {
+		if names[i] == keepName {
+			continue // never the file just created
+		}
+		switch err := os.Remove(filepath.Join(dir, names[i])); {
+		case err == nil:
+			excess--
+		case os.IsNotExist(err):
+			excess-- // already gone: the cap is met without our deletion
+		case firstErr == nil:
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// JobPrune reports one job's prune outcome.
+type JobPrune struct {
+	JobID   string
+	Removed int
+	// Skipped counts files that could not be removed — typically a
+	// log still held open by a running make (Windows sharing
+	// violation). They are left in place, never an error.
+	Skipped int
+}
+
+// Prune keeps the keep newest files of every job under <stateDir>/logs
+// (including jobs no longer in the store) and reports one entry per job
+// that lost files or could not be pruned. Only regular files matching
+// the name pattern one level under logs/ are touched; links and
+// junctions are skipped; a file already gone is ignored.
+func Prune(stateDir string, keep int) ([]JobPrune, error) {
+	if stateDir == "" {
+		return nil, fmt.Errorf("runlogs: empty state dir")
+	}
+	if keep < 0 {
+		return nil, fmt.Errorf("runlogs: negative keep %d", keep)
+	}
+	root := filepath.Join(stateDir, "logs")
+	jobDirs, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var report []JobPrune
+	for _, jd := range jobDirs {
+		if !jd.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, jd.Name())
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue // a vanished job dir is not an error
+			}
+			return report, fmt.Errorf("runlogs: list %s: %w", filepath.ToSlash(dir), err)
+		}
+		var names []string
+		for _, e := range entries {
+			if !e.Type().IsRegular() || !nameRe.MatchString(e.Name()) {
+				continue // links, junctions, foreign files: left alone
+			}
+			names = append(names, e.Name())
+		}
+		if len(names) <= keep {
+			continue
+		}
+		sortLogNames(names)
+		removed, skipped := 0, 0
+		for _, n := range names[:len(names)-keep] {
+			err := os.Remove(filepath.Join(dir, n))
+			switch {
+			case err == nil:
+				removed++
+			case os.IsNotExist(err):
+				// Already gone: ignored, not counted as removed.
+			default:
+				// In use (a live run's log on Windows) or otherwise
+				// unremovable: leave it, report it, never fail.
+				skipped++
+			}
+		}
+		if removed > 0 || skipped > 0 {
+			report = append(report, JobPrune{JobID: jd.Name(), Removed: removed, Skipped: skipped})
+		}
+	}
+	return report, nil
+}

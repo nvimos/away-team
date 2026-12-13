@@ -63,6 +63,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,8 +72,9 @@ import (
 
 	"away/internal/idle"
 	"away/internal/job"
-	"away/internal/runlock"
 	"away/internal/power"
+	"away/internal/runlock"
+	"away/internal/runlogs"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -100,10 +102,12 @@ const (
 )
 
 // RunFunc executes one real run of j (without DRY) and reports the raw
-// runner result. The real implementation calls runner.Run directly (D33:
-// the tick loop needs the tri-state Remaining, which the lossy job.Runner
-// adapter cannot express); tests inject fakes.
-type RunFunc func(ctx context.Context, j job.Job) (runner.RunResult, error)
+// runner result. sink, when non-nil, is the run-log writer receiving the
+// combined output (run-logs proposal; nil = no log). The real
+// implementation calls runner.Run directly (D33: the tick loop needs the
+// tri-state Remaining, which the lossy job.Runner adapter cannot express);
+// tests inject fakes.
+type RunFunc func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error)
 
 // progressStreak is the D38 no-progress detector state for one job: the
 // hash of the last completed "yes" run's output and the streak length.
@@ -165,13 +169,15 @@ func updateProgressStreak(s *progressStreak, res runner.RunResult) bool {
 }
 
 // RealRun is the production RunFunc: runner.Run in the job folder with the
-// job's normalized vars and its MaxRun cap.
-func RealRun(ctx context.Context, j job.Job) (runner.RunResult, error) {
+// job's normalized vars, its MaxRun cap and, when the caller opened one,
+// the run-log sink.
+func RealRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
 	return runner.Run(ctx, runner.Options{
 		Dir:    j.Dir,
 		Target: j.Target,
 		Vars:   runner.SortedVars(j.Vars),
 		Cap:    j.MaxRun.Std(),
+		Sink:   sink,
 	})
 }
 
@@ -215,6 +221,12 @@ type Options struct {
 	// runOne must not acquire it again. The supervisor loop leaves it
 	// false and takes the lock per run.
 	HoldsFolderLock bool
+	// Warn prints one user-facing warning (the --wait path of `away
+	// run`); nil = away.log only. Used for run-log failures, which
+	// never fail the run.
+	Warn func(msg string)
+	// Away is the version string recorded in every run log header.
+	Away string
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -256,6 +268,15 @@ func (o *Options) idleAfter() time.Duration {
 func (o *Options) logf(event, id string, kv ...job.KV) {
 	if o.Log != nil {
 		o.Log.Log(event, id, kv...)
+	}
+}
+
+// warnf notes a run-log failure in away.log and, when a Warn sink is
+// wired (--wait), prints one warning. Never fails the run.
+func (o *Options) warnf(msg string) {
+	o.logf("runlog_error", "", job.KV{Key: "note", Value: msg})
+	if o.Warn != nil {
+		o.Warn(msg)
 	}
 }
 
@@ -470,6 +491,38 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	j = cur
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
 
+	// Run log (run-logs proposal): the header is written and on disk
+	// before make starts; only then is last_run_log set. A logging
+	// error never fails or stops the run and never touches last_error.
+	rl, rlErr := startRunLog(opts, j, now)
+	if rlErr != nil {
+		opts.warnf(fmt.Sprintf("run log for %s could not be started: %v", j.ID, rlErr))
+	} else {
+		// The log path must be recorded (and runnability re-checked —
+		// log creation widened the window after the start gate) before
+		// make starts.
+		runnable, merr := recordRunLog(opts, j.ID, rl.Rel())
+		if merr != nil {
+			// A store failure here must surface (it stops the
+			// supervisor with a logged error); close the orphan log
+			// with the real cause, never a success footer.
+			_ = rl.Finish(runlogs.Outcome{
+				End:       opts.now().Format("20060102T150405.000Z"),
+				Remaining: "unknown",
+				Error:     merr.Error(),
+			})
+			return true, false, merr
+		}
+		if !runnable {
+			_ = rl.Finish(runlogs.Outcome{
+				End:       opts.now().Format("20060102T150405.000Z"),
+				Remaining: "unknown",
+				Error:     "job no longer runnable before the run started",
+			})
+			return false, false, nil
+		}
+	}
+
 	// Stop monitors (stop.go): the run gets its own context so a
 	// battery or activity stop condition can kill the tree without
 	// taking down the supervisor. The confirmed monitor cause
@@ -478,7 +531,11 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// context is still alive (a real shutdown stays "cancel").
 	runCtx, cancelRun, causeCh, monDone := opts.startStopMonitor(ctx, tracker)
 
-	res, rerr := run(runCtx, j)
+	var sink io.Writer
+	if rl != nil {
+		sink = rl
+	}
+	res, rerr := run(runCtx, j, sink)
 	if cancelRun != nil {
 		cancelRun()
 	}
@@ -511,6 +568,31 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			j2.Reason = "repeated infra errors"
 			store.ApplyState(&j2, end)
 			ferr = j2.Reason
+		}
+	}
+	// Footer after the outcome is decided, so battery and idle stops
+	// show their real cause and a failed run records its error.
+	if rl != nil {
+		// The footer error comes from THIS run only: the runner error,
+		// else a nonzero exit, else a stall decision. LastError is
+		// never read — it is history from earlier runs — and a clean
+		// finished run ("remaining work = no") carries no error.
+		errMsg := ""
+		switch {
+		case rerr != nil:
+			errMsg = rerr.Error()
+		case res.ExitCode != 0, j2.State == job.StateStalled || j2.State == job.StateFailed:
+			errMsg = ferr
+		}
+		if err := rl.Finish(runlogs.Outcome{
+			End:        end.Format("20060102T150405.000Z"),
+			DurationMs: res.Duration.Milliseconds(),
+			Exit:       res.ExitCode,
+			KilledBy:   res.KilledBy,
+			Remaining:  res.Remaining,
+			Error:      errMsg,
+		}); err != nil {
+			opts.warnf(fmt.Sprintf("run log for %s could not be finished: %v", j.ID, err))
 		}
 	}
 	progress = outcomeChanged(j, j2) || rerr != nil
@@ -552,6 +634,48 @@ func shortHash(h string) string {
 		return h[:12]
 	}
 	return h
+}
+
+// startRunLog opens the run's log file (header on disk before make
+// starts) under the store's state dir. The writer receives the combined
+// output through the runner's sink; the log path stored in last_run_log
+// is relative to the state dir.
+func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, error) {
+	argv := []string{"make", j.Target}
+	argv = append(argv, runner.SortedVars(j.Vars)...)
+	h := runlogs.Header{
+		Job:    j.ID,
+		Target: j.Target,
+		Vars:   j.Vars,
+		Dir:    j.Dir,
+		Argv:   argv,
+		PID:    os.Getpid(),
+		Away:   opts.Away,
+		Path:   os.Getenv("PATH"),
+	}
+	w, _, err := runlogs.Start(opts.Store.Dir, h, runlogs.StartOpts{Now: func() time.Time { return start }})
+	return w, err
+}
+
+// recordRunLog stores rel in last_run_log, re-checking runnability
+// inside jobs.lock: creating the log (mkdir + retention scan) widens
+// the window after the persistStartMarker gate, so a concurrent
+// cancel/re-add overrun must not let the stale snapshot run. When the
+// job is no longer active/blocked the crash marker is cleared on the
+// current record and proceed is false — the run is skipped.
+func recordRunLog(opts Options, id, rel string) (proceed bool, err error) {
+	runnable := false
+	_, _, err = mutateJob(opts, id, func(cur *job.Job) bool {
+		if cur.State != job.StateActive && cur.State != job.StateBlocked {
+			cur.RunningSince = nil
+			cur.RunPID = 0
+			return true
+		}
+		runnable = true
+		cur.LastRunLog = rel
+		return true
+	})
+	return runnable, err
 }
 
 // outcomeChanged reports whether b materially differs from a for

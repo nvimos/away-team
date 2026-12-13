@@ -5,17 +5,22 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"away/internal/args"
 	"away/internal/dur"
 	"away/internal/job"
 	"away/internal/pathutil"
+	"away/internal/runlogs"
 	"away/internal/store"
 )
 
@@ -420,8 +425,18 @@ func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
 	return ExitOK
 }
 
+// keepRe is the only spelling of a --keep count: plain digits, no sign,
+// no overflow (checked against int afterwards).
+var keepRe = regexp.MustCompile(`^[0-9]+$`)
+
+// footerLinePrefix starts the closing footer line of a complete run log
+// (the format is frozen by internal/runlogs' golden test).
+const footerLinePrefix = "# {"
+
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("logs", withHelp(args.Spec{}), argv, "away logs <id>", errw)
+	res := parseSub("logs", withHelp(args.Spec{
+		Longs: map[string]args.Arity{"prune": args.NoArg, "keep": args.RequiredArg},
+	}), argv, "away logs <id> | away logs --prune --keep N", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -429,8 +444,54 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		printHelp(out)
 		return ExitOK
 	}
-	if len(res.Args) != 1 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: away logs <id>")
+	prune := res.Bool("prune")
+	keepStr, haveKeep := res.Value("keep")
+	if prune != haveKeep {
+		if prune {
+			fmt.Fprintln(errw, "away logs: --prune requires --keep N")
+		} else {
+			fmt.Fprintln(errw, "away logs: --keep requires --prune")
+		}
+		return ExitUsage
+	}
+	keep := 0
+	if haveKeep {
+		if !keepRe.MatchString(keepStr) {
+			fmt.Fprintf(errw, "away logs: --keep wants a plain non-negative number, got %q\n", keepStr)
+			return ExitUsage
+		}
+		v, err := strconv.ParseInt(keepStr, 10, strconv.IntSize)
+		if err != nil {
+			fmt.Fprintf(errw, "away logs: --keep overflows: %q\n", keepStr)
+			return ExitUsage
+		}
+		keep = int(v)
+	}
+	dir, err := stateDir(cfg)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return ExitRejected
+	}
+	if prune {
+		if len(res.Args) != 0 {
+			fmt.Fprintln(errw, "away logs: an id cannot be combined with --prune")
+			return ExitUsage
+		}
+		report, err := runlogs.Prune(dir, keep)
+		for _, jp := range report {
+			fmt.Fprintf(out, "pruned %d log(s) for %s\n", jp.Removed, jp.JobID)
+			if jp.Skipped > 0 {
+				fmt.Fprintf(errw, "away logs: skipped %d in-use log(s) for %s (a run may be active)\n", jp.Skipped, jp.JobID)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", err)
+			return ExitRejected
+		}
+		return ExitOK
+	}
+	if len(res.Args) != 1 {
+		fmt.Fprintln(errw, "usage: away logs <id> | away logs --prune --keep N")
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -447,11 +508,70 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintln(out, "no run log recorded for "+j.ID)
 		return ExitOK
 	}
-	data, err := os.ReadFile(j.LastRunLog)
+	p, err := runlogs.Resolve(dir, j.LastRunLog)
 	if err != nil {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
 	}
-	_, _ = out.Write(data)
+	f, err := os.Open(p)
+	if os.IsNotExist(err) {
+		fmt.Fprintf(out, "run log pruned or missing: %s\n", j.LastRunLog)
+		return ExitOK
+	}
+	if err != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", err)
+		return ExitRejected
+	}
+	defer func() { _ = f.Close() }()
+	// Stream: the body is bounded only by the cap for legit files, and
+	// the footer check must not be fooled by body text that contains
+	// the footer marker — only the file's final line counts.
+	last, cerr := streamLog(out, f)
+	if cerr != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", cerr)
+		return ExitRejected
+	}
+	if !hasFooterLine(last) {
+		fmt.Fprintln(out, "\nno footer recorded: the run is still in progress, or its supervisor died")
+	}
 	return ExitOK
+}
+
+// streamLog copies r to out and returns the file's final line (the
+// footer line when the run completed).
+func streamLog(out io.Writer, r io.Reader) (string, error) {
+	buf := make([]byte, 32<<10)
+	var last []byte // rolling tail of the file
+	for {
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				return "", werr
+			}
+			last = append(last, buf[:n]...)
+			if len(last) > 8<<10 { // keep the tail; a footer is short
+				last = append([]byte(nil), last[len(last)-(8<<10):]...)
+			}
+		}
+		if rerr == io.EOF {
+			s := strings.TrimRight(string(last), "\r\n")
+			if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+				s = s[i+1:]
+			}
+			return s, nil
+		}
+		if rerr != nil {
+			return "", rerr
+		}
+	}
+}
+
+// hasFooterLine reports whether last (the file's final line) is the
+// closing footer record: "# " + a JSON object.
+func hasFooterLine(last string) bool {
+	line := strings.TrimRight(last, "\r\n \t")
+	if !strings.HasPrefix(line, footerLinePrefix) {
+		return false
+	}
+	return json.Valid([]byte(line[2:]))
 }

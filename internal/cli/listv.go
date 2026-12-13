@@ -158,7 +158,7 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 		add("last run duration", stats.Duration.String())
 	}
 	if stats != nil {
-		add("runs in logs", fmt.Sprintf("%d (older runs rotate away)", stats.Runs))
+		add("runs in away.log", fmt.Sprintf("%d (older runs rotate away)", stats.Runs))
 	}
 	return lines
 }

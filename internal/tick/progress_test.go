@@ -2,6 +2,7 @@ package tick
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func itoa(n int) string {
 // stall-neutral and lets the supervisor exit (no-progress cycle).
 func scriptRunner(t *testing.T, runs *int, script []runner.RunResult) RunFunc {
 	t.Helper()
-	return func(context.Context, job.Job) (runner.RunResult, error) {
+	return func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 		(*runs)++
 		if *runs <= len(script) {
 			return script[*runs-1], nil
