@@ -82,7 +82,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 3. A *different* model reviews, writing `review.<lane>.<model>.md` in the main
    repo (reviewers never edit code or each other's reviews). Cross-model review
    is mandatory — same-family review pairs have correlated blind spots.
-4. Blockers are fixed on the same branch by a fixer, re-verified, then merged
+4. Blockers are fixed on the same branch by a fixer. A separate verifier agent
+   (not the builder, fixer or reviewer) then proves the behaviour by building
+   the binary and using it as a user would, with a temp `LOCALAPPDATA`; the PM's
+   own checks do not replace it (owner, 2026-12-13). Only then is it merged
    `--no-ff` by the PM with a merge message naming the review. Worktree and
    branch are deleted after merge.
 
