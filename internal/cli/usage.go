@@ -46,6 +46,12 @@ Task Scheduler:
   away disable
   away tick-all
 
+Shell completion:
+  away completion [bash|zsh|pwsh] [-i] [-y]
+      prints completion code for the detected shell (the argument
+      overrides detection); -i installs into ~/.profile.d/ (asking
+      first, -y assumes yes); profiles are never edited.
+
 General:
   away -h | --help | help
   away -V | --version

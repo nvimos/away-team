@@ -43,6 +43,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "logs": true, "tick-all": true, "remove": true,
+	"completion": true, "__complete": true,
 }
 
 // Config carries the injectable seams for tests. The zero value is the
@@ -133,6 +134,10 @@ func Main(cfg Config) int {
 		return runDisable(cfg, out, errw, rest)
 	case "tick-all":
 		return runTickAll(ctx, cfg, out, errw, rest)
+	case "completion":
+		return runCompletion(cfg, out, errw, rest)
+	case "__complete":
+		return runComplete(cfg, out, errw, rest)
 	case "stop":
 		// Wave E seam: routing exists; the implementation does not.
 		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")
