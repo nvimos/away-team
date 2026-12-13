@@ -15,7 +15,7 @@ deletes or rewrites other boxes.
   bundle wording, --i prefix rule, exact list states); cli wiring; tests.
 
 
-- [ ] Spec amendments owed (away-spec.md is PM-owned): section 3 needs the
+- [x] Spec amendments owed (away-spec.md is PM-owned): section 3 needs the
       GNU option semantics paragraph (bundling, `--no-`, `--`, exit 2),
       `remove` in the command list, and section 6.1 needs the D38
       stall-semantics wording (identical-output conjunction, not
