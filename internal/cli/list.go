@@ -122,7 +122,9 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	now := time.Now()
 	for _, g := range displayGroups {
-		if filter != "" && filter != "active" && g.name != filter {
+		// "active" is a filter over both halves of the split, not a
+		// group name; any other filter matches its group name only.
+		if filter != "" && !((filter == "active" && g.state == job.StateActive) || g.name == filter) {
 			continue
 		}
 		var group []job.Job
