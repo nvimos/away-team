@@ -23,6 +23,19 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   writes the file, agents never do. If a prompt or response is unrecoverable,
   archive the stub with an explicit note rather than dropping the lane.
 
+## Proposal review strategy (owner, 2026-12-13, general)
+
+- Every formulated openspec proposal gets a fresh-context agent review before
+  implementation. The PM reconciles the feedback: points the PM agrees with
+  are folded in as implementable decisions; points the PM disagrees with are
+  marked OPEN-DISAGREEMENT in the proposal, with both positions stated.
+- OPEN-DISAGREEMENT items never block implementation; the owner may rule on
+  them later. When the owner asks to implement a proposal, implement the
+  agreed parts and note in the proposal what was implemented and what
+  remains open.
+- Reviews (prompt + final message) are archived under `.prompts/` per the
+  prompt archive rule.
+
 ## Hard rules for spawned agents (put these in every prompt)
 
 - Own only the paths in your scope. `internal/job` is a frozen contract — never
