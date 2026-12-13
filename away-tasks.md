@@ -25,3 +25,36 @@ deletes or rewrites other boxes.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
+
+## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
+
+- [ ] Implement prefix matching for commands and flags (openspec:
+      nvimos-meta/openspec/changes/away-prefix-matching/proposal.md).
+  Done when: internal/args resolver per the rules incl. the reconciliation
+  section (version-synonym exception, declaration-order candidates,
+  bundle wording, --i prefix rule, exact list states); cli wiring; tests.
+- [ ] Review and merge lane C1 — shell completion (openspec:
+      nvimos-meta/openspec/changes/away-completion/proposal.md; built on
+      PR-c1, unreviewed).
+  Done when: fresh-context review done, findings fixed, merged --no-ff,
+  reconciliation section items covered (exit codes, ancestry pin).
+- [ ] Review and merge lane R2 — away-resume admission + seeding + per-dir
+      guard (openspec: .../away-agent-tasks/proposal.md; built on PR-r2,
+      unreviewed).
+  Done when: fresh-context review done, findings fixed, merged --no-ff.
+- [ ] Implement `away contract` command (openspec: .../away-agent-tasks/
+      proposal.md; lane R1 part not yet built).
+  Done when: command prints the three labelled template parts with the
+  `|| true` tolerance and guard comments; tests pin the template bytes.
+- [ ] Resumable-agent parameters: model/effort/max-runtime in the template
+      and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
+  Done when: template variables with defaults reach recipe and prompt;
+      max-runtime single-source-of-truth decided by owner.
+- [ ] Template guards from spec review: loud error on unknown `agent=`,
+      required away-prompt.md comment, CRLF count fixture test (openspec:
+      .../away-agent-tasks/proposal.md, review reconciliation).
+  Done when: contract template and tests updated accordingly.
+- [ ] Bare-invocation follow-up tests (openspec: .../away-bare-invocation/
+      proposal.md, review reconciliation).
+  Done when: store-untouched assertion (no jobs.json created) and the
+      shared-code-path test with admission exist.
