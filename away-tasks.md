@@ -21,7 +21,7 @@ deletes or rewrites other boxes.
       stall-semantics wording (identical-output conjunction, not
       count-only).
   Done when: the three amendments are in away-spec.md on main.
-- [ ] Commit the six review files (review.*.md) at the repo root — the
+- [x] Commit the six review files (review.*.md) at the repo root — the
       .prompts/ archives reference them.
   Done when: `git status` no longer lists review.*.md as untracked.
 - [ ] Elevated `away enable`: registering the scheduled task needs admin;
