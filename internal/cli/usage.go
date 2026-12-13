@@ -25,13 +25,20 @@ Scheduling jobs:
   away prune [--older-than <duration>] [--dry-run]
 
 Checking state:
-  away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]
+  away list [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]
+      running = active and currently executing (run marker set);
+      scheduled = active, waiting for the next idle window; the
+      'active' filter shows both groups.
   away status
   away logs <id>
 
 Controlling runs:
   away cancel <id> | <dir> <target> | -i [-t <duration>]
-  away remove [--rejected] [--cancelled] [--active | --all]
+  away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
+      --running removes active jobs with a run marker whose PID is
+      dead (stale markers after a crash); a marker with a live PID is
+      refused — cancel the run first. --scheduled removes active jobs
+      without a marker; --active means both.
   away stop
 
 Task Scheduler:
