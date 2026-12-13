@@ -26,6 +26,13 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   every delegation, done without asking the owner and without mentioning it —
   the owner never needs to request it or approve it.
 
+## Roster upkeep (owner, 2026-12-13)
+
+- An agent that is out of credits, tokens or quota comes off the active roster
+  at once: move it to the "Suspended" section of `roster.md` with the reason and
+  when to retry. Do not spawn suspended agents. Move one back once a small test
+  call succeeds.
+
 ## Proposal review strategy (owner, 2026-12-13, general)
 
 - Every formulated openspec proposal gets a fresh-context agent review before
