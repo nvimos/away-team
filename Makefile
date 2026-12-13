@@ -18,7 +18,12 @@ build: vet
 
 install: build
 	@mkdir -p "$(BIN_DIR)"
-	@cp away$(GOEXE) "$(BINARY)"
+	@if ! cp away$(GOEXE) "$(BINARY)" 2>/dev/null; then \
+	  old="$$(mktemp -d -t away-old.XXXXXX)"; \
+	  mv "$(BINARY)" "$$old/"; \
+	  echo ">> in use, moved old binary to $$old (safe to delete later)"; \
+	  cp away$(GOEXE) "$(BINARY)"; \
+	fi
 	@echo ">> installed $(BINARY)"
 
 test:
