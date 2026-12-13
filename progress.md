@@ -319,4 +319,4 @@ above) — no archive copy was made before the overwrite. Note: `CLAUDE.md` itse
 rules file, present at 10:55) is absent from the whole tree as of 10:59 (searched
 `~/ws` depth 3); its rules survive in `agent-swarm.md` §8 and §7 of this file. Restoring it is
 the PM's call once single-PM ownership is picked.
-| 2026-12-13 ~00:30 | remove builder (D40/D41: away remove + list dir colors) | vibe -p (Mistral, headless) | process-7159fa2b8f53-18d18a10b0284603a89c4cfb | running on PR-remove (worktree ../nvimos-away-team-remove) |
+| 2026-12-13 ~00:30 | remove builder (D40/D41: away remove + list dir colors) | vibe -p (Mistral, headless) | process-7159fa2b8f53-18d18a10b0284603a89c4cfb | **done** — 3 commits (08f1877…177e846) on PR-remove: store.Delete, away remove with state flags + running-job guard, FNV-1a dir-hash color ladder (truecolor/256/16/mono, NO_COLOR, non-TTY off). Also fixed the pre-existing stale active(1) test expectations. PM-verified (vet, tests, live smoke on the real store); merged --no-ff; make install run. |
