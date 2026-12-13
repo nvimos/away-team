@@ -73,7 +73,7 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	lk, err := guard.AcquireLock("tick")
 	if err != nil {
 		if errors.Is(err, store.ErrLockBusy) {
-			fmt.Fprintf(errw, "already running (pid %s)\n", holderPID(dir))
+			fmt.Fprintf(errw, "already running (pid %s)\n", holderPID(dir, "tick"))
 			return ExitRejected
 		}
 		fmt.Fprintf(errw, "away tick-all: %v\n", err)
@@ -170,10 +170,11 @@ func (fakeAllowPower) Status() (job.PowerStatus, error) {
 	return job.PowerStatus{OnAC: true}, nil
 }
 
-// holderPID reads the pid from tick.lock's metadata for the refusal message.
-// Best effort: "unknown" when unreadable.
-func holderPID(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, "tick.lock"))
+// holderPID reads the pid from a lock file's metadata for the refusal
+// message. Best effort: "unknown" when unreadable (e.g. the holder
+// keeps the file open exclusively on Windows).
+func holderPID(dir, lockName string) string {
+	data, err := os.ReadFile(filepath.Join(dir, lockName+".lock"))
 	if err != nil {
 		return "unknown"
 	}

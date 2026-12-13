@@ -7,16 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"time"
 
 	"away/internal/args"
 	"away/internal/log"
+	"away/internal/pathutil"
+	"away/internal/runlock"
 	"away/internal/store"
 	"away/internal/tick"
 )
 
 func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("run", withHelp(args.Spec{}), argv, "away run <id>", errw)
+	res := parseSub("run", withHelp(args.Spec{
+		Longs: map[string]args.Arity{"wait": args.NoArg},
+	}), argv, "away run <id>", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -24,8 +30,9 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		printHelp(out)
 		return ExitOK
 	}
-	if len(res.Args) != 1 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: away run <id>")
+	wait := res.Bool("wait")
+	if len(res.Args) != 1 {
+		fmt.Fprintln(errw, "usage: away run <id> [--wait]")
 		return ExitUsage
 	}
 	dir, err := stateDir(cfg)
@@ -43,12 +50,45 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		fmt.Fprintf(errw, "away run: %v\n", err)
 		return ExitRejected
 	}
-	// Same lock as tick-all: one run at a time.
+	// Background by default (owner, 2026-12-13): the shell comes back
+	// immediately; a detached child does the waiting. --wait (or the
+	// AWAY_RUN_CHILD marker set by the re-exec below) keeps the
+	// foreground, blocking behaviour.
+	if !wait && os.Getenv("AWAY_RUN_CHILD") == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(errw, "away run: %v\n", err)
+			return ExitRejected
+		}
+		var pid int
+		if cfg.BackgroundRun != nil {
+			pid, err = cfg.BackgroundRun(j.ID)
+		} else {
+			cmd := exec.Command(exe, "run", j.ID, "--wait")
+			cmd.Env = append(os.Environ(), "AWAY_RUN_CHILD=1")
+			detach(cmd)
+			err = cmd.Start()
+			if err == nil {
+				pid = cmd.Process.Pid
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(errw, "away run: cannot start background run: %v\n", err)
+			return ExitRejected
+		}
+		fmt.Fprintf(out, "away run: %s started in background (pid %d); \"away list\" shows the outcome\n", j.ID, pid)
+		return ExitOK
+	}
+	// Per-project lock (owner, 2026-12-13): one run at a time per job
+	// folder; unrelated folders run concurrently. The tick supervisor
+	// takes the same lock for its pick (tick.runOne), so a scheduled
+	// run and a manual run in one folder never overlap.
+	lockName := runlock.Name(j.Dir)
 	guard := &store.Store{Dir: dir, LockTimeout: 100 * time.Millisecond}
-	lk, err := guard.AcquireLock("tick")
+	lk, err := guard.AcquireLock(lockName)
 	if err != nil {
 		if errors.Is(err, store.ErrLockBusy) {
-			fmt.Fprintf(errw, "away run: busy, tick-all or another run is active (pid %s)\n", holderPID(dir))
+			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), holderPID(dir, lockName))
 			return ExitRejected
 		}
 		fmt.Fprintf(errw, "away run: %v\n", err)

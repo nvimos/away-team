@@ -12,6 +12,7 @@ import (
 // decides about the gates (nil Idle and Power mean none). ran is false when
 // the job was not started: not runnable, unreachable, or gated.
 func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.Job, err error) {
+	opts.HoldsFolderLock = true // the away-run caller holds the per-folder lock
 	run := opts.Runner
 	if run == nil {
 		run = RealRun

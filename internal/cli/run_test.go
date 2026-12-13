@@ -31,6 +31,7 @@ func TestRunByID(t *testing.T) {
 		code := Main(Config{StateDir: state, Stdout: &b, Stderr: &b, Args: args})
 		return code, b.String()
 	}
+	t.Setenv("AWAY_RUN_CHILD", "1") // these assertions want the blocking path
 	if code, out := call("run", added.ID); code != ExitOK || !strings.Contains(out, "ran "+added.ID+" done") {
 		t.Fatalf("code %d, output %q", code, out)
 	}
@@ -39,5 +40,40 @@ func TestRunByID(t *testing.T) {
 	}
 	if code, _ := call("run"); code != ExitUsage {
 		t.Fatalf("missing id: code %d", code)
+	}
+}
+
+// TestRunBackgroundsByDefault (owner, 2026-12-13): plain `away run <id>`
+// spawns a detached child and returns immediately; --wait blocks.
+func TestRunBackgroundsByDefault(t *testing.T) {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make not on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("work:\n\t@echo remaining work = no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spawnedID string
+	var out bytes.Buffer
+	code := Main(Config{
+		StateDir: state, Stdout: &out, Stderr: &out, Args: []string{"run", added.ID},
+		BackgroundRun: func(id string) (int, error) { spawnedID = id; return 4242, nil },
+	})
+	if code != ExitOK {
+		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+	if spawnedID != added.ID {
+		t.Fatalf("spawned id %q, want %q", spawnedID, added.ID)
+	}
+	for _, want := range []string{"started in background", "pid 4242"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %q", want, out.String())
+		}
 	}
 }

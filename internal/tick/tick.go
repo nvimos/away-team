@@ -71,6 +71,7 @@ import (
 
 	"away/internal/idle"
 	"away/internal/job"
+	"away/internal/runlock"
 	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
@@ -209,6 +210,11 @@ type Options struct {
 	// StopPoll overrides the stop-side polling cadence during a run
 	// (battery + activity monitors, stop.go); <= 0 means StopPoll.
 	StopPoll time.Duration
+	// HoldsFolderLock marks the RunOne path: its caller (away run)
+	// already holds the per-project run lock for the job folder, so
+	// runOne must not acquire it again. The supervisor loop leaves it
+	// false and takes the lock per run.
+	HoldsFolderLock bool
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -430,6 +436,22 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		if !allowed {
 			return true, false, nil // battery floor: stop the cycle
 		}
+	}
+
+	// Per-project run lock (owner, 2026-12-13): one make run at a time
+	// per job folder. A manual `away run` in this folder holds the
+	// lock, so the supervisor skips the job this cycle instead of
+	// double-running make in one directory. RunOne's caller already
+	// holds the lock (HoldsFolderLock), so the manual path never
+	// re-acquires against itself.
+	if !opts.HoldsFolderLock {
+		guard := &store.Store{Dir: opts.Store.Dir, LockTimeout: time.Millisecond}
+		flk, ferr := guard.AcquireLock(runlock.Name(j.Dir))
+		if ferr != nil {
+			opts.logf("run_busy", j.ID, job.KV{Key: "reason", Value: "another run in this folder is active"})
+			return false, false, nil
+		}
+		defer func() { _ = flk.Release() }()
 	}
 
 	// Crash marker before the run (§6.2); cleared after. The marker
