@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"away/internal/job"
+	"away/internal/pathutil"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -120,6 +121,24 @@ func writeMakefile(t *testing.T) {
 func writeRemainingMakefile(t *testing.T) {
 	t.Helper()
 	if err := os.WriteFile("Makefile", []byte("all:\n\t@echo hi\n\nremaining:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeResumeMakefile writes a Makefile satisfying the resume contract:
+// literal, variable-free `away-resume` and `away-remaining` rules.
+func writeResumeMakefile(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile("Makefile", []byte("all:\n\t@echo hi\n\naway-resume:\n\t@echo hi\n\naway-remaining:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// insertJob writes a job record straight into the store (used to stage
+// pre-existing away-resume jobs for the duplicate guard).
+func insertJob(t *testing.T, st *store.Store, j job.Job) {
+	t.Helper()
+	if _, _, err := st.Add(j); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -699,4 +718,186 @@ func splitLines(s string) []string {
 		out = append(out, s[start:])
 	}
 	return out
+}
+
+// --- resume-contract admission (away-agent-tasks proposal, lane R2) ---
+
+// resumeActive stages an existing away-resume job for the current
+// working directory (admit normalizes the folder before comparing).
+func resumeActive(t *testing.T, st *store.Store, state job.State) {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := pathutil.Normalize(wd)
+	if err != nil {
+		dir = wd
+	}
+	insertJob(t, st, job.Job{
+		ID:     "abc123",
+		Dir:    dir,
+		Target: "away-resume",
+		State:  state,
+	})
+}
+
+// TestAddResumeMissingAwayRemainingRejects: adding away-resume without a
+// literal, column-0 `away-remaining:` rule in the Makefile set is a
+// rejection naming the missing target.
+func TestAddResumeMissingAwayRemainingRejects(t *testing.T) {
+	st := admitFixture(t)
+	writeMakefile(t)
+	// Guard-before-seeding: the rejection must happen before any
+	// seeding run is attempted.
+	stubRemaining(t, func(_ context.Context, opts runner.Options) (runner.RunResult, error) {
+		t.Errorf("seeding run invoked for target %q before the literal-rule guard", opts.Target)
+		return runner.RunResult{}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+	if !strings.Contains(errw.String(), "away-remaining") {
+		t.Fatalf("stderr = %q, want a rejection naming away-remaining", errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateRejected {
+		t.Fatalf("store = %+v, want one rejected record", jobs)
+	}
+}
+
+// TestAddResumeSeedsCountFromAwayRemaining: with the contract rules
+// present, the count is seeded by running away-remaining (never the job
+// target itself) under the D37 cap; timeout/failure stays count-less,
+// never a rejection.
+func TestAddResumeSeedsCountFromAwayRemaining(t *testing.T) {
+	cases := []struct {
+		name  string
+		res   runner.RunResult
+		err   error
+		count *int
+	}{
+		{"counted", func() runner.RunResult { c := 7; return runner.RunResult{Remaining: "yes", Count: &c} }(), nil, func() *int { c := 7; return &c }()},
+		{"cap kill", runner.RunResult{Killed: true, KilledBy: runner.KilledByCap}, nil, nil},
+		{"nonzero exit", runner.RunResult{ExitCode: 2}, nil, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := admitFixture(t)
+			writeResumeMakefile(t)
+			stubRemaining(t, func(_ context.Context, opts runner.Options) (runner.RunResult, error) {
+				if opts.Target != "away-remaining" {
+					t.Errorf("seeding target = %q, want away-remaining", opts.Target)
+				}
+				return tc.res, tc.err
+			})
+			code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+			if code != ExitOK {
+				t.Fatalf("exit = %d, want accepted (stderr: %s)", code, errw.String())
+			}
+			jobs, _ := st.Load()
+			if len(jobs) != 1 || jobs[0].State != job.StateActive {
+				t.Fatalf("store = %+v, want one active job", jobs)
+			}
+			if tc.count == nil && jobs[0].LastCount != nil {
+				t.Fatalf("last_count = %v, want nil (count-less)", *jobs[0].LastCount)
+			}
+			if tc.count != nil && (jobs[0].LastCount == nil || *jobs[0].LastCount != *tc.count) {
+				t.Fatalf("last_count = %v, want %d", jobs[0].LastCount, *tc.count)
+			}
+		})
+	}
+}
+
+// TestAddResumeDuplicateActiveRefused: a second active away-resume for
+// the same dir is refused (a stalled one counts as active too).
+func TestAddResumeDuplicateActiveRefused(t *testing.T) {
+	for _, state := range []job.State{job.StateActive, job.StateStalled, job.StateBlocked} {
+		t.Run(string(state), func(t *testing.T) {
+			st := admitFixture(t)
+			writeResumeMakefile(t)
+			resumeActive(t, st, state)
+			stubRemaining(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+				return runner.RunResult{}, nil
+			})
+			code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+			if code != ExitRejected {
+				t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+			}
+			if !strings.Contains(errw.String(), "already "+string(state)) {
+				t.Fatalf("stderr = %q, want a duplicate-active refusal", errw.String())
+			}
+		})
+	}
+}
+
+// TestAddResumeDuplicateCaseFoldedRefused: the per-folder guard matches
+// directories case-insensitively (pathutil.EqualFold), like the rest of
+// the CLI; a stored dir differing only in case still blocks the add.
+func TestAddResumeDuplicateCaseFoldedRefused(t *testing.T) {
+	st := admitFixture(t)
+	writeResumeMakefile(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := pathutil.Normalize(wd)
+	if err != nil {
+		dir = wd
+	}
+	insertJob(t, st, job.Job{
+		ID:     "abc123",
+		Dir:    strings.ToUpper(dir[:1]) + dir[1:],
+		Target: "away-resume",
+		State:  job.StateActive,
+	})
+	stubRemaining(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
+	}
+}
+
+// TestAddResumeTerminalDoesNotBlock: a done (or cancelled) away-resume
+// job in the same folder does not block a fresh add.
+func TestAddResumeTerminalDoesNotBlock(t *testing.T) {
+	for _, state := range []job.State{job.StateDone, job.StateCancelled, job.StateFailed, job.StateRejected} {
+		t.Run(string(state), func(t *testing.T) {
+			st := admitFixture(t)
+			writeResumeMakefile(t)
+			resumeActive(t, st, state)
+			count := 1
+			stubRemaining(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+				return runner.RunResult{Remaining: "yes", Count: &count}, nil
+			})
+			code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+			if code != ExitOK {
+				t.Fatalf("exit = %d, want accepted (stderr: %s)", code, errw.String())
+			}
+		})
+	}
+}
+
+// TestAddOtherTargetsKeepRemainingSeeding: only away-resume gets the
+// contract admission; other targets keep today's behaviour — seeding
+// from a literal `remaining` rule, and an away-remaining rule alone
+// neither seeds nor triggers a run.
+func TestAddOtherTargetsKeepRemainingSeeding(t *testing.T) {
+	st := admitFixture(t)
+	writeResumeMakefile(t)
+	stubRemaining(t, func(_ context.Context, opts runner.Options) (runner.RunResult, error) {
+		t.Errorf("seeding run invoked for target %q", opts.Target)
+		return runner.RunResult{}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].LastCount != nil {
+		t.Fatalf("store = %+v, want one accepted count-less job", jobs)
+	}
 }
