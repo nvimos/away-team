@@ -73,6 +73,7 @@ away prune [--older-than <duration>] [--dry-run]
 away stop
 away logs <id>
 away run <id>
+away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
 away list --json
 away tick-all                       (internal, called by the scheduled task)
 ```
@@ -102,6 +103,14 @@ Rules:
 - The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`, `remove`, `run`. Otherwise it is a make target and away treats the invocation as `add`.
 - Make-program prefix (owner, 2026-12-13): a leading `make` or `gmake` first argument is stripped and the rest routed as if typed directly, so `away make away-resume wet=1` and `away gmake list` work. Only a literal first argument is stripped; `away add make foo` keeps `make` as a positional. Bare `away make` falls through to the bare-invocation behaviour.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C).
+
+GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
+- Short options bundle: `-jwf` == `-j -w -f`. A bundled short option that takes a value consumes the rest of the bundle as the value (`-j5`), or the next argv element when it ends the bundle (`-j 5`).
+- Long options take `--name=value` and `--name value`.
+- Negation: for every boolean (no-argument) long option `--name`, `--no-name` is accepted and marks the option negated. Negation is long-only (`-no-json` is a short-bundle error).
+- `--` terminates option parsing; everything after it is positional.
+- A bare `=` is only special after an option name: a positional containing `=` (e.g. `wet=1`) passes through verbatim. `-` alone is a positional.
+- Unknown options are usage errors naming the offending option, exit 2; nothing runs.
 
 `away run <id>` runs one `active` or `blocked` job now, in the foreground (owner, 2026-12-13):
 - No idle or battery gate, at the start or during the run: the user asked for it. The job's time cap and the outcome rules of sections 5 and 6 apply unchanged.
@@ -186,7 +195,7 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - `active`: accepted, has remaining work.
 - `blocked`: unreachable folder or make binary at tick time (consumes no stall ticks, not failed).
 - `done`: probe reported `remaining work=no`.
-- `stalled`: count has not decreased for 3 consecutive completed runs (or 3 consecutive completed runs ending `yes` when the count is unknown), or 3 consecutive cap-kills with no completed run in between (reason `cap-loop`).
+- `stalled`: the D38 no-progress conjunction held for 3 consecutive completed runs — the retained probe output hash was identical across them, the answer was never `no`, and the remaining-work count did not decrease (when the count is unknown, 3 consecutive runs ending `yes` with identical output) — or 3 consecutive cap-kills with no completed run in between (reason `cap-loop`). A run ending `no` or exiting nonzero resets the streak; killed and unknown-status runs neither extend nor reset it. `stall ticks` stays the persisted per-job bookkeeping; the trip itself is owned by the hash streak.
 - `failed`: run exited nonzero, or 3 consecutive infra errors.
 - `cancelled`: user cancelled.
 - `rejected`: failed admission.
