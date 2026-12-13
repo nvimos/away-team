@@ -168,7 +168,7 @@ deletes or rewrites other boxes.
   section 10 wording updated in the same commit; tests pin the offset format
   and the mixed-format parsing. `jobs.json` storage stays UTC (D14);
   per-run log filenames are out of scope.
-- [ ] List the available run logs: `away logs -l [<id>]` and
+- [x] List the available run logs: `away logs -l [<id>]` and
       `away list --logs` (TASK-330, priority high).
   Done when: both forms list retained files under
   `<state dir>/logs/<job id>/` newest-first as `<filename>  <bytes>`,
@@ -183,6 +183,8 @@ deletes or rewrites other boxes.
   no index = latest, `-1` = one before it), clamping to the oldest log
   past the end and printing the effective index (`away logs: showing
   -<k>`) to stderr after the log output whenever an index was given.
+  Done (merge bed69a5): review subq VERDICT merge (minors fixed
+  2ecaa95), verifier iceman PASS 6/6, installed v1.0.0-dev-gbed69a5.
 - [ ] Run-log header: resolved `make`/`sh` provenance instead of the
       full PATH (TASK-331, priority high).
   Done when: new headers record the resolved make/sh paths actually used
