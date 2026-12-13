@@ -34,10 +34,10 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | Agent | Backend | Strengths | Watch out |
 |---|---|---|---|
 | `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
-| `google/gemini-3-flash-preview` | opencode | fast confirmation pass | re-raises already-settled findings; verify its citations against the actual files |
 | `google/gemini-3.5-flash-lite` | opencode | completed a spec fold unattended | hit a per-minute token quota (250k input tokens); weak section retention — dropped sections 12–14 |
-| `google/gemini-flash-latest` | opencode | good structural reviews (interface freezing) | stalled on "high demand" rate limits mid-task (2026-12-12); killed and swapped |
-| `ask-gemini` shim | aichat (gemini, `%APPDATA%/aichat/config.yaml`) | one-shot Q&A / diff review from Git Bash (`ask-gemini "prompt"`, stdin supported) | the aichat binary is not on the Git Bash PATH — resolves via `pwsh -command woot`; single-turn, no file tools |
+| `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reviews so far | free limit reached 2026-12-13, answered again the same evening |
+| `opencode/mimo-v2.6-flash-free` | opencode | used as verifier | free limit reached 2026-12-13, answered again the same evening |
+| `ask-gemini` shim | aichat (gemini, `%APPDATA%/aichat/config.yaml`) | one-shot Q&A / diff review from Git Bash (`ask-gemini "prompt"`, stdin supported) | DOWN 2026-12-13: `aichat` not found from pwsh either; the aichat binary is not on the Git Bash PATH — resolves via `pwsh -command woot`; single-turn, no file tools |
 | `ask-claude` shim | claude print mode | one-shot Q&A from Git Bash | same single-turn limits |
 
 ## Claude subagents (owner, 2026-12-13)
@@ -50,22 +50,25 @@ want a non-Claude model.
 ## Suspended (out of credits or quota: do not spawn)
 
 Move an agent here as soon as a spawn fails on credits or quota, and back once a
-small test call succeeds after the retry date.
+small test call succeeds after the retry date. `make agents-up` makes that test
+call to every agent in this file and records it in `roster-events.tsv`; a hello
+shows that the agent answers, not how much quota it has left.
 
 | Agent | Backend | Since | Why | Back when |
 |---|---|---|---|---|
 | `vibe -p` (another Vibe instance, default model; working directory via `VIBE_CWD`, there is NO `--cwd` flag) | Vibe CLI headless | 2026-12-13 | HTTP 402 Vibe budget exhausted | the budget resets (date unknown) |
-| `opencode/deepseek-v4.1-flash-free` (best Windows/Go reviews so far) | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
-| `opencode/mimo-v2.6-flash-free` | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
-| `opencode/hy4-flash-free` | opencode | 2026-12-13 | free limit reached (test call) | 2026-12-14 |
-| `google/gemini-flash-latest` | opencode | 2026-12-13 | daily limit, 20 requests | 2026-12-14 ~09:00 |
+| `google/gemini-3-flash-preview` | opencode | 2026-12-13 20:32 | daily quota 20/day exceeded as stacked-help reviewer (0 output); retry in ~12.5h per Google message | ~2026-12-14 09:00 |
+| `google/gemini-flash-latest` | opencode | 2026-12-13 20:33 | daily quota 20/day exceeded as fallback stacked-help reviewer (0 output; underlying model gemini-3.8-flash); retry in ~12.5h per Google message | ~2026-12-14 09:00 |
+| `opencode/nemotron-3.5-lightning-free` | opencode | 2026-12-13 20:35 | free usage limit reached as stacked-help verifier (0 output; hello-test ok at 20:09 did not predict task quota) | unknown — test call before reuse |
 
 ## On call (untested here, from the opencode model list)
 
 `opencode/flint-v1.1-free`, `opencode/hy4-flash-free`,
-`opencode/nemotron-3.5-lightning-free`, `opencode/nemotron-3.5-super-vl-free`,
+`opencode/nemotron-3.5-super-vl-free`,
 `opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`,
 `opencode/iceman-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
+All answered a hello on 2026-12-13 except `seaglass-alpha-free` and `tidepool-alpha-free`
+(model unavailable).
 
 ## Poor work / do not use
 
@@ -85,6 +88,9 @@ small test call succeeds after the retry date.
 | 2026-12-13 | `opencode/deepseek-v4.1-flash-free` | free limit reached; list-dot and run-logs code reviews got 0 output | 2026-12-14; both moved to muse-ember |
 | 2026-12-13 | `opencode/mimo-v2.6-flash-free` | free limit reached, verifier got 0 output | 2026-12-14 |
 | 2026-12-13 | `vibe -p` | HTTP 402 Vibe budget exhausted | when the budget resets |
+| 2026-12-13 | `google/gemini-3-flash-preview` | daily 20/day quota as stacked-help reviewer (PID 14508, 0 output; Google retry in ~12.5h) | ~2026-12-14 09:00 |
+| 2026-12-13 | `google/gemini-flash-latest` | daily 20/day quota as fallback stacked-help reviewer (PID 17920, 0 output; Google retry in ~12.5h) | ~2026-12-14 09:00 |
+| 2026-12-13 | `opencode/nemotron-3.5-lightning-free` | free usage limit as stacked-help verifier (PID 21312, 0 output) | test call before reuse |
 
 ## Evaluation notes (append as we go)
 

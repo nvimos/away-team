@@ -14,3 +14,24 @@ time	agent	event	window	retry_at	detail
 2026-12-13 ~14:31	opencode/nemotron-3.5-lightning-free	ok			test call
 2026-12-13 ~14:31	opencode/hy4-flash-free	suspend	unknown	2026-12-14	free limit reached on test call
 2026-12-13 ~14:45	google/gemini-flash-latest	suspend	day	2026-12-14 ~09:00	20 requests per day (model gemini-3.8-flash), retry in 18h19m
+2026-12-13 20:08	opencode/muse-ember-1.1-free	ok			test call
+2026-12-13 20:08	google/gemini-3-flash-preview	ok			test call
+2026-12-13 20:09	google/gemini-3.5-flash-lite	ok			test call
+2026-12-13 20:09	claude/haiku	ok			test call
+2026-12-13 20:09	opencode/deepseek-v4.1-flash-free	resume			test call
+2026-12-13 20:09	opencode/mimo-v2.6-flash-free	resume			test call
+2026-12-13 20:09	vibe	suspend	unknown		Vibe budget exhausted.
+2026-12-13 20:09	opencode/hy4-flash-free	resume			test call
+2026-12-13 20:09	opencode/nemotron-3.5-lightning-free	ok			test call
+2026-12-13 20:09	opencode/flint-v1.1-free	ok			test call
+2026-12-13 20:09	opencode/nemotron-3.5-super-vl-free	ok			test call
+2026-12-13 20:09	opencode/subq-savant-1.4-free	ok			test call
+2026-12-13 20:09	opencode/iceman-free	ok			test call
+2026-12-13 20:09	google/gemini-flash-latest	resume			test call
+2026-12-13 20:10	google/gemini-3.5-flash-lite	ok			test call
+2026-12-13 20:10	google/gemini-3-flash-preview	ok			test call
+2026-12-13 20:11	google/gemini-flash-latest	ok			test call
+2026-12-13 20:11	opencode/muse-ember-1.1-free	ok			test call
+2026-12-13 20:32	google/gemini-3-flash-preview	suspend	day	~2026-12-14 09:00	Daily 20/day quota exceeded as stacked-help reviewer (PID 14508, exit 1, 0 output); Google says retry in ~12.5h.
+2026-12-13 20:33	google/gemini-flash-latest	suspend	day	~2026-12-14 09:00	Daily 20/day quota exceeded as fallback stacked-help reviewer (PID 17920, exit 1, 0 output); Google says retry in ~12.5h.
+2026-12-13 20:35	opencode/nemotron-3.5-lightning-free	suspend	unknown	unknown	Free usage limit reached as stacked-help verifier (PID 21312, exit 1, 0 output).

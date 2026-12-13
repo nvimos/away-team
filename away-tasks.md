@@ -132,3 +132,35 @@ deletes or rewrites other boxes.
       nvimos-meta/openspec/changes/away-terminate).
   Done when: proposal implemented, reviewed, merged.
   > CLAIMED by the Claude Code session. Resume agents: skip.
+- [x] Stacked help, TASK-328 (openspec:
+      nvimos-meta/openspec/changes/away-stacked-help). Built, uncommitted.
+  Done when: committed on a PR- branch, cross-model review and separate
+      verifier done, findings fixed, merged.
+  > CLAIMED by the Claude Code session. Resume agents: skip.
+  Done (merge 70b4154, gofmt fix 6627c41): review by muse-ember VERDICT
+  merge (0 blockers, 5 minors — gofmt fixed, 4 edge-form minors grouped
+  in their own task below); verifier flint PASS 7/7; installed
+  v1.0.0-dev-g70b4154. Archives: .prompts/2026-12-13-2032..2036-*.md.
+- [ ] `away.log` timestamps in the local UTC offset, not `Z` (TASK-329).
+  Done when: every line in `%LOCALAPPDATA%\away\away.log` reads local
+  wall-clock time with the machine's UTC offset at that instant
+  (e.g. `2026-12-13T14:05:11.123+01:00` in Norway in winter, `+02:00`
+  in summer; offset only, no zone name; non-hour offsets such as
+  `+05:30` preserved; evaluated per line so a DST change mid-file
+  changes the suffix) instead of UTC `Z`; the `internal/log` parser
+  still reads legacy `Z` lines, so mixed old/new files and retained
+  rotations parse and `away list -v` durations are unchanged; spec
+  section 10 wording updated in the same commit; tests pin the offset format
+  and the mixed-format parsing. `jobs.json` storage stays UTC (D14);
+  per-run log filenames are out of scope.
+- [ ] Stacked-help edge-form minors from the TASK-328 review
+      (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
+      gofmt minor already fixed in 6627c41).
+  Done when: the four edge inconsistencies are each either fixed or
+  pinned as intended by a test and the spec section 3 wording — `--hel`
+  prefix works top-level but not after a subcommand/section;
+  `-v -h` prints the version and `--verbose -h` answers `no more help
+  for "add"` while `-vh`/`-h -v` stack; a second `help` word is ignored
+  (`help help` shows level 1); unknown flags and `--` inside a help
+  invocation are swallowed or named as commands (`-h --wat`, `-h -V`,
+  `list -- -h`).
