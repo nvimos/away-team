@@ -24,7 +24,7 @@ deletes or rewrites other boxes.
 - [x] Commit the six review files (review.*.md) at the repo root — the
       .prompts/ archives reference them.
   Done when: `git status` no longer lists review.*.md as untracked.
-- [ ] Elevated `away enable`: registering the scheduled task needs admin;
+- [x] Elevated `away enable`: registering the scheduled task needs admin;
       add an elevation path (e.g. PowerShell Start-Process -Verb RunAs)
       with a clear message when elevation is declined.
   Done when: `away enable` succeeds on a non-admin shell or prints an
