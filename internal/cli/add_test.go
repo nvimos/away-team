@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"away/internal/job"
@@ -15,22 +17,49 @@ import (
 	"away/internal/store"
 )
 
-// fakeMakePath builds the runner package's fakemake stand-in as "make" in a
-// fresh dir and prepends that dir to PATH, so admission's target check and
+// fakeMakePath prepends the dir holding the runner package's fakemake, built
+// as "make", to PATH, so admission's target check and
 // remaining-seeding run all run against it. Behaviour is driven per test
 // through environment variables (see the fakemake header).
 func fakeMakePath(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "make")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
+	bin := buildFake(t, "make", "away/internal/runner/testdata/fakemake")
+	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// fakeBin builds the fakemake stand-in once per test run; TestMain removes it.
+var fakeBin struct {
+	sync.Once
+	dir, path string
+	err       error
+}
+
+func buildFake(t *testing.T, name, pkg string) string {
+	t.Helper()
+	fakeBin.Do(func() {
+		if fakeBin.dir, fakeBin.err = os.MkdirTemp("", "fakemake"); fakeBin.err != nil {
+			return
+		}
+		fakeBin.path = filepath.Join(fakeBin.dir, name)
+		if runtime.GOOS == "windows" {
+			fakeBin.path += ".exe"
+		}
+		if out, err := exec.Command("go", "build", "-o", fakeBin.path, pkg).CombinedOutput(); err != nil {
+			fakeBin.err = fmt.Errorf("%v\n%s", err, out)
+		}
+	})
+	if fakeBin.err != nil {
+		t.Fatalf("build fakemake: %v", fakeBin.err)
 	}
-	cmd := exec.Command("go", "build", "-o", bin, "away/internal/runner/testdata/fakemake")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build fakemake: %v\n%s", err, out)
+	return fakeBin.path
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if fakeBin.dir != "" {
+		_ = os.RemoveAll(fakeBin.dir)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	os.Exit(code)
 }
 
 // admitFixture chdirs into a fresh folder (away always runs in the job
