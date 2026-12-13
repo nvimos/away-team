@@ -81,3 +81,40 @@ func TestRunBackgroundsByDefault(t *testing.T) {
 		}
 	}
 }
+
+// TestRunBackgroundRefusesNonPickable: the background path refuses a
+// non-runnable job synchronously (exit != 0, no spawn) instead of
+// reporting success while the detached child dies silently
+// (review.d44d51.muse-ember-1.1-free.md blocker 1).
+func TestRunBackgroundRefusesNonPickable(t *testing.T) {
+	t.Setenv("AWAY_RUN_CHILD", "")
+	dir := t.TempDir()
+	state := t.TempDir()
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
+		for i := range cur {
+			if cur[i].ID == added.ID {
+				cur[i].State = job.StateDone
+			}
+		}
+		return cur, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	spawned := false
+	code := Main(Config{
+		StateDir: state, Stdout: &out, Stderr: &out, Args: []string{"run", added.ID},
+		BackgroundRun: func(string) (int, error) { spawned = true; return 1, nil },
+	})
+	if code != ExitRejected || spawned {
+		t.Fatalf("code %d, spawned %v, output %q", code, spawned, out.String())
+	}
+	if !strings.Contains(out.String(), "not started") || !strings.Contains(out.String(), string(job.StateDone)) {
+		t.Fatalf("missing refusal detail in %q", out.String())
+	}
+}

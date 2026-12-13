@@ -44,13 +44,30 @@ deletes or rewrites other boxes.
   > fail the iteration or substitute another roster member? Proposal is
   > committed in nvimos-meta; see that repo's
   > openspec/changes/agent-harness/proposal.md.
-- [ ] Cross-model review of the commits built without one: D44 run command
+- [x] Cross-model review of the commits built without one: D44 run command
       (5db6827, d1339e6) and the D45-D51 session (progress.md section 4).
   Done when: review.<lane>.<model>.md written; blockers fixed or added here
       as tasks.
-- [ ] Cross-model review of 249bb90 (hidden console for away run) and
+  Done (review.d44d51.muse-ember-1.1-free.md, VERDICT fix first): blocker 1
+  (background run reported success for a non-pickable job) fixed with a
+  parent-side pickable check + TestRunBackgroundRefusesNonPickable;
+  blocker 2 added below as its own task. Shoulds/nices remain in the
+  committed review file.
+- [x] Cross-model review of 249bb90 (hidden console for away run) and
       8cc8892 (make install moves a busy binary).
   Done when: review written; blockers fixed or added here as tasks.
+  Done (review.console-install.gemini-3-flash-preview.md, VERDICT fix
+  first, driven by two shoulds on 8cc8892): mktemp removed, busy binary
+  now renamed to $(BINARY).old in the same directory (rename of a busy
+  exe verified on Windows); 249bb90 verdict ok. Nices remain in the
+  review file.
+- [ ] Fix the lock-probe TOCTOU in background `away run`
+      (review.d44d51.muse-ember-1.1-free.md blocker 2).
+  Done when: the pre-background probe's check-then-release window is
+      closed (hold across the spawn with a lock handoff to the child, or
+      an equivalent design), so the synchronous busy refusal cannot be
+      bypassed by two concurrent runs or a racing supervisor tick; test
+      covers two concurrent background runs (exactly one runs).
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.

@@ -65,6 +65,8 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | 2026-12-12 | `google/gemini-3-flash-preview` | **daily** request quota (20/day) as wave-A reviewer, retry in ~19 h | 2026-12-13; wave-A review swapped to a vibe instance |
 | 2026-12-12 | `opencode/deepseek-v4.1-flash-free` | **daily** free limit reached at wave-B build start (0 output) | 2026-12-13; wave-B re-assigned to a vibe instance |
 | 2026-12-13 | `opencode/deepseek-v4.1-flash-free` | free limit reached; list-dot and run-logs code reviews got 0 output | 2026-12-14; both moved to muse-ember |
+| 2026-12-13 | `opencode/mimo-v2.6-flash-free` | free limit reached, verifier got 0 output | 2026-12-14 |
+| 2026-12-13 | `vibe -p` | HTTP 402 Vibe budget exhausted | when the budget resets |
 
 ## Evaluation notes (append as we go)
 
