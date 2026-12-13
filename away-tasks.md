@@ -185,8 +185,11 @@ deletes or rewrites other boxes.
   -<k>`) to stderr after the log output whenever an index was given.
   Done (merge bed69a5): review subq VERDICT merge (minors fixed
   2ecaa95), verifier iceman PASS 6/6, installed v1.0.0-dev-gbed69a5.
-- [ ] Run-log header: resolved `make`/`sh` provenance instead of the
+- [x] Run-log header: resolved `make`/`sh` provenance instead of the
       full PATH (TASK-331, priority high).
+  Done (merge 9745900): review subq VERDICT merge (git-relative
+  provenance tier fixed a9829ee), verifier iceman PASS 4/4, installed
+  v1.0.0-dev-g9745900; PM smoke header 285 bytes (was ~6.6 KB).
   Done when: new headers record the resolved make/sh paths actually used
   and no `path` field (header line < 1 KB regardless of inherited PATH);
   old logs still stream unchanged; spec section 3 updated in the same
