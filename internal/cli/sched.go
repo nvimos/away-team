@@ -37,8 +37,28 @@ func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	if err := s.Enable(); err != nil {
-		fmt.Fprintf(errw, "away enable: %v\n", err)
-		return ExitRejected
+		if !sched.IsAccessDenied(err) {
+			fmt.Fprintf(errw, "away enable: %v\n", err)
+			return ExitRejected
+		}
+		// Elevated path (owner request, 2026-12-13): registering the
+		// scheduled task needs administrator rights; retry through
+		// Start-Process -Verb RunAs with a clear message on decline.
+		fmt.Fprintln(errw, "away enable: registering the scheduled task needs administrator rights")
+		fmt.Fprintln(errw, "retrying in an elevated process (accept the User Account Control prompt)...")
+		elevator, canElevate := s.(interface{ ElevateEnable() error })
+		if !canElevate {
+			fmt.Fprintln(errw, "elevation is unavailable in this environment; re-run `away enable` from an administrator terminal")
+			return ExitRejected
+		}
+		if eerr := elevator.ElevateEnable(); eerr != nil {
+			fmt.Fprintf(errw, "away enable: %v\n", eerr)
+			fmt.Fprintln(errw, "if you declined the elevation prompt (or it timed out), re-run `away enable` from an administrator terminal")
+			return ExitRejected
+		}
+		fmt.Fprintln(out, "scheduled task registered via the elevated process (logon + every 15m): tick-all starts with the task")
+		fmt.Fprintln(out, WakeReminder)
+		return ExitOK
 	}
 	fmt.Fprintln(out, "scheduled task registered (logon + every 15m): tick-all starts with the task")
 	fmt.Fprintln(out, WakeReminder)
@@ -101,13 +121,29 @@ func runStatusTask(cfg Config, out io.Writer) {
 
 // stubScheduler is the cli test seam: a Scheduler that never touches
 // PowerShell. Enable/Disable succeed; Status reports a registered task.
+// The extra fields drive the elevated-enable path (Enable error, the
+// ElevateEnable outcome, and whether elevation was attempted).
 type stubScheduler struct {
 	status job.TaskStatus
 	err    error
+	// enableErr is Enable's error; when it is an access-denied error
+	// the cli retries through ElevateEnable (optional interface).
+	enableErr error
+	// elevateErr is ElevateEnable's error; elevateCalled is set true.
+	elevateErr    error
+	elevateCalled *bool
 }
 
-func (s stubScheduler) Enable() error  { return nil }
-func (s stubScheduler) Disable() error { return nil }
+func (s stubScheduler) Enable() error { return s.enableErr }
+func (s stubScheduler) Disable() error {
+	return nil
+}
+func (s stubScheduler) ElevateEnable() error {
+	if s.elevateCalled != nil {
+		*s.elevateCalled = true
+	}
+	return s.elevateErr
+}
 func (s stubScheduler) Status() (job.TaskStatus, error) {
 	return s.status, s.err
 }

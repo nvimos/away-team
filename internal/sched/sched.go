@@ -329,3 +329,41 @@ func userName() string {
 	}
 	return "user"
 }
+
+// IsAccessDenied reports whether err is the scheduled-task
+// registration failure from a non-admin shell (HRESULT 0x80070005,
+// "Access is denied"): the case the elevated retry covers.
+func IsAccessDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "access is denied") ||
+		strings.Contains(msg, "0x80070005")
+}
+
+// buildElevateScript re-runs `away enable` in an elevated process
+// (owner request, 2026-12-13): Start-Process -Verb RunAs shows the UAC
+// prompt; -Wait -PassThru surfaces the elevated child's exit code. A
+// declined prompt makes Start-Process throw, so PowerShell exits
+// nonzero and the caller sees the failure.
+func buildElevateScript(exe string) string {
+	return "$ErrorActionPreference = 'Stop'\n" +
+		"$p = Start-Process -FilePath " + quotePS(exe) +
+		" -ArgumentList 'enable' -Verb RunAs -Wait -PassThru\n" +
+		"exit $p.ExitCode\n"
+}
+
+// ElevateEnable registers the task through an elevated `away enable`
+// child process. The child prints into its own console window; the
+// parent only mirrors its exit code.
+func (t *Task) ElevateEnable() error {
+	exe, err := t.exe()
+	if err != nil {
+		return err
+	}
+	if _, err := t.run(context.Background(), buildElevateScript(exe)); err != nil {
+		return fmt.Errorf("sched: elevated registration did not complete: %w", err)
+	}
+	return nil
+}
