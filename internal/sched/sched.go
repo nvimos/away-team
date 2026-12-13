@@ -171,12 +171,16 @@ func (t *Task) Enable() error {
 }
 
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
-// when the task does not exist yet).
+// when the task does not exist yet). PS 5.1 exits 1 on a missing task
+// even with -ErrorAction SilentlyContinue, so the lookup is wrapped in
+// try/catch with -ErrorAction Stop: the catch is the "no task" case.
 func buildWakeReadScript(name string) string {
 	return `
 $ErrorActionPreference = 'Stop'
-$existing = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
+$existing = $null
+try { $existing = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction Stop } catch {}
 if ($existing) { Write-Output $existing.Settings.WakeToRun }
+exit 0
 `
 }
 
