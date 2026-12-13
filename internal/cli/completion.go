@@ -368,6 +368,9 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 			cands = append(cands, jobIDs(cfg)...)
 		case "completion":
 			cands = append(cands, "bash", "zsh", "pwsh")
+		case "config":
+			cands = append(cands, "get", "set")
+			cands = append(cands, configKeys...)
 		}
 	}
 	for _, c := range cands {

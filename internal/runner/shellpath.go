@@ -18,7 +18,13 @@ import (
 // WindowsApps. An environment that already has sh, or a machine with no
 // sh anywhere, is returned unchanged. Only the PATH make runs with is
 // adjusted: make owns the recipe-shell choice (SHELL := is respected).
-func withPOSIXShell(env []string) []string {
+func withPOSIXShell(env []string, toolConfig map[string][]string) []string {
+	// Config tier first (TASK-333): a configured sh puts its directory
+	// ahead of every other candidate — even ahead of a sh already on
+	// PATH. That precedence is what "config beats PATH" means here.
+	if hit := (toolpaths.Resolver{Config: toolConfig, Env: env, Exists: isFile}).LookupInConfig("sh"); hit != "" {
+		return prependPATHDir(env, filepath.Dir(hit))
+	}
 	at, path := -1, ""
 	programFiles := ""
 	for i, e := range env {
@@ -64,6 +70,21 @@ func withPOSIXShell(env []string) []string {
 		return out
 	}
 	return env
+}
+
+// prependPATHDir returns env with dir first on its PATH entry (the
+// entry's original name spelling is kept), or with a new PATH entry
+// appended when env has none.
+func prependPATHDir(env []string, dir string) []string {
+	for i, e := range env {
+		name, v, hasEq := strings.Cut(e, "=")
+		if hasEq && strings.EqualFold(name, "PATH") {
+			out := append([]string(nil), env...)
+			out[i] = name + "=" + dir + string(filepath.ListSeparator) + v
+			return out
+		}
+	}
+	return append(append([]string(nil), env...), "PATH="+dir)
 }
 
 func isFile(p string) bool {

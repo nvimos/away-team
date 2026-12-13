@@ -66,13 +66,31 @@ func TestWithPOSIXShell(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.env[0]
-			if got := withPOSIXShell(tc.env)[0]; got != tc.want {
+			if got := withPOSIXShell(tc.env, nil)[0]; got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 			if tc.env[0] != before {
 				t.Fatal("the caller's slice was changed")
 			}
 		})
+	}
+}
+
+// TestWithPOSIXShellConfigBeatsPATH pins review pin 3: a config-list sh
+// goes first on the child's PATH even when PATH already holds an sh.
+func TestWithPOSIXShellConfigBeatsPATH(t *testing.T) {
+	root := t.TempDir()
+	cfgBin := touch(t, root, "cfg", "sh.exe")
+	pathBin := touch(t, root, "onpath", "sh.exe")
+	env := []string{"PATH=" + pathBin}
+	got := withPOSIXShell(env, map[string][]string{"sh": {cfgBin}})
+	if want := "PATH=" + cfgBin + ";" + pathBin; got[0] != want {
+		t.Fatalf("config sh: got %q, want %q", got[0], want)
+	}
+	// A stale config entry never shadows a working PATH sh.
+	got = withPOSIXShell(env, map[string][]string{"sh": {filepath.Join(root, "gone")}})
+	if want := "PATH=" + pathBin; got[0] != want {
+		t.Fatalf("stale config entry: got %q, want unchanged %q", got[0], want)
 	}
 }
 

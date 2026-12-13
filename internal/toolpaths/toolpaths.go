@@ -239,6 +239,31 @@ func tryNameInPATH(tool string, exts []string, pathVal string, exists func(strin
 	return ""
 }
 
+// LookupInConfig returns the first hit in the config tier alone (tier
+// 1), or "" when no configured entry exists. The runner uses it for the
+// config-beats-PATH sh preference (TASK-333 review pin 3).
+func (r Resolver) LookupInConfig(tool string) string {
+	env := r.envList()
+	exists := r.exists()
+	exts := r.extensions(tool)
+	for _, entry := range r.Config[tool] {
+		p, ok := ExpandVars(entry, env)
+		if !ok || p == "" {
+			continue
+		}
+		if exists(p) {
+			return p
+		}
+		for _, ext := range exts {
+			cand := filepath.Join(p, tool+ext)
+			if exists(cand) {
+				return cand
+			}
+		}
+	}
+	return ""
+}
+
 // Lookup is the package-level convenience over a default Resolver.
 func Lookup(tool string, config map[string][]string, env []string) string {
 	return Resolver{Config: config, Env: env}.Lookup(tool)

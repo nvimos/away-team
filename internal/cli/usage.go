@@ -45,6 +45,26 @@ names the scheduled task's away when it is not this one.
                      never the run. Usage errors exit 2 and touch
                      nothing.
 `,
+	"config": `away config
+away config get tools.sh
+away config set tools.sh <path>
+away config set tools.sh +<path>
+
+Manages the tool search lists in <state dir>/config.json (schema 1):
+one list per tool — tools.sh, tools.make, tools.pwsh,
+tools.powershell, tools.cmd. Entries are executable paths or
+directories, stored verbatim (%VAR% expands at lookup time). Search
+order per tool: this config list, then PATH, then the built-in known
+locations; first existing executable wins.
+
+Bare away config writes the file seeded with the built-in defaults
+when it is missing, then prints the effective config JSON. get prints
+one tool's effective list. set replaces the list with one path; a
++path value appends. Output is exactly what was stored. Unknown keys
+and malformed invocations exit 2. A corrupt config file exits 1 here
+and is never reset; every other command then falls back to PATH +
+built-ins and logs config_unusable once.
+`,
 	"completion": `away completion [bash|zsh|pwsh] [-i] [-y]
 
 Prints completion code for the detected shell; the argument overrides

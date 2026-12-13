@@ -103,7 +103,7 @@ List output format (owner, 2026-12-13):
   contains color escapes.
 
 Rules:
-- The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`, `remove`, `run`. Otherwise it is a make target and away treats the invocation as `add`.
+- The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`, `remove`, `run`, `config`. Otherwise it is a make target and away treats the invocation as `add`.
 - Make-program prefix (owner, 2026-12-13): a leading `make` or `gmake` first argument is stripped and the rest routed as if typed directly, so `away make away-resume wet=1` and `away gmake list` work. Only a literal first argument is stripped; `away add make foo` keeps `make` as a positional. Bare `away make` falls through to the bare-invocation behaviour.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C).
 
@@ -129,7 +129,9 @@ Run logs (owner, 2026-12-13, run-logs proposal): every run of a job — `away ru
 
 Bare invocation (owner, 2026-12-13; openspec away-bare-invocation): bare `away` lists the schedulable make targets of the current directory as one-liner `away add <target>` commands — the folder is implied, never printed (D46). Each one-liner carries an aligned vars column naming only the `?=` knobs that target actually references (text-only scan of the target's own rule lines/recipe: `$(N)`/`${N}` references plus target-specific assignments; `-` when none). When the store already holds active jobs in this directory, a trailing section lists each with its manual-trigger command (`away run <id>    # <target> <vars>`) — strictly read-only: the store is opened only when jobs.json already exists, so bare `away` never creates state. Without compatible targets it prints the brief help instead.
 
-Per-command help (owner, 2026-12-13, D47): `--help`/`-h` is a general flag on every subcommand. A command with detailed help prints it (exit 0); the rest answer `no more help for "<cmd>"` and name the section that documents the command. Commands with detailed help: `logs`, `remove`, `completion`, `contract`.
+`away config` (TASK-333): manages `<state dir>/config.json` (`schema_version` 1, one search list per tool: `tools.sh`, `tools.make`, `tools.pwsh`, `tools.powershell`, `tools.cmd`; entries are executable paths or directories, stored verbatim and `%VAR%`-expanded at lookup time). Bare `away config` writes the file seeded from the built-in known locations when missing, then prints the effective config JSON (a partial file's missing tools are filled from the built-ins in the printed view only, never written back). `away config get <key>` prints one effective list; `away config set <key> <path>` replaces it and `set <key> +<path>` appends, printing exactly what was stored. Unknown keys and malformed invocations exit 2. Resolution consumes the file's own lists as tier 1 ahead of `PATH` and the built-ins (TASK-332); a corrupt or wrong-schema file makes `away config` itself exit 1 (never reset), while every other command falls back to PATH + built-ins and logs `config_unusable` once per process.
+
+Per-command help (owner, 2026-12-13, D47): `--help`/`-h` is a general flag on every subcommand. A command with detailed help prints it (exit 0); the rest answer `no more help for "<cmd>"` and name the section that documents the command. Commands with detailed help: `logs`, `remove`, `completion`, `contract`, `config`.
 
 Stacked help (owner, 2026-12-13, D53): every `h`, every `-v` and the word `help` count as one level, so `-hhh`, `-hvv`, `-h -vv` and `help -vv` are the same. Levels above 3 show level 3; all exit 0. Naming a section prints only that section, one level deeper than the main help.
 
@@ -285,6 +287,7 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - State files stored in `%LOCALAPPDATA%\away\`.
 - Commands: `away stop`, `away logs <id>`, `away list --json`.
 - `jobs.json` is a wrapper `{schema_version, jobs}`; a schema mismatch is handled explicitly (migrate or refuse), never guessed.
+- `config.json` holds `schema_version` 1 and the per-tool search lists (`tools.sh`/`make`/`pwsh`/`powershell`/`cmd`) managed by `away config`; unknown fields or a wrong schema version make it unusable (exit 1 for `away config`, never silently reset), and resolution then falls back to PATH + built-ins with one `config_unusable` log line per process (TASK-333).
 - The last good file is kept as `jobs.json.bak`; a parse failure quarantines the bad file as `jobs.json.bad-<ts>`, restores `.bak`, and logs loudly — corruption never bricks every command.
 - The job record carries an optional `Finished` timestamp, set when the job enters any terminal state and cleared when it leaves it (`resume`, re-add after `rejected`). `prune` ages from `Finished`, falling back to `Created` when the field is absent (records written before it existed).
 - Atomic `jobs.json` writes with `.bak` backup, quarantine for corruption, and 5 x 500ms retry on rename.

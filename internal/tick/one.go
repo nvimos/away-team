@@ -16,7 +16,10 @@ func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.J
 	opts.HoldsFolderLock = true // the away-run caller holds the per-folder lock
 	run := opts.Runner
 	if run == nil {
-		run = RealRun
+		tc := opts.ToolConfig
+		run = func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
+			return realRun(ctx, j, sink, tc)
+		}
 	}
 	reapCrashMarkers(opts)
 	jobs, err := opts.Store.Load()

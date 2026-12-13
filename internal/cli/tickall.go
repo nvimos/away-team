@@ -100,11 +100,12 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 		ver = VersionFallback
 	}
 	opts := tick.Options{
-		Store: st,
-		Log:   logger,
-		Idle:  idleSrc,
-		Power: pwSrc,
-		Away:  ver,
+		Store:      st,
+		Log:        logger,
+		Idle:       idleSrc,
+		Power:      pwSrc,
+		Away:       ver,
+		ToolConfig: cfg.toolConfig,
 	}
 	if err := tick.Run(ctx, opts); err != nil {
 		if errors.Is(err, context.Canceled) {

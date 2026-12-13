@@ -183,7 +183,8 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			// One warning per run-log failure; the same note is in away.log.
 			fmt.Fprintf(errw, "away run: warning: %s\n", msg)
 		},
-		Away: ver,
+		Away:       ver,
+		ToolConfig: cfg.toolConfig,
 	}, j.ID)
 	if interrupted(ctx) {
 		return ExitSignal

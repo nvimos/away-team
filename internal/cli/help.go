@@ -135,9 +135,11 @@ var helpSections = []helpSection{
 		cmds: `  away enable
   away disable
   away tick-all
+  away config [get|set] ...     (details: away config --help)
 `,
 		notes: `      enable registers the Windows task that runs the jobs, disable
       turns it off. The task calls tick-all; you never need to.
+      config manages where away finds sh/make and friends.
 `,
 		full: `
   enable    the task starts at logon and every 15 minutes. Registering
@@ -145,6 +147,8 @@ var helpSections = []helpSection{
             is set the first time and kept as you left it after that.
   disable   the task stays registered; enable turns it on again
   tick-all  works through the queue, then exits
+  config    tool locations in <state dir>/config.json; bare dumps the
+            effective config, get/set manage the per-tool lists
 `,
 	},
 	{

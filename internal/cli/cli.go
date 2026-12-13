@@ -47,6 +47,7 @@ var subcommands = map[string]bool{
 	"stop": true, "logs": true, "tick-all": true, "remove": true,
 	"run":        true,
 	"completion": true, "__complete": true, "contract": true,
+	"config": true,
 }
 
 // subcommandOrder is the spec section 3 declaration order (it matches
@@ -56,7 +57,7 @@ var subcommands = map[string]bool{
 var subcommandOrder = []string{
 	"add", "resume", "prune", "list", "status", "logs",
 	"run", "cancel", "remove", "stop", "enable", "disable",
-	"tick-all", "help", "completion", "contract",
+	"tick-all", "help", "completion", "contract", "config",
 }
 
 // Config carries the injectable seams for tests. The zero value is the
@@ -88,6 +89,9 @@ type Config struct {
 	// BackgroundRun overrides the detached re-exec for `away run`
 	// (tests). Nil spawns the real child; the return is the child pid.
 	BackgroundRun func(id string) (pid int, err error)
+	// toolConfig is the tier-1 tool search lists loaded once per
+	// invocation (TASK-333); nil for direct/library calls.
+	toolConfig map[string][]string
 }
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -174,6 +178,14 @@ func Main(cfg Config) int {
 		printCommandHelp(out, cmd)
 		return ExitOK
 	}
+	// Tier-1 tool lists (TASK-333): loaded once per invocation so a
+	// corrupt config logs config_unusable here (once per process) and
+	// every consumer below resolves against the same lists. `config`
+	// itself manages the file (exit 1 on corruption); `__complete`
+	// stays strictly read-only.
+	if cmd != "config" && cmd != "__complete" {
+		cfg.toolConfig = loadToolConfig(cfg)
+	}
 	switch cmd {
 	case "add":
 		return runAdd(ctx, cfg, out, errw, rest)
@@ -205,6 +217,8 @@ func Main(cfg Config) int {
 		return runComplete(cfg, out, errw, rest)
 	case "contract":
 		return runContract(out, errw, rest)
+	case "config":
+		return runConfig(cfg, out, errw, rest)
 	case "stop":
 		// Wave E seam: routing exists; the implementation does not.
 		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")

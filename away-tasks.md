@@ -205,7 +205,7 @@ deletes or rewrites other boxes.
   Resolver.Config. E2E proof (System32-only PATH, ProgramFiles vars
   removed): add accepted and run done via A:\bin make + Shuttlecraft
   sh; unit tests pin tier order/expiry incl. per-user Git.
-- [ ] `away config` sub-command (TASK-333; proposal:
+- [x] `away config` sub-command (TASK-333; proposal:
       nvimos-meta/openspec/changes/away-config/proposal.md).
   Done when: proposal freshly reviewed and reconciled (OPEN-DISAGREEMENTs
   marked), then implemented — no-arg dumps effective config and writes
@@ -213,6 +213,14 @@ deletes or rewrites other boxes.
   tool-location lists, unknown keys exit 2, corrupt config exits 1 for
   `config` itself but only logs `config_unusable` elsewhere; spec/help/
   completion updated in the same commit.
+  Done: fresh-context review archived (2026-12-13-2226, meta dd0911a, no
+  OPEN-DISAGREEMENT; pins 1-9 in the proposal's Reconciliation). Built:
+  internal/config (strict schema, canonical bytes, once-per-process
+  config_unusable), cli config get/set/dump, tier-1 wired into runner
+  (default make + config-first sh in withPOSIXShell), tick reachability
+  and add probe/seeding. Spec section 3 + section 10, task-section help,
+  commandHelp and __complete candidates in the same commit; full
+  go test ./... green.
 - [ ] Stacked-help edge-form minors from the TASK-328 review
       (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
       gofmt minor already fixed in 6627c41).
