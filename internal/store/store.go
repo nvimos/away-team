@@ -431,6 +431,36 @@ func randomHex() string {
 	return hex.EncodeToString(b[:])
 }
 
+// Delete permanently removes every job for which match returns true,
+// under jobs.lock (load -> mutate -> save), and returns the removed
+// records. Deletion is not a state transition: the records vanish from
+// jobs.json (and .bak is refreshed by the same save). Callers must
+// exclude live runs before deleting.
+func (s *Store) Delete(match func(j job.Job) bool) ([]job.Job, error) {
+	if match == nil {
+		return nil, fmt.Errorf("store: delete: nil match")
+	}
+	var removed []job.Job
+	err := s.Update(func(cur []job.Job) ([]job.Job, error) {
+		var next []job.Job
+		for _, j := range cur {
+			if match(j) {
+				removed = append(removed, j)
+				continue
+			}
+			next = append(next, j)
+		}
+		if next == nil {
+			next = []job.Job{}
+		}
+		return next, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return removed, nil
+}
+
 // Tx is a load->mutate->save transaction under jobs.lock. Use the
 // Tx methods inside WithLock; calling Store.Save/Load-with-lock
 // methods from inside the callback would re-acquire the lock.

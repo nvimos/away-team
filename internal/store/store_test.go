@@ -506,3 +506,50 @@ func TestApplyState(t *testing.T) {
 		t.Error("resume did not clear Finished")
 	}
 }
+
+func TestDeleteRemovesMatchingAndKeepsOthers(t *testing.T) {
+	dir := t.TempDir()
+	s := &Store{Dir: dir, Clock: &fakeClock{baseTime}}
+	a, b, c := sampleJob("aaa111"), sampleJob("bbb222"), sampleJob("ccc333")
+	a.State, c.State = job.StateRejected, job.StateRejected
+	b.Target = "build"
+	c.Target = "test"
+	if _, _, err := s.Add(a); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Add(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := s.Delete(func(j job.Job) bool { return j.State == job.StateRejected })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 2 {
+		t.Fatalf("removed %d jobs, want 2 (%v)", len(removed), removed)
+	}
+	got, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].State != job.StateActive {
+		t.Fatalf("survivor set = %v, want one active job", got)
+	}
+	// Deleting again removes nothing (no error, empty result).
+	removed, err = s.Delete(func(j job.Job) bool { return j.State == job.StateRejected })
+	if err != nil || len(removed) != 0 {
+		t.Errorf("second Delete = %v, %v", removed, err)
+	}
+	if got, _ := s.Load(); len(got) != 1 {
+		t.Errorf("Delete broke survivors: %v", got)
+	}
+}
+
+func TestDeleteNilMatchIsError(t *testing.T) {
+	s := &Store{Dir: t.TempDir()}
+	if _, err := s.Delete(nil); err == nil {
+		t.Error("Delete(nil) should error")
+	}
+}
