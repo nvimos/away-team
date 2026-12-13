@@ -8,6 +8,8 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"away/internal/job"
 	"away/internal/sched"
@@ -116,7 +118,36 @@ func runStatusTask(cfg Config, out io.Writer) {
 		wake = "yes"
 	}
 	fmt.Fprintf(out, "task: %s, last run %s, next run %s, wake-to-run: %s\n", state, last, next, wake)
+	if line := otherExeLine(s); line != "" {
+		fmt.Fprintln(out, line)
+	}
 	fmt.Fprintln(out, WakeReminder)
+}
+
+// otherExeLine says so when the scheduled task starts another binary than
+// this one: its runs then follow that version, not this one (D54). Call it
+// after s.Status(). Empty when they match or the program is unknown.
+func otherExeLine(s job.Scheduler) string {
+	r, ok := s.(interface{ RegisteredExe() string })
+	if !ok || r.RegisteredExe() == "" {
+		return ""
+	}
+	self, err := os.Executable()
+	if err != nil || sameFile(self, r.RegisteredExe()) {
+		return ""
+	}
+	fix := "to switch to this one: away enable"
+	if !sched.Registrable(self) {
+		fix = "to fix: away enable from the installed away"
+	}
+	return fmt.Sprintf("task runs another away: %s (this one: %s); %s",
+		filepath.ToSlash(r.RegisteredExe()), filepath.ToSlash(self), fix)
+}
+
+func sameFile(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 // stubScheduler is the cli test seam: a Scheduler that never touches
@@ -132,7 +163,10 @@ type stubScheduler struct {
 	// elevateErr is ElevateEnable's error; elevateCalled is set true.
 	elevateErr    error
 	elevateCalled *bool
+	exe           string // RegisteredExe
 }
+
+func (s stubScheduler) RegisteredExe() string { return s.exe }
 
 func (s stubScheduler) Enable() error { return s.enableErr }
 func (s stubScheduler) Disable() error {

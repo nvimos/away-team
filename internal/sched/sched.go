@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -70,6 +71,8 @@ type Task struct {
 	ExePath string        // the binary tick-all launches; empty: os.Executable()
 	PS      PowerShell    // nil: the real PowerShell runner
 	Timeout time.Duration // nil-range: DefaultTimeout
+
+	registeredExe string // read back by Status
 }
 
 // taskName is the canonical spec section 8 name (F6).
@@ -141,6 +144,9 @@ func (t *Task) Enable() error {
 	if err != nil {
 		return err
 	}
+	if underTemp(exe) {
+		return fmt.Errorf("%w: %s; run the installed away (make install)", ErrTempExe, filepath.ToSlash(exe))
+	}
 	ctx := context.Background()
 	name := t.taskName()
 	// WakeToRun (F5/spec section 8): set at creation; on re-register,
@@ -169,6 +175,33 @@ func (t *Task) Enable() error {
 	}
 	return nil
 }
+
+// ErrTempExe refuses to register a binary under the temp folder: a test
+// build there would keep running every scheduled job with old code long
+// after newer versions are installed (D54).
+var ErrTempExe = errors.New("sched: not registering an away binary in the temp folder")
+
+// Registrable reports whether Enable accepts this binary.
+func Registrable(exe string) bool { return !underTemp(exe) }
+
+// underTemp reports whether p is inside the temp folder. Both sides are
+// resolved, since TEMP may be a short (8.3) path.
+func underTemp(p string) bool {
+	rel, err := filepath.Rel(realPath(os.TempDir()), realPath(p))
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
+// RegisteredExe is the program the task starts, as read by the last
+// Status call; empty when unknown. job.TaskStatus is frozen, so it is
+// not a field there.
+func (t *Task) RegisteredExe() string { return t.registeredExe }
 
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
 // when the task does not exist yet). PS 5.1 exits 1 on a missing task
@@ -200,6 +233,7 @@ func (t *Task) Disable() error {
 // Status reads the task back (read only): state, last/next run time and
 // whether wake-to-run is set.
 func (t *Task) Status() (job.TaskStatus, error) {
+	t.registeredExe = ""
 	name, err := t.resolveName(context.Background())
 	if err != nil {
 		if errors.Is(err, errNotRegistered) {
@@ -213,6 +247,7 @@ $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyC
 if (-not $task) { Write-Output 'EXISTS=no'; exit 0 }
 Write-Output 'EXISTS=yes'
 Write-Output "STATE=$($task.State)"
+Write-Output "EXE=$(@($task.Actions)[0].Execute)"
 Write-Output "WAKE=$($task.Settings.WakeToRun)"
 Write-Output "IGNORENEW=$($task.Settings.MultipleInstances)"
 $info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -224,6 +259,11 @@ if ($info) {
 	out, err := t.run(context.Background(), script)
 	if err != nil {
 		return job.TaskStatus{}, fmt.Errorf("sched: query task %s: %w", name, err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "EXE="); ok {
+			t.registeredExe = strings.Trim(v, `"`)
+		}
 	}
 	return parseStatus(out)
 }

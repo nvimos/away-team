@@ -505,7 +505,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	if j.LastRunLog == "" {
-		fmt.Fprintln(out, "no run log recorded for "+j.ID)
+		printNoLog(cfg, out, j)
 		return ExitOK
 	}
 	p, err := runlogs.Resolve(dir, j.LastRunLog)
@@ -535,6 +535,32 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintln(out, "\nno footer recorded: the run is still in progress, or its supervisor died")
 	}
 	return ExitOK
+}
+
+// printNoLog explains a job without a recorded log: it never ran, or it
+// ran without one, and then what is known about that run. The scheduler is
+// asked only here, so the normal path stays fast.
+func printNoLog(cfg Config, out io.Writer, j job.Job) {
+	if j.LastRun == nil {
+		fmt.Fprintf(out, "no run log recorded for %s: it has not run yet\n", j.ID)
+		return
+	}
+	outcome := string(j.State)
+	if j.Reason != "" {
+		outcome += ", " + j.Reason
+	}
+	fmt.Fprintf(out, "no run log recorded for %s: last run %s (%s) was by an away without run logs, or the log could not be written (see away.log)\n",
+		j.ID, j.LastRun.Local().Format("2006-01-02 15:04:05"), outcome)
+	s, err := scheduler(cfg)
+	if err != nil {
+		return
+	}
+	if _, err := s.Status(); err != nil {
+		return
+	}
+	if line := otherExeLine(s); line != "" {
+		fmt.Fprintln(out, line)
+	}
 }
 
 // streamLog copies r to out and returns the file's final line (the

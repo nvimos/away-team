@@ -373,6 +373,7 @@ func scrubEnv(env []string) []string {
 		// A Windows child without SystemRoot/SystemDrive hangs at startup.
 		stripped = ensureEnv(stripped, "SystemRoot")
 		stripped = ensureEnv(stripped, "SystemDrive")
+		stripped = withPOSIXShell(stripped)
 	}
 	return stripped
 }
