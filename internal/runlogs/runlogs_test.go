@@ -641,3 +641,132 @@ func TestStartRetentionFailureSurfacesAtFinish(t *testing.T) {
 		}
 	}
 }
+
+// TestListJobNewestFirst pins ListJob's order and bytes: newest-first
+// with the collision suffix numeric (-10 newer than -2, both newer
+// than the unsuffixed file of the same millisecond), sizes from
+// disk, and foreign/link entries skipped.
+func TestListJobNewestFirst(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "98abb4")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("20261213T000001.000Z.log", "x")
+	write("20261213T114808.455Z.log", "xx")
+	write("20261213T114808.455Z-2.log", "xxx")
+	write("20261213T114808.455Z-10.log", "xxxx")
+	write("notes.txt", "foreign")
+	write("20261213T000002.000Z.bak", "foreign")
+	// A directory named like a log is not a log file.
+	if err := os.Mkdir(filepath.Join(dir, "20261213T000003.000Z.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A link named like a log is skipped (where links can be made).
+	target := filepath.Join(dir, "20261213T000001.000Z.log")
+	if err := os.Symlink(target, filepath.Join(dir, "20261213T000004.000Z.log")); err != nil {
+		t.Logf("symlink unavailable (%v): link-skip case not covered", err)
+	}
+	files, err := ListJob(state, "98abb4")
+	if err != nil {
+		t.Fatalf("ListJob: %v", err)
+	}
+	want := []File{
+		{Name: "20261213T114808.455Z-10.log", Size: 4},
+		{Name: "20261213T114808.455Z-2.log", Size: 3},
+		{Name: "20261213T114808.455Z.log", Size: 2},
+		{Name: "20261213T000001.000Z.log", Size: 1},
+	}
+	if len(files) != len(want) {
+		t.Fatalf("files: %+v, want %d entries", files, len(want))
+	}
+	for i, w := range want {
+		if files[i].Name != w.Name || files[i].Size != w.Size {
+			t.Fatalf("files[%d] = %s (%d bytes), want %s (%d bytes)", i, files[i].Name, files[i].Size, w.Name, w.Size)
+		}
+		if wantPath := filepath.Join(dir, w.Name); files[i].Path != wantPath {
+			t.Fatalf("files[%d].Path = %q, want %q", i, files[i].Path, wantPath)
+		}
+	}
+}
+
+// TestListAll pins the grouped listing API: job ids sorted (orphan
+// directories with no store job included), each job's files
+// newest-first, loose files under logs/ and foreign-only or empty
+// job dirs omitted.
+func TestListAll(t *testing.T) {
+	state := t.TempDir()
+	write := func(job, name, body string) {
+		t.Helper()
+		dir := filepath.Join(state, "logs", job)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bbbbbbb", "20261213T000001.000Z.log", "x")
+	write("bbbbbbb", "20261213T000002.000Z.log", "xx")
+	write("aaaaaaa", "20261213T000001.000Z.log", "xxx")
+	write("orphan0", "20261213T000001.000Z.log", "xxxx") // no store job
+	write("foreign", "notes.txt", "x")                   // no matching files: omitted
+	if err := os.MkdirAll(filepath.Join(state, "logs", "emptydir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A loose log-named file directly under logs/ is ignored.
+	if err := os.WriteFile(filepath.Join(state, "logs", "20261213T000009.000Z.log"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := List(state)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	wantIDs := []string{"aaaaaaa", "bbbbbbb", "orphan0"}
+	if len(groups) != len(wantIDs) {
+		t.Fatalf("groups: %+v", groups)
+	}
+	for i, id := range wantIDs {
+		if groups[i].JobID != id {
+			t.Fatalf("groups[%d].JobID = %q, want %q (all: %+v)", i, groups[i].JobID, id, groups)
+		}
+	}
+	if len(groups[1].Files) != 2 || groups[1].Files[0].Name != "20261213T000002.000Z.log" ||
+		groups[1].Files[0].Size != 2 || groups[1].Files[1].Name != "20261213T000001.000Z.log" {
+		t.Fatalf("bbbbbbb files not newest-first: %+v", groups[1].Files)
+	}
+}
+
+// TestListAbsentAndGuards: an absent logs dir lists empty and
+// creates nothing; the guards mirror Prune's.
+func TestListAbsentAndGuards(t *testing.T) {
+	state := t.TempDir()
+	groups, err := List(state)
+	if err != nil || len(groups) != 0 {
+		t.Fatalf("List on fresh state: %v %+v", err, groups)
+	}
+	files, err := ListJob(state, "98abb4")
+	if err != nil || len(files) != 0 {
+		t.Fatalf("ListJob on missing dir: %v %+v", err, files)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs")); !os.IsNotExist(err) {
+		t.Fatal("listing must not create logs/")
+	}
+	if _, err := List(""); err == nil {
+		t.Fatal("empty state dir must error")
+	}
+	if _, err := ListJob("", "98abb4"); err == nil {
+		t.Fatal("empty state dir must error")
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../outside"} {
+		if _, err := ListJob(state, bad); err == nil {
+			t.Fatalf("job id %q must error", bad)
+		}
+	}
+}
