@@ -33,6 +33,7 @@ Checking state:
   away logs <id>
 
 Controlling runs:
+  away run <id>                   run a job now (no idle or battery gate)
   away cancel <id> | <dir> <target> | -i [-t <duration>]
   away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
       --running removes active jobs with a run marker whose PID is

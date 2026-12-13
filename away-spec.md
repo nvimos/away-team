@@ -72,6 +72,7 @@ away resume <id>
 away prune [--older-than <duration>] [--dry-run]
 away stop
 away logs <id>
+away run <id>
 away list --json
 away tick-all                       (internal, called by the scheduled task)
 ```
@@ -98,8 +99,15 @@ List output format (owner, 2026-12-13):
   contains color escapes.
 
 Rules:
-- The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`. Otherwise it is a make target and away treats the invocation as `add`.
+- The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`, `remove`, `run`. Otherwise it is a make target and away treats the invocation as `add`.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C).
+
+`away run <id>` runs one `active` or `blocked` job now, in the foreground (owner, 2026-12-13):
+- No idle or battery gate, at the start or during the run: the user asked for it. The job's time cap and the outcome rules of sections 5 and 6 apply unchanged.
+- It takes the `tick-all` lock, so only one run happens at a time; it refuses while `tick-all` runs.
+- A job in any other state is not started (use `away resume` first).
+- Exit code `0` after a run without an error, `1` otherwise.
+- A make target named `run` is scheduled with `away add run`.
 
 ### 3.1 Duration parsing
 Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` (30 days fixed), `y` (365 days). Combined forms allowed (e.g. `1h30m`).
