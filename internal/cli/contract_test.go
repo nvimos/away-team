@@ -170,7 +170,7 @@ func TestContractUnknownAgentFailsLoud(t *testing.T) {
 // --help` mention the command.
 func TestContractHelpMentioned(t *testing.T) {
 	var out bytes.Buffer
-	Main(Config{Args: []string{"-hh"},Stdout: &out, Stderr: &out})
+	Main(Config{Args: []string{"-hh"}, Stdout: &out, Stderr: &out})
 	if !strings.Contains(out.String(), "away contract") {
 		t.Fatalf("help text lacks \"away contract\":\n%s", out.String())
 	}
