@@ -22,6 +22,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   verdicts for that lane in their own section too. One file per spawn; the PM
   writes the file, agents never do. If a prompt or response is unrecoverable,
   archive the stub with an explicit note rather than dropping the lane.
+  Archiving is automatic and unconditional: it is a standing background part of
+  every delegation, done without asking the owner and without mentioning it —
+  the owner never needs to request it or approve it.
 
 ## Proposal review strategy (owner, 2026-12-13, general)
 
