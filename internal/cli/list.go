@@ -18,10 +18,38 @@ var stateOrder = []job.State{
 	job.StateFailed, job.StateDone, job.StateCancelled, job.StateRejected,
 }
 
+// displayGroup is one `away list` section (D42, 2026-12-13): the frozen
+// active state is split at the display layer into running (State active
+// AND the RunningSince crash marker set — the marker is written before a
+// run and cleared after, so it is the "currently executing" signal) and
+// scheduled (State active, no marker — waiting for the next idle
+// window). `active` is never a group header, only a filter that shows
+// both groups.
+type displayGroup struct {
+	name  string
+	state job.State
+	// running selects marker-set jobs within state (active split only;
+	// false for plain states where the value is meaningless).
+	running bool
+}
+
+var displayGroups = []displayGroup{
+	{name: "running", state: job.StateActive, running: true},
+	{name: "scheduled", state: job.StateActive},
+	{name: "blocked", state: job.StateBlocked},
+	{name: "stalled", state: job.StateStalled},
+	{name: "failed", state: job.StateFailed},
+	{name: "done", state: job.StateDone},
+	{name: "cancelled", state: job.StateCancelled},
+	{name: "rejected", state: job.StateRejected},
+}
+
+const listUsage = "away list [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]"
+
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
 		Longs: map[string]args.Arity{"json": args.NoArg},
-	}), argv, "away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]", errw)
+	}), argv, listUsage, errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -36,7 +64,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	case 1:
 		filter = res.Args[0]
 	default:
-		fmt.Fprintln(errw, "usage: away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]")
+		fmt.Fprintln(errw, "usage: "+listUsage)
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -58,7 +86,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	}
-	if filter != "" && !knownState(filter) {
+	if filter != "" && !knownFilter(filter) {
 		fmt.Fprintf(errw, "away list: unknown state %q\n", filter)
 		return ExitUsage
 	}
@@ -68,20 +96,21 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	shown := 0
 	level := listColorLevel(out) // D41: no color in --json (handled above)
-	for _, s := range stateOrder {
-		if filter != "" && string(s) != filter {
+	for _, g := range displayGroups {
+		if filter != "" && filter != "active" && g.name != filter {
 			continue
 		}
 		var group []job.Job
 		for _, j := range jobs {
-			if j.State == s {
-				group = append(group, j)
+			if !groupMatches(g, j) {
+				continue
 			}
+			group = append(group, j)
 		}
 		if len(group) == 0 {
 			continue
 		}
-		fmt.Fprintf(out, "%s:%d\n", s, len(group))
+		fmt.Fprintf(out, "%s:%d\n", g.name, len(group))
 		for _, j := range group {
 			fmt.Fprintf(out, "  %s  dir=%s target=%s vars=%s",
 				j.ID, colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)), j.Target, sortedVarString(j.Vars))
@@ -102,9 +131,27 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	return ExitOK
 }
 
-func knownState(s string) bool {
-	for _, st := range stateOrder {
-		if string(st) == s {
+// groupMatches reports whether job j belongs to display group g.
+// Plain states match on state alone; the active split (D42) matches on
+// the RunningSince crash marker.
+func groupMatches(g displayGroup, j job.Job) bool {
+	if j.State != g.state {
+		return false
+	}
+	if g.state == job.StateActive {
+		return (j.RunningSince != nil) == g.running
+	}
+	return true
+}
+
+// knownFilter accepts every display group name plus `active`, which is
+// not a group header but a filter showing both running and scheduled.
+func knownFilter(s string) bool {
+	if s == "active" {
+		return true
+	}
+	for _, g := range displayGroups {
+		if g.name == s {
 			return true
 		}
 	}

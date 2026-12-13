@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,13 +114,18 @@ func TestRemoveRunningJobRefused(t *testing.T) {
 	for i := range jobs {
 		if jobs[i].State == job.StateActive {
 			jobs[i].RunningSince = &now
+			jobs[i].RunPID = 4242
 		}
 	}
 	if err := st.Save(jobs); err != nil {
 		t.Fatal(err)
 	}
-	for _, argv := range [][]string{{"remove", "--active"}, {"remove", "--all"}} {
-		code, _, errw := runMain(Config{StateDir: st.Dir}, argv...)
+	// D42: only a live RunPID is refused; the aliveness probe is the
+	// store's (injected here). --running with a live PID is also
+	// refused — removing a live run's record is what cancel is for.
+	aliveCfg := Config{StateDir: st.Dir, Alive: func(pid int, _ int64) bool { return pid == 4242 }}
+	for _, argv := range [][]string{{"remove", "--active"}, {"remove", "--all"}, {"remove", "--running"}} {
+		code, _, errw := runMain(aliveCfg, argv...)
 		if code != ExitUsage {
 			t.Fatalf("%v: exit = %d, want %d (stderr %s)", argv, code, ExitUsage, errw.String())
 		}
@@ -128,9 +134,79 @@ func TestRemoveRunningJobRefused(t *testing.T) {
 		}
 		// Non-running removals still work despite the live marker.
 	}
-	code, out, _ := runMain(Config{StateDir: st.Dir}, "remove", "--cancelled")
+	code, out, _ := runMain(aliveCfg, "remove", "--cancelled")
 	if code != ExitOK || !strings.Contains(out.String(), "removed 1") {
 		t.Fatalf("unrelated live marker blocked --cancelled: %d %q", code, out.String())
+	}
+}
+
+// TestRemoveRunningVsScheduled (D42): --running removes active jobs
+// with a dead-PID crash marker (stale after a crash), --scheduled those
+// without a marker; a live-PID marker is refused (see
+// TestRemoveRunningJobRefused).
+func TestRemoveRunningVsScheduled(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	jStale, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "stale"), Target: "all", State: job.StateActive, RunningSince: &now, RunPID: 999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = st.Add(job.Job{Dir: filepath.Join(dir, "sched"), Target: "all", State: job.StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	// --running with a dead PID removes only the stale-marker job.
+	code, out, errw := runMain(Config{StateDir: dir}, "remove", "--running")
+	if code != ExitOK {
+		t.Fatalf("--running exit = %d (stderr %s)", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "removed 1 (active:1)") || !strings.Contains(out.String(), jStale.ID) {
+		t.Fatalf("--running output: %q", out.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].RunningSince != nil {
+		t.Fatalf("after --running: %+v, want only the scheduled job", jobs)
+	}
+	// --scheduled removes the marker-less active job.
+	code, out, _ = runMain(Config{StateDir: dir}, "remove", "--scheduled")
+	if code != ExitOK || !strings.Contains(out.String(), "removed 1 (active:1)") {
+		t.Fatalf("--scheduled: exit %d out %q", code, out.String())
+	}
+	if jobs, _ = st.Load(); len(jobs) != 0 {
+		t.Fatalf("after --scheduled: %d jobs left", len(jobs))
+	}
+}
+
+// TestRemoveActiveStillBoth (D42): --active keeps meaning both
+// running and scheduled (subject to the live-run guard).
+func TestRemoveActiveStillBoth(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	if _, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "stale"), Target: "all", State: job.StateActive, RunningSince: &now, RunPID: 999}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "sched"), Target: "all", State: job.StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runMain(Config{StateDir: dir}, "remove", "--active")
+	if code != ExitOK || !strings.Contains(out.String(), "removed 2 (active:2)") {
+		t.Fatalf("--active: exit %d out %q", code, out.String())
+	}
+	if jobs, _ := st.Load(); len(jobs) != 0 {
+		t.Fatalf("--active left %d jobs", len(jobs))
+	}
+}
+
+// TestRemoveHelpMentionsSplit (D42): the help text documents the
+// running/scheduled split and the new remove flags.
+func TestRemoveHelpMentionsSplit(t *testing.T) {
+	var out bytes.Buffer
+	printHelp(&out)
+	for _, want := range []string{"scheduled = active", "running = active", "--running", "--scheduled", "stale"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("help missing %q", want)
+		}
 	}
 }
 

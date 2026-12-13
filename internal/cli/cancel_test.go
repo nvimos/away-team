@@ -487,10 +487,13 @@ func TestListGroupsAndJSON(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
-	for _, want := range []string{"active:1", "failed:1", "cancelled:1", idA, idC, "target=all"} {
+	for _, want := range []string{"scheduled:1", "failed:1", "cancelled:1", idA, idC, "target=all"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("out = %q, want %q", out.String(), want)
 		}
+	}
+	if strings.Contains(out.String(), "active:") {
+		t.Fatalf("active must no longer be a group header (D42): %q", out.String())
 	}
 	code, out, errw = runMain(Config{StateDir: st.Dir}, "list", "--json")
 	if code != ExitOK {
@@ -501,13 +504,96 @@ func TestListGroupsAndJSON(t *testing.T) {
 	}
 	// Filter.
 	code, out, _ = runMain(Config{StateDir: st.Dir}, "list", "failed")
-	if code != ExitOK || !strings.Contains(out.String(), "failed:1") || strings.Contains(out.String(), "active:") {
+	if code != ExitOK || !strings.Contains(out.String(), "failed:1") || strings.Contains(out.String(), "scheduled:") {
 		t.Fatalf("filter: exit %d out %q", code, out.String())
 	}
 	// Unknown state filter: usage error.
 	code, _, _ = runMain(Config{StateDir: st.Dir}, "list", "bogus")
 	if code != ExitUsage {
 		t.Fatalf("bogus filter exit = %d, want %d", code, ExitUsage)
+	}
+}
+
+// seedListSplit (D42) writes a running-marked active job (crash marker
+// set) and a plain active job into a fresh store, returning the store
+// and both ids (running first).
+func seedListSplit(t *testing.T) (*store.Store, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	jR, _, err := st.Add(job.Job{
+		Dir: filepath.Join(dir, "run"), Target: "all",
+		State: job.StateActive, RunningSince: &now, RunPID: 4242,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jS, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "sched"), Target: "all", State: job.StateActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, jR.ID, jS.ID
+}
+
+// TestListGroupSplitsActive pins D42: State active with the
+// RunningSince marker lists under running, without it under scheduled;
+// `active` is never a header, only a filter matching both groups.
+func TestListGroupSplitsActive(t *testing.T) {
+	st, idR, idS := seedListSplit(t)
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "list")
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+	}
+	for _, want := range []string{"running:1", "scheduled:1", idR, idS} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("out = %q, want %q", out.String(), want)
+		}
+	}
+	if strings.Contains(out.String(), "active:") {
+		t.Fatalf("active must not be a display group: %q", out.String())
+	}
+	// Both groups empty -> neither header (skip-empty behaviour): a
+	// store with no active jobs at all.
+	st2 := &store.Store{Dir: t.TempDir()}
+	if _, _, err := st2.Add(job.Job{Dir: filepath.Join(st2.Dir, "x"), Target: "all", State: job.StateRejected}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = runMain(Config{StateDir: st2.Dir}, "list")
+	if code != ExitOK || strings.Contains(out.String(), "running:") || strings.Contains(out.String(), "scheduled:") {
+		t.Fatalf("empty active groups shown: exit %d out %q", code, out.String())
+	}
+}
+
+// TestListFilters pins the filter names: new (running, scheduled),
+// active (both groups), and the untouched old states.
+func TestListFilters(t *testing.T) {
+	st, idR, idS := seedListSplit(t)
+	// running filter: only the marker-set job.
+	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "running")
+	if code != ExitOK || !strings.Contains(out.String(), "running:1") || !strings.Contains(out.String(), idR) ||
+		strings.Contains(out.String(), idS) {
+		t.Fatalf("list running: exit %d out %q", code, out.String())
+	}
+	// scheduled filter: only the plain active job.
+	code, out, _ = runMain(Config{StateDir: st.Dir}, "list", "scheduled")
+	if code != ExitOK || !strings.Contains(out.String(), "scheduled:1") || !strings.Contains(out.String(), idS) ||
+		strings.Contains(out.String(), idR) {
+		t.Fatalf("list scheduled: exit %d out %q", code, out.String())
+	}
+	// active filter shows both groups (D42), but as no single header.
+	code, out, _ = runMain(Config{StateDir: st.Dir}, "list", "active")
+	if code != ExitOK || !strings.Contains(out.String(), "running:1") || !strings.Contains(out.String(), "scheduled:1") {
+		t.Fatalf("list active: exit %d out %q", code, out.String())
+	}
+	// Old state filter names still accepted.
+	code, _, _ = runMain(Config{StateDir: st.Dir}, "list", "done")
+	if code != ExitRejected { // no done jobs
+		t.Fatalf("list done: exit %d, want %d", code, ExitRejected)
+	}
+	// Unknown filter: usage error.
+	if code, _, _ := runMain(Config{StateDir: st.Dir}, "list", "bogus"); code != ExitUsage {
+		t.Fatalf("list bogus: exit %d, want %d", code, ExitUsage)
 	}
 }
 
