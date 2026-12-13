@@ -43,8 +43,16 @@ prompt = $$(cat away-prompt.md)
 cmd_vibe = vibe -p "$(prompt)" --trust
 
 .PHONY: away-resume away-remaining
+# dry=1 (or wet unset) prints what would run — the agent command and the
+# prompt — without launching anything; away-remaining still reports. Only
+# wet=1 works the agent.
 away-resume: ## one agent work session
-	@($(cmd_vibe) || true)  # agent exit never fails the session
+	@if [ "$(wet)" != "1" ]; then \
+	  echo "DRY (use wet=1 to run): $(cmd_vibe)"; \
+	  echo "--- prompt ---"; cat away-prompt.md; \
+	else \
+	  ($(cmd_vibe) || true)  # agent exit never fails the session; \
+	fi
 	@$(MAKE) -s away-remaining
 
 away-remaining: ## unfinished tasks, as away reads them
