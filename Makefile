@@ -44,7 +44,7 @@ cmd_vibe = vibe -p "$(prompt)" --trust
 
 .PHONY: away-resume away-remaining
 away-resume: ## one agent work session
-	$(cmd_vibe)
+	@($(cmd_vibe) || true)  # agent exit never fails the session
 	@$(MAKE) -s away-remaining
 
 away-remaining: ## unfinished tasks, as away reads them
