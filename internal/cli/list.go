@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 
 	"away/internal/args"
 	"away/internal/job"
+	"away/internal/log"
 	"away/internal/pathutil"
 	"away/internal/store"
 )
@@ -20,8 +22,10 @@ var stateOrder = []job.State{
 
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
-		Longs: map[string]args.Arity{"json": args.NoArg},
-	}), argv, "away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]", errw)
+		Shorts:    map[byte]args.Arity{'v': args.NoArg},
+		ShortLong: map[byte]string{'v': "verbose"},
+		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg},
+	}), argv, "away list [-v|--verbose] [active|done|rejected|cancelled|failed|stalled|blocked] [--json]", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -30,13 +34,14 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	jsonOut := res.Bool("json")
+	verbose := res.Bool("verbose")
 	var filter string
 	switch len(res.Args) {
 	case 0:
 	case 1:
 		filter = res.Args[0]
 	default:
-		fmt.Fprintln(errw, "usage: away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]")
+		fmt.Fprintln(errw, "usage: away list [-v|--verbose] [active|done|rejected|cancelled|failed|stalled|blocked] [--json]")
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -52,6 +57,18 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	if jsonOut {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
+		if verbose {
+			vjobs, err := verboseJobs(cfg, jobs, time.Now())
+			if err != nil {
+				fmt.Fprintf(errw, "away list: %v\n", err)
+				return ExitRejected
+			}
+			if err := enc.Encode(vjobs); err != nil {
+				fmt.Fprintf(errw, "away list: %v\n", err)
+				return ExitRejected
+			}
+			return ExitOK
+		}
 		if err := enc.Encode(jobs); err != nil {
 			fmt.Fprintf(errw, "away list: %v\n", err)
 			return ExitRejected
@@ -68,6 +85,14 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	shown := 0
 	level := listColorLevel(out) // D41: no color in --json (handled above)
+	// D43: log-derived stats are parsed once, read-only, only for -v.
+	var stats map[string]log.RunStats
+	if verbose {
+		if sd, err := stateDir(cfg); err == nil {
+			stats, _ = log.ParseRunStats(sd) // absent logs = absent lines
+		}
+	}
+	now := time.Now()
 	for _, s := range stateOrder {
 		if filter != "" && string(s) != filter {
 			continue
@@ -92,6 +117,13 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintf(out, " reason=%q", j.Reason)
 			}
 			fmt.Fprint(out, "\n")
+			if verbose {
+				var st *log.RunStats
+				if v, ok := stats[j.ID]; ok {
+					st = &v
+				}
+				writeVerboseBlock(out, j, st, now)
+			}
 			shown++
 		}
 	}

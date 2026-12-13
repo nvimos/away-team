@@ -25,7 +25,7 @@ Scheduling jobs:
   away prune [--older-than <duration>] [--dry-run]
 
 Checking state:
-  away list [active|done|rejected|cancelled|failed|stalled|blocked] [--json]
+  away list [-v|--verbose] [active|done|rejected|cancelled|failed|stalled|blocked] [--json]
   away status
   away logs <id>
 
