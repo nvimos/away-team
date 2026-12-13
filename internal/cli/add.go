@@ -9,7 +9,10 @@
 // gone; last_count is seeded by running the `remaining` polling target
 // when the Makefile defines it as a literal, variable-free rule
 // (section 4.4 status-line regex, ~60 s cap; failure or timeout means
-// a count-less job, never a rejection).
+// a count-less job, never a rejection). Resume-contract admission
+// (away-agent-tasks proposal): the target `away-resume` requires a
+// literal `away-remaining` rule, seeds its count from it, and is
+// limited to one non-terminal job per folder.
 package cli
 
 import (
@@ -269,13 +272,39 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return fail(fmt.Sprintf("target %q has no rule in the Makefile", a.target), ExitRejected)
 	}
 
+	// Resume contract: one away-resume job per folder (away-agent-tasks
+	// proposal, PM decision). A second away-resume for the same
+	// normalized dir is refused while another is not in a terminal
+	// state (a done/failed/cancelled/rejected away-resume does not
+	// block a fresh one). Checked before the seeding run so a refused
+	// add never pays the 60 s cap. Same refusal style as the other
+	// admission steps.
+	if a.target == "away-resume" {
+		if cur, conflict := activeResume(st, folder); conflict {
+			return fail(fmt.Sprintf("an away-resume job is already %s in this folder (id %s); cancel or wait for it before adding another", cur.State, cur.ID), ExitRejected)
+		}
+	}
+
 	// D37 step 2 (count seeding, keeping D35c's spirit): when the
 	// Makefile defines a literal `remaining` polling target, run it
 	// (cheap, no batch work) and seed last_count from its count via the
 	// full section 4.4 status-line regex. No remaining target, a failed
 	// run, or a timeout leaves the job count-less (last_count nil) —
 	// never a rejection.
-	if c, ok := remainingCount(ctx, folder); ok {
+	//
+	// away-resume (resume contract, away-agent-tasks proposal): the
+	// contract requires a literal `away-remaining` rule; its absence is
+	// a rejection naming the missing target, and the count is seeded
+	// from `away-remaining` under the same cap and count-less rules.
+	// Every other target keeps today's behaviour.
+	seed := "remaining"
+	if a.target == "away-resume" {
+		if !remainingTargetIsLiteral(folder, "away-remaining") {
+			return fail("no literal away-remaining: rule in the Makefile (the away-resume contract requires a literal, variable-free away-remaining target)", ExitRejected)
+		}
+		seed = "away-remaining"
+	}
+	if c, ok := remainingCount(ctx, folder, seed); ok {
 		j.LastCount = &c
 	}
 	if interrupted(ctx) {
@@ -285,6 +314,22 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// --timeout already validated above.
 
 	return j, "", ExitOK
+}
+
+// activeResume reports whether the store already holds a non-terminal
+// (active, stalled or blocked) away-resume job for the folder, and
+// returns that record.
+func activeResume(st *store.Store, folder string) (job.Job, bool) {
+	jobs, err := st.Load()
+	if err != nil {
+		return job.Job{}, false
+	}
+	for _, cur := range jobs {
+		if cur.Target == "away-resume" && cur.Dir == folder && !cur.State.Terminal() {
+			return cur, true
+		}
+	}
+	return job.Job{}, false
 }
 
 // userVars returns a copy of the parsed VAR=value pairs with DRY (any
@@ -301,14 +346,15 @@ func userVars(vars map[string]string) map[string]string {
 }
 
 // remainingTargetIsLiteral reports whether one of the Makefile-set files
-// defines a literal, variable-free `remaining` rule (a column-0
-// `remaining:` line, recipes and comments excluded). D37 step 2 guards
+// defines a literal, variable-free `name` rule (a column-0
+// `name:` line, recipes and comments excluded). D37 step 2 guards
 // the seeding run against targets that only exist through variable
 // expansion or pattern rules, which away cannot invoke safely bare.
 // Includes are not followed (documented makefile-package limitation);
 // a false negative only costs the count, a false positive is caught by
 // the run below failing (also count-less).
-func remainingTargetIsLiteral(folder string) bool {
+func remainingTargetIsLiteral(folder, name string) bool {
+	ruleRe := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `\s*:`)
 	for _, name := range makefile.MakefileNames {
 		data, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // fixed names joined to the job folder
 		if err != nil {
@@ -322,7 +368,7 @@ func remainingTargetIsLiteral(folder string) bool {
 			if idx := strings.Index(line, "#"); idx >= 0 {
 				line = line[:idx]
 			}
-			if remainingRuleRe.MatchString(line) {
+			if ruleRe.MatchString(line) {
 				return true
 			}
 		}
@@ -330,20 +376,17 @@ func remainingTargetIsLiteral(folder string) bool {
 	return false
 }
 
-// remainingRuleRe matches a literal `remaining` rule header at column 0.
-var remainingRuleRe = regexp.MustCompile(`^remaining\s*:`)
-
-// remainingCount runs the `remaining` polling target and returns its
+// remainingCount runs the `seed` polling target and returns its
 // count. Any failure — make could not start, the run failed, it was
 // killed by the ~60 s cap, or no status line printed — is count-less
 // (ok=false), never an error and never a rejection (D37 step 2).
-func remainingCount(ctx context.Context, folder string) (int, bool) {
-	if !remainingTargetIsLiteral(folder) {
+func remainingCount(ctx context.Context, folder, seed string) (int, bool) {
+	if !remainingTargetIsLiteral(folder, seed) {
 		return 0, false
 	}
 	res, err := remainingRun(ctx, runner.Options{
 		Dir:    folder,
-		Target: "remaining",
+		Target: seed,
 		Cap:    remainingCap,
 	})
 	if err != nil {

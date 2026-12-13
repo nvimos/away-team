@@ -70,7 +70,7 @@ func buildVerboseJob(j job.Job, stats *log.RunStats, now time.Time) verboseJob {
 	if j.LastCount != nil {
 		v.RemainingCount = j.LastCount
 	}
-	v.RemainingPollingRule = j.Dir != "" && remainingTargetIsLiteral(j.Dir)
+	v.RemainingPollingRule = j.Dir != "" && remainingTargetIsLiteral(j.Dir, "remaining")
 	if stats != nil && stats.HasDuration {
 		d := stats.Duration.Seconds()
 		v.LastRunDurationSecond = &d
@@ -124,7 +124,7 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 		j.Created.Local().Format("2006-01-02 15:04:05"), humanAge(now.Sub(j.Created))))
 	if j.LastCount != nil {
 		rem := fmt.Sprintf("%d", *j.LastCount)
-		if j.Dir != "" && remainingTargetIsLiteral(j.Dir) {
+		if j.Dir != "" && remainingTargetIsLiteral(j.Dir, "remaining") {
 			rem += "  (variable-free `remaining:` polling rule present)"
 		}
 		add("remaining", rem)
