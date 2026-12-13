@@ -41,11 +41,15 @@ deletes or rewrites other boxes.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
-- [ ] Review and merge lane C1 — shell completion (openspec:
+- [x] Review and merge lane C1 — shell completion (openspec:
       nvimos-meta/openspec/changes/away-completion/proposal.md; built on
       PR-c1, unreviewed).
   Done when: fresh-context review done, findings fixed, merged --no-ff,
   reconciliation section items covered (exit codes, ancestry pin).
+  Done (merge 147b2d7, fixes 4eebad1): fresh-context review found 2
+  blockers (declined install exited 1 vs pinned 0; Windows ancestry first
+  hop inspected the helper so it always said pwsh) + 3 should-fixes +
+  nits, all fixed; P1-P4 pinned by tests.
 - [ ] Review and merge lane R2 — away-resume admission + seeding + per-dir
       guard (openspec: .../away-agent-tasks/proposal.md; built on PR-r2,
       unreviewed).
