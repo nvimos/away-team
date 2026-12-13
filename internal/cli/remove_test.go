@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -198,14 +199,23 @@ func TestRemoveActiveStillBoth(t *testing.T) {
 	}
 }
 
-// TestRemoveHelpMentionsSplit (D42): the help text documents the
-// running/scheduled split and the new remove flags.
+// TestRemoveHelpMentionsSplit (D42): the remove help documents the
+// running/scheduled split and the new remove flags. Since the
+// per-command --help split (2026-12-13) the details live in
+// `away remove --help`, not the main help.
 func TestRemoveHelpMentionsSplit(t *testing.T) {
 	var out bytes.Buffer
-	printHelp(&out)
-	for _, want := range []string{"scheduled = active", "running = active", "--running", "--scheduled", "stale"} {
+	fmt.Fprint(&out, commandHelp["remove"])
+	for _, want := range []string{"--running", "--scheduled", "stale"} {
 		if !strings.Contains(out.String(), want) {
-			t.Fatalf("help missing %q", want)
+			t.Fatalf("remove help missing %q", want)
+		}
+	}
+	var main bytes.Buffer
+	printHelp(&main)
+	for _, want := range []string{"away remove [", "details: away remove --help"} {
+		if !strings.Contains(main.String(), want) {
+			t.Fatalf("main help missing %q", want)
 		}
 	}
 }
