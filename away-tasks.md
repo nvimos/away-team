@@ -50,10 +50,13 @@ deletes or rewrites other boxes.
   blockers (declined install exited 1 vs pinned 0; Windows ancestry first
   hop inspected the helper so it always said pwsh) + 3 should-fixes +
   nits, all fixed; P1-P4 pinned by tests.
-- [ ] Review and merge lane R2 — away-resume admission + seeding + per-dir
+- [x] Review and merge lane R2 — away-resume admission + seeding + per-dir
       guard (openspec: .../away-agent-tasks/proposal.md; built on PR-r2,
       unreviewed).
   Done when: fresh-context review done, findings fixed, merged --no-ff.
+  Done (review.r2.vibe.md, approve-with-comments; fixes c3feea5; merge on
+  main): 2 should-fixes (folded-dir guard, store-load errors reject) +
+  3 nits fixed on the branch; full go test ./... green.
 - [ ] Implement `away contract` command (openspec: .../away-agent-tasks/
       proposal.md; lane R1 part not yet built).
   Done when: command prints the three labelled template parts with the
