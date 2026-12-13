@@ -35,3 +35,4 @@ time	agent	event	window	retry_at	detail
 2026-12-13 20:32	google/gemini-3-flash-preview	suspend	day	~2026-12-14 09:00	Daily 20/day quota exceeded as stacked-help reviewer (PID 14508, exit 1, 0 output); Google says retry in ~12.5h.
 2026-12-13 20:33	google/gemini-flash-latest	suspend	day	~2026-12-14 09:00	Daily 20/day quota exceeded as fallback stacked-help reviewer (PID 17920, exit 1, 0 output); Google says retry in ~12.5h.
 2026-12-13 20:35	opencode/nemotron-3.5-lightning-free	suspend	unknown	unknown	Free usage limit reached as stacked-help verifier (PID 21312, exit 1, 0 output).
+2026-12-13 21:22	opencode/flint-v1.1-free	suspend	unknown	unknown	Free usage limit reached mid-verification of sched-logs (PID 24308, exit 1); evidence gathered, no verdict issued.

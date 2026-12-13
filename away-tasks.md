@@ -125,13 +125,19 @@ deletes or rewrites other boxes.
   Done when: store-untouched assertion (no jobs.json created) and the
       shared-code-path test with admission exist.
   Done (52a2f34): TestBareNeverCreatesStore + TestBareSharesAdmissionTargetCheck.
-- [ ] Run logs (openspec: nvimos-meta/openspec/changes/away-run-logs).
+- [x] Run logs (openspec: nvimos-meta/openspec/changes/away-run-logs).
   Done when: proposal implemented, reviewed, merged.
   > CLAIMED by the Claude Code session (PR-run-logs). Resume agents: skip.
+  Done (merge 69f4960, earlier 2026-12-13): per-run log files, `away logs`,
+  prune --keep; review + verifier PASS recorded in progress.md §4. Box
+  ticked 2026-12-13 during the sched-logs (TASK-327) ledger update.
 - [ ] away terminate, abort count, terminate in make install (openspec:
       nvimos-meta/openspec/changes/away-terminate).
   Done when: proposal implemented, reviewed, merged.
   > CLAIMED by the Claude Code session. Resume agents: skip.
+  Owner decision 2026-12-13 (D55): `away stop` takes a job `<id>` and
+  signals only that job's process; `terminate` takes no id and signals
+  everything. Recorded in the proposal; spec §3 amended at implementation.
 - [x] Stacked help, TASK-328 (openspec:
       nvimos-meta/openspec/changes/away-stacked-help). Built, uncommitted.
   Done when: committed on a PR- branch, cross-model review and separate
@@ -153,6 +159,43 @@ deletes or rewrites other boxes.
   section 10 wording updated in the same commit; tests pin the offset format
   and the mixed-format parsing. `jobs.json` storage stays UTC (D14);
   per-run log filenames are out of scope.
+- [ ] List the available run logs: `away logs -l [<id>]` and
+      `away list --logs` (TASK-330, priority high).
+  Done when: both forms list retained files under
+  `<state dir>/logs/<job id>/` newest-first as `<filename>  <bytes>`,
+  grouped by job for the no-id/all forms (orphan dirs of removed jobs
+  included; `.`/state filter on `list --logs` restricts to matching
+  store jobs); known job without logs exits 0 with a message, unknown
+  id exits 1, `-l`+`--prune` / `--logs`+`--json` / `--logs`+`-v` exit 2;
+  spec section 3, stacked help and completion flag tables updated in
+  the same commit; runlogs+cli tests pin ordering (incl. `-2`/`-10`
+  collision suffixes), grouping and exit codes. Log selection:
+  `away logs <id> -N` streams the Nth log back from the newest (`0` or
+  no index = latest, `-1` = one before it), clamping to the oldest log
+  past the end and printing the effective index (`away logs: showing
+  -<k>`) to stderr after the log output whenever an index was given.
+- [ ] Run-log header: resolved `make`/`sh` provenance instead of the
+      full PATH (TASK-331, priority high).
+  Done when: new headers record the resolved make/sh paths actually used
+  and no `path` field (header line < 1 KB regardless of inherited PATH);
+  old logs still stream unchanged; spec section 3 updated in the same
+  commit. Owner decision 2026-12-13: replace, do not merely delete.
+- [ ] Find tools in known locations when PATH misses them (TASK-332,
+      priority high).
+  Done when: one resolver locates sh/make/pwsh/powershell/cmd via
+  config list (TASK-333) → PATH → built-in known locations (Git-for-Windows
+  Program Files/(x86)/per-user, C:\tools\Shuttlecraft\usr\bin, A:\bin,
+  PowerShell 7/5.1, System32\cmd.exe; %VAR% expanded at lookup time), first
+  hit wins; a registry-PATH scheduled run finds sh without PATH help;
+  `sh` stays the recipe shell (Makefile `SHELL :=` still respected).
+- [ ] `away config` sub-command (TASK-333; proposal:
+      nvimos-meta/openspec/changes/away-config/proposal.md).
+  Done when: proposal freshly reviewed and reconciled (OPEN-DISAGREEMENTs
+  marked), then implemented — no-arg dumps effective config and writes
+  defaults to `<state dir>\config.json` when missing, get/set manage the
+  tool-location lists, unknown keys exit 2, corrupt config exits 1 for
+  `config` itself but only logs `config_unusable` elsewhere; spec/help/
+  completion updated in the same commit.
 - [ ] Stacked-help edge-form minors from the TASK-328 review
       (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
       gofmt minor already fixed in 6627c41).

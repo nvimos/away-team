@@ -60,10 +60,11 @@ shows that the agent answers, not how much quota it has left.
 | `google/gemini-3-flash-preview` | opencode | 2026-12-13 20:32 | daily quota 20/day exceeded as stacked-help reviewer (0 output); retry in ~12.5h per Google message | ~2026-12-14 09:00 |
 | `google/gemini-flash-latest` | opencode | 2026-12-13 20:33 | daily quota 20/day exceeded as fallback stacked-help reviewer (0 output; underlying model gemini-3.8-flash); retry in ~12.5h per Google message | ~2026-12-14 09:00 |
 | `opencode/nemotron-3.5-lightning-free` | opencode | 2026-12-13 20:35 | free usage limit reached as stacked-help verifier (0 output; hello-test ok at 20:09 did not predict task quota) | unknown — test call before reuse |
+| `opencode/flint-v1.1-free` | opencode | 2026-12-13 21:22 | free usage limit reached mid-verification of sched-logs (evidence gathered, no verdict issued); was the reserved verifier per owner directive (proven TASK-328 PASS 7/7 earlier same day) | unknown — test call before reuse |
 
 ## On call (untested here, from the opencode model list)
 
-`opencode/flint-v1.1-free`, `opencode/hy4-flash-free`,
+`opencode/hy4-flash-free`,
 `opencode/nemotron-3.5-super-vl-free`,
 `opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`,
 `opencode/iceman-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
@@ -91,6 +92,7 @@ All answered a hello on 2026-12-13 except `seaglass-alpha-free` and `tidepool-al
 | 2026-12-13 | `google/gemini-3-flash-preview` | daily 20/day quota as stacked-help reviewer (PID 14508, 0 output; Google retry in ~12.5h) | ~2026-12-14 09:00 |
 | 2026-12-13 | `google/gemini-flash-latest` | daily 20/day quota as fallback stacked-help reviewer (PID 17920, 0 output; Google retry in ~12.5h) | ~2026-12-14 09:00 |
 | 2026-12-13 | `opencode/nemotron-3.5-lightning-free` | free usage limit as stacked-help verifier (PID 21312, 0 output) | test call before reuse |
+| 2026-12-13 | `opencode/flint-v1.1-free` | free usage limit mid-verification of sched-logs (PID 24308, no verdict; transcript evidence partial) | test call before reuse |
 
 ## Evaluation notes (append as we go)
 
@@ -107,3 +109,6 @@ All answered a hello on 2026-12-13 except `seaglass-alpha-free` and `tidepool-al
   stale locks, corrupt store); Gemini Flash Latest found the process/structure class (freeze
   interfaces, lock scope); Sonnet 5.5 (one-off, not on opencode) found the only real spec bugs.
   Cross-model review is worth more than a second pass by one model.
+- 2026-12-13 — owner directive: prioritize muse-ember for building and everything else;
+  flint-v1.1-free (proven verifier on TASK-328, free per the nvimos-meta availability check)
+  is reserved for verifying.
