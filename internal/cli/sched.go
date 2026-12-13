@@ -136,8 +136,12 @@ func otherExeLine(s job.Scheduler) string {
 	if err != nil || sameFile(self, r.RegisteredExe()) {
 		return ""
 	}
-	return fmt.Sprintf("task runs another away: %s (this one: %s); to switch to this one: away enable",
-		filepath.ToSlash(r.RegisteredExe()), filepath.ToSlash(self))
+	fix := "to switch to this one: away enable"
+	if !sched.Registrable(self) {
+		fix = "to fix: away enable from the installed away"
+	}
+	return fmt.Sprintf("task runs another away: %s (this one: %s); %s",
+		filepath.ToSlash(r.RegisteredExe()), filepath.ToSlash(self), fix)
 }
 
 func sameFile(a, b string) bool {

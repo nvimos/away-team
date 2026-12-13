@@ -181,6 +181,9 @@ func (t *Task) Enable() error {
 // after newer versions are installed (D53).
 var ErrTempExe = errors.New("sched: not registering an away binary in the temp folder")
 
+// Registrable reports whether Enable accepts this binary.
+func Registrable(exe string) bool { return !underTemp(exe) }
+
 // underTemp reports whether p is inside the temp folder. Both sides are
 // resolved, since TEMP may be a short (8.3) path.
 func underTemp(p string) bool {
