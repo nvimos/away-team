@@ -3,32 +3,57 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// fakeMake builds the fakemake stand-in once per test binary.
 func fakeMake(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "fakemake")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
+	return buildFake(t, "fakemake", "./testdata/fakemake")
+}
+
+// fakeBin builds the fakemake stand-in once per test run; TestMain removes it.
+var fakeBin struct {
+	sync.Once
+	dir, path string
+	err       error
+}
+
+func buildFake(t *testing.T, name, pkg string) string {
+	t.Helper()
+	fakeBin.Do(func() {
+		if fakeBin.dir, fakeBin.err = os.MkdirTemp("", "fakemake"); fakeBin.err != nil {
+			return
+		}
+		fakeBin.path = filepath.Join(fakeBin.dir, name)
+		if runtime.GOOS == "windows" {
+			fakeBin.path += ".exe"
+		}
+		if out, err := exec.Command("go", "build", "-o", fakeBin.path, pkg).CombinedOutput(); err != nil {
+			fakeBin.err = fmt.Errorf("%v\n%s", err, out)
+		}
+	})
+	if fakeBin.err != nil {
+		t.Fatalf("build fakemake: %v", fakeBin.err)
 	}
-	cmd := exec.Command("go", "build", "-o", bin, "./testdata/fakemake")
-	cmd.Env = os.Environ()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("build fakemake: %v\n%s", err, out)
+	return fakeBin.path
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if fakeBin.dir != "" {
+		_ = os.RemoveAll(fakeBin.dir)
 	}
-	return bin
+	os.Exit(code)
 }
 
 func iptr(n int) *int { return &n }

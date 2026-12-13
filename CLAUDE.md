@@ -59,6 +59,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   No test writes to the user's real `%LOCALAPPDATA%\away` — override
   `LOCALAPPDATA` in e2e. `AWAY_FAKE_IDLE=1` is the frozen fake-idle seam (D32).
 - Slow real-process tests live behind the `slow` build tag.
+- Build a helper binary (fakemake) once per test run (`buildFake`), never once per test.
+- A new or changed subcommand goes into `away-spec.md` section 3 and the help text in the same commit.
 - Free-tier quota failures are retriable after ~24h (record in `roster.md`).
 
 ## State files
