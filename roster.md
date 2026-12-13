@@ -34,6 +34,7 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | Agent | Backend | Strengths | Watch out |
 |---|---|---|---|
 | `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
+| `opencode/iceman-free` | opencode | verifier (proven: TASK-329 away.log offset PASS 4/4, 2026-12-13) | untested at builder/reviewer tasks; flint remains reserved verifier when alive |
 | `google/gemini-3.5-flash-lite` | opencode | completed a spec fold unattended | hit a per-minute token quota (250k input tokens); weak section retention — dropped sections 12–14 |
 | `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reviews so far | free limit reached 2026-12-13, answered again the same evening |
 | `opencode/mimo-v2.6-flash-free` | opencode | used as verifier | free limit reached 2026-12-13, answered again the same evening |
@@ -66,8 +67,7 @@ shows that the agent answers, not how much quota it has left.
 
 `opencode/hy4-flash-free`,
 `opencode/nemotron-3.5-super-vl-free`,
-`opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`,
-`opencode/iceman-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
+`opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
 All answered a hello on 2026-12-13 except `seaglass-alpha-free` and `tidepool-alpha-free`
 (model unavailable).
 

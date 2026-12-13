@@ -154,7 +154,9 @@ deletes or rewrites other boxes.
   merge (0 blockers, 5 minors — gofmt fixed, 4 edge-form minors grouped
   in their own task below); verifier flint PASS 7/7; installed
   v1.0.0-dev-g70b4154. Archives: .prompts/2026-12-13-2032..2036-*.md.
-- [ ] `away.log` timestamps in the local UTC offset, not `Z` (TASK-329).
+- [x] `away.log` timestamps in the local UTC offset, not `Z` (TASK-329).
+  Done (merge e074556): review subq VERDICT merge (minors fixed 9b7ca0a),
+  verifier iceman PASS 4/4, installed v1.0.0-dev-ge074556.
   Done when: every line in `%LOCALAPPDATA%\away\away.log` reads local
   wall-clock time with the machine's UTC offset at that instant
   (e.g. `2026-12-13T14:05:11.123+01:00` in Norway in winter, `+02:00`
