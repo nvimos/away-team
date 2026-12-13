@@ -2,6 +2,7 @@ package tick
 
 import (
 	"context"
+	"io"
 
 	"away/internal/job"
 	"away/internal/runner"
@@ -26,9 +27,9 @@ func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.J
 		if j.ID != id {
 			continue
 		}
-		counted := func(ctx context.Context, j job.Job) (res runner.RunResult, err error) {
+		counted := func(ctx context.Context, j job.Job, sink io.Writer) (res runner.RunResult, err error) {
 			ran = true
-			return run(ctx, j)
+			return run(ctx, j, sink)
 		}
 		if _, _, err := runOne(ctx, opts, counted, j, map[string]int{}, map[string]*progressStreak{}, nil); err != nil {
 			return ran, job.Job{}, err

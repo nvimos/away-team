@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -282,7 +283,7 @@ func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
 	j.Dir = filepath.Join(t.TempDir(), "gone") // never created
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{Store: st, Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+	opts := Options{Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 		t.Fatal("runner must not be called for an unreachable job")
 		return runner.RunResult{}, nil
 	}}
@@ -307,7 +308,7 @@ func TestRunYesToDoneEndToEnd(t *testing.T) {
 	j = stored[0]
 	runs := 0
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			if runs == 1 {
 				return res(0, "yes", intp(1), ""), nil
@@ -347,7 +348,7 @@ func TestRunSeededCountStallsOnThirdRun(t *testing.T) {
 			j = stored[0]
 			runs := 0
 			opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-				Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+				Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 					runs++
 					return res(0, "yes", tc.count, ""), nil
 				}}
@@ -374,7 +375,7 @@ func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
 	j := activeJob(t, "settle1")
 	runs := 0
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: 600 * time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			return res(0, "no", nil, ""), nil
 		}}
@@ -399,7 +400,7 @@ func TestRunUnknownStatusDoesNotHangLoop(t *testing.T) {
 	j = stored[0]
 	runs := 0
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			return res(0, "unknown", nil, ""), nil
 		}}
@@ -420,7 +421,7 @@ func TestRunGatesStopThePass(t *testing.T) {
 	j = stored[0]
 	called := false
 	opts := Options{Store: st,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			called = true
 			return res(0, "no", nil, ""), nil
 		}}
@@ -472,7 +473,7 @@ func TestRunPowerErrorFailsClosed(t *testing.T) {
 	j = stored[0]
 	called := false
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: errPower{}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			called = true
 			return res(0, "no", nil, ""), nil
 		}}
@@ -494,7 +495,7 @@ func TestRunContextCancellationHonoured(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	opts := Options{Store: st, Idle: fakeIdle{idle: true},
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(0, "no", nil, ""), nil
 		}}
 	if err := Run(ctx, opts); !errors.Is(err, context.Canceled) {
@@ -513,7 +514,7 @@ func TestRunUIAndNonUIDoNotMix(t *testing.T) {
 	ui, cpu = stored[0], stored[1]
 	var ran []string
 	opts := Options{Store: st, Idle: fakeIdle{idle: true},
-		Runner: func(_ context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(_ context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			ran = append(ran, j.ID)
 			return res(0, "no", nil, ""), nil
 		}}
@@ -534,7 +535,7 @@ func TestReapCrashMarker(t *testing.T) {
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	opts := Options{Store: st, Idle: fakeIdle{idle: true},
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(0, "no", nil, ""), nil
 		}}
 	if err := Run(context.Background(), opts); err != nil {
@@ -641,7 +642,7 @@ func TestRunCancelledBeforeStartSkipsRunner(t *testing.T) {
 	called := false
 	opts := Options{Store: st, SettleDelay: time.Millisecond,
 		Idle: hookIdle{onInput: func() { cancelInStore(t, st, j.ID) }},
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			called = true
 			return res(0, "no", nil, ""), nil
 		}}
@@ -665,7 +666,7 @@ func TestRunCancelledDuringRunIsNotClobbered(t *testing.T) {
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			cancelInStore(t, st, j.ID) // user cancels mid-run
 			return res(0, "no", intp(0), ""), nil
 		}}
@@ -701,7 +702,7 @@ func TestRunBlockedRetriedWhenReachableAgain(t *testing.T) {
 	j = stored[0]
 	runs := 0
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			return res(0, "no", nil, ""), nil
 		}}
@@ -743,7 +744,7 @@ func TestRunBlockedStillUnreachableDoesNotRelog(t *testing.T) {
 	j = stored[0]
 	lg := &recLogger{}
 	opts := Options{Store: st, Log: lg, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			t.Fatal("runner must not be called for an unreachable job")
 			return runner.RunResult{}, nil
 		}}
@@ -768,7 +769,7 @@ func TestInfraErrorsFailAfterThree(t *testing.T) {
 	// the supervisor loop itself must advance the counter to 3.
 	calls := 0
 	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			calls++
 			return runner.RunResult{}, fmt.Errorf("%w: make missing", runner.ErrIncomplete)
 		}}

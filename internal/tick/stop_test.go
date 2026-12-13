@@ -3,6 +3,7 @@ package tick
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -112,7 +113,7 @@ func (f *fakeClock) peek() time.Time {
 // blockRunner simulates a run that only ends when its context is
 // cancelled (killed), returning the runner's cancel label.
 func blockRunner(killed *bool) RunFunc {
-	return func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+	return func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 		<-ctx.Done()
 		if killed != nil {
 			*killed = true
@@ -172,9 +173,9 @@ func TestStopMonitorNotTwoReadingsYetDoesNotKill(t *testing.T) {
 		Idle:     FakeIdleSource{},
 		Power:    &flappyPower{},
 		StopPoll: 5 * time.Millisecond,
-		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			cancel()
-			return blockRunner(nil)(ctx, j)
+			return blockRunner(nil)(ctx, j, nil)
 		},
 		SettleDelay: time.Millisecond,
 	}
@@ -262,13 +263,13 @@ func TestStopMonitorSingleLowReadingDoesNotKill(t *testing.T) {
 		Idle:     FakeIdleSource{},
 		Power:    &singleLowThenHigh{},
 		StopPoll: 5 * time.Millisecond,
-		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			// Let the monitor take well more than two StopPoll ticks
 			// so the single low reading is long consumed, then shut
 			// down from the parent side.
 			time.Sleep(50 * time.Millisecond)
 			cancel()
-			return blockRunner(nil)(ctx, j)
+			return blockRunner(nil)(ctx, j, nil)
 		},
 		Infra:       map[string]int{},
 		SettleDelay: time.Millisecond,
@@ -298,7 +299,7 @@ func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
 		Idle:     FakeIdleSource{},
 		Power:    pow,
 		StopPoll: 5 * time.Millisecond,
-		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			// Wait until the monitor has seen low readings (2+
 			// polls beyond the start gate), THEN kill the parent.
 			// Synchronization: the counter is mutex-guarded; the
@@ -310,7 +311,7 @@ func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 			cancel()
-			return blockRunner(nil)(ctx, j)
+			return blockRunner(nil)(ctx, j, nil)
 		},
 		Infra:       map[string]int{},
 		SettleDelay: time.Millisecond,
@@ -346,7 +347,7 @@ func TestStopMonitorCapKillPreservesCap(t *testing.T) {
 		Idle:     FakeIdleSource{},
 		Power:    &lowAfterStart{},
 		StopPoll: time.Hour, // monitor can never poll during this run
-		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			cancel() // parent shutdown, but the runner reports CAP
 			return res(1, "unknown", nil, runner.KilledByCap), nil
 		},
@@ -376,9 +377,9 @@ func TestStopMonitorActivityRelabelsKilledBy(t *testing.T) {
 		Idle:     idleSrc,
 		Now:      clk.read,
 		StopPoll: 10 * time.Millisecond,
-		Runner: func(ctx context.Context, j job.Job) (runner.RunResult, error) {
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			idleSrc.userReturns()
-			return blockRunner(&killed)(ctx, j)
+			return blockRunner(&killed)(ctx, j, nil)
 		},
 		Infra:       map[string]int{},
 		SettleDelay: time.Millisecond,
@@ -417,7 +418,7 @@ func TestStopMonitorInertWithoutSeams(t *testing.T) {
 	j = stored[0]
 	opts := Options{
 		Store: st,
-		Runner: func(context.Context, job.Job) (runner.RunResult, error) {
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(1, "unknown", nil, runner.KilledByCancel), nil
 		},
 		SettleDelay: time.Millisecond,

@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -62,6 +63,11 @@ type Options struct {
 	// Env, when non-nil, replaces the environment; MAKEFLAGS, MFLAGS and
 	// MAKELEVEL are stripped either way (D7). When nil, os.Environ() is used.
 	Env []string
+	// Sink, when non-nil, receives the combined output in addition to the
+	// bounded capture: the run-log writer streams the raw bytes to disk
+	// (run-logs proposal). A Sink write failure is the sink's business —
+	// the runlog writer never returns one — and never fails the run.
+	Sink io.Writer
 }
 
 // RunResult reports the outcome of one run.
@@ -146,8 +152,15 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	// grandchild keeps the pipe open (D22); the sink retains only the
 	// last maxCapturedBytes (F7).
 	capture := newBoundedCapture()
-	cmd.Stdout = capture
-	cmd.Stderr = capture
+	// One writer value for both streams keeps the single combined pipe
+	// (os/exec compares the two fields); io.MultiWriter returns a
+	// pointer, so the fan-out to the sink preserves that.
+	stream := io.Writer(capture)
+	if opts.Sink != nil {
+		stream = io.MultiWriter(capture, opts.Sink)
+	}
+	cmd.Stdout = stream
+	cmd.Stderr = stream
 	setSysProcAttr(cmd)
 	cmd.WaitDelay = WaitDelay
 
