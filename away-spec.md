@@ -61,7 +61,7 @@ away does not know what a job does. It only knows the probe contract (section 4)
 ```
 away <target> [VAR=value ...]      same as: away add <target> [VAR=value ...]
 away add [--ui] [--max-run <duration>] <target> [VAR=value ...]
-away list [.] [active|done|rejected|cancelled|failed|stalled|blocked]   (default: all, grouped; . = this folder only)
+away list [.] [active|done|rejected|cancelled|failed|stalled|blocked]   (default: all, grouped; . = this folder only; the home folder shows as ~, not in --json)
 away status
 away enable
 away disable

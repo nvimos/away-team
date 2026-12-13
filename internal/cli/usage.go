@@ -29,7 +29,7 @@ Scheduling jobs:
 
 Checking state:
   away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]
-      . = only the jobs of the current folder.
+      . = only the jobs of the current folder. The home folder shows as ~.
       running = active and currently executing (run marker set);
       scheduled = active, waiting for the next idle window; the
       'active' filter shows both groups. -v appends a stats block.
