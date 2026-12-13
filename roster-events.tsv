@@ -13,3 +13,4 @@ time	agent	event	window	retry_at	detail
 2026-12-13 ~14:31	google/gemini-flash-latest	ok			test call
 2026-12-13 ~14:31	opencode/nemotron-3.5-lightning-free	ok			test call
 2026-12-13 ~14:31	opencode/hy4-flash-free	suspend	unknown	2026-12-14	free limit reached on test call
+2026-12-13 ~14:45	google/gemini-flash-latest	suspend	day	2026-12-14 ~09:00	20 requests per day (model gemini-3.8-flash), retry in 18h19m

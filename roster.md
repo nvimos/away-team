@@ -58,6 +58,7 @@ small test call succeeds after the retry date.
 | `opencode/deepseek-v4.1-flash-free` (best Windows/Go reviews so far) | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
 | `opencode/mimo-v2.6-flash-free` | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
 | `opencode/hy4-flash-free` | opencode | 2026-12-13 | free limit reached (test call) | 2026-12-14 |
+| `google/gemini-flash-latest` | opencode | 2026-12-13 | daily limit, 20 requests | 2026-12-14 ~09:00 |
 
 ## On call (untested here, from the opencode model list)
 
