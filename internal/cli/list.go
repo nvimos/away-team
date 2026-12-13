@@ -121,6 +121,16 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 	}
 	now := time.Now()
+	// The listing is rendered in two passes: key/value blocks are
+	// collected first so the key column width can be aligned across the
+	// whole listing (owner format, 2026-12-13).
+	type block struct{ lines []listKV }
+	type groupOut struct {
+		header string
+		blocks []block
+	}
+	var groups []groupOut
+	maxKey := 0
 	for _, g := range displayGroups {
 		// "active" is a filter over both halves of the split, not a
 		// group name; any other filter matches its group name only.
@@ -137,25 +147,42 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		if len(group) == 0 {
 			continue
 		}
-		fmt.Fprintf(out, "%s:%d\n", g.name, len(group))
+		grp := groupOut{header: fmt.Sprintf("%s:%d", g.name, len(group))}
 		for _, j := range group {
-			fmt.Fprintf(out, "  %s  dir=%s target=%s vars=%s",
-				j.ID, colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)), j.Target, sortedVarString(j.Vars))
+			var b block
+			b.lines = append(b.lines, listKV{"id", j.ID})
+			head := colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)) +
+				" target=" + j.Target + " vars=" + sortedVarString(j.Vars)
 			if j.UI {
-				fmt.Fprint(out, " ui")
+				head += " ui"
 			}
-			if j.Reason != "" {
-				fmt.Fprintf(out, " reason=%q", j.Reason)
+			b.lines = append(b.lines, listKV{"dir", head})
+			var st *log.RunStats
+			if v, ok := stats[j.ID]; ok {
+				st = &v
 			}
-			fmt.Fprint(out, "\n")
 			if verbose {
-				var st *log.RunStats
-				if v, ok := stats[j.ID]; ok {
-					st = &v
-				}
-				writeVerboseBlock(out, j, st, now)
+				b.lines = append(b.lines, verboseLines(j, st, now)...)
+			} else if j.Reason != "" {
+				b.lines = append(b.lines, listKV{"reason", j.Reason})
 			}
+			for _, l := range b.lines {
+				if len(l.k) > maxKey {
+					maxKey = len(l.k)
+				}
+			}
+			grp.blocks = append(grp.blocks, b)
 			shown++
+		}
+		groups = append(groups, grp)
+	}
+	for _, g := range groups {
+		fmt.Fprintln(out, g.header)
+		for _, b := range g.blocks {
+			for _, l := range b.lines {
+				fmt.Fprintf(out, "%*s: %s\n", maxKey, l.k, l.v)
+			}
+			fmt.Fprintln(out)
 		}
 	}
 	if shown == 0 {

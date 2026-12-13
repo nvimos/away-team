@@ -5,7 +5,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"time"
 
 	"away/internal/job"
@@ -81,46 +80,52 @@ func buildVerboseJob(j job.Job, stats *log.RunStats, now time.Time) verboseJob {
 	return v
 }
 
-// writeVerboseBlock prints the indented stats block under one job entry.
-// Lines for absent data are omitted, not zeroed (D43).
-func writeVerboseBlock(out io.Writer, j job.Job, stats *log.RunStats, now time.Time) {
-	const p = "      " // job entries print at two spaces
+// listKV is one aligned key/value line of a list block.
+type listKV struct{ k, v string }
+
+// verboseLines returns the aligned key/value lines for one job's verbose
+// block (D43, owner list format 2026-12-13). Lines for absent data are
+// omitted, not zeroed. The caller owns key-column alignment.
+func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
+	var lines []listKV
+	add := func(k, v string) { lines = append(lines, listKV{k, v}) }
 	if s := localStamp(j.LastRun); s != "" {
-		fmt.Fprintf(out, "%slast run: %s (local)\n", p, s)
+		add("last run", s+" (local)")
 	}
 	if s := localStamp(j.Finished); s != "" {
-		fmt.Fprintf(out, "%sfinished: %s (local)\n", p, s)
+		add("finished", s+" (local)")
 	}
-	fmt.Fprintf(out, "%screated: %s (local)  age: %s\n", p,
-		j.Created.Local().Format("2006-01-02 15:04:05"), humanAge(now.Sub(j.Created)))
+	add("created", fmt.Sprintf("%s (local)  age: %s",
+		j.Created.Local().Format("2006-01-02 15:04:05"), humanAge(now.Sub(j.Created))))
 	if j.LastCount != nil {
-		line := fmt.Sprintf("%sremaining: %d", p, *j.LastCount)
+		rem := fmt.Sprintf("%d", *j.LastCount)
 		if j.Dir != "" && remainingTargetIsLiteral(j.Dir) {
-			line += "  (variable-free `remaining:` polling rule present)"
+			rem += "  (variable-free `remaining:` polling rule present)"
 		}
-		fmt.Fprintln(out, line)
+		add("remaining", rem)
 	}
 	if j.StallTicks != 0 {
-		fmt.Fprintf(out, "%sstall ticks: %d\n", p, j.StallTicks)
+		add("stall ticks", fmt.Sprintf("%d", j.StallTicks))
 	}
 	if j.ConsecutiveTimeouts != 0 {
-		fmt.Fprintf(out, "%sconsecutive cap-timeouts: %d\n", p, j.ConsecutiveTimeouts)
+		add("cap-timeouts", fmt.Sprintf("%d", j.ConsecutiveTimeouts))
 	}
 	if j.KilledBy != "" {
-		fmt.Fprintf(out, "%skilled by: %s\n", p, j.KilledBy)
+		add("killed by", j.KilledBy)
 	}
 	if j.LastError != "" {
-		fmt.Fprintf(out, "%slast error: %q\n", p, j.LastError)
+		add("last error", j.LastError)
 	}
 	if j.Reason != "" {
-		fmt.Fprintf(out, "%sreason: %q\n", p, j.Reason)
+		add("reason", j.Reason)
 	}
 	if stats != nil && stats.HasDuration {
-		fmt.Fprintf(out, "%slast run duration: %s\n", p, stats.Duration)
+		add("last run duration", stats.Duration.String())
 	}
 	if stats != nil {
-		fmt.Fprintf(out, "%sruns in retained logs: %d (older runs rotate away)\n", p, stats.Runs)
+		add("runs in logs", fmt.Sprintf("%d (older runs rotate away)", stats.Runs))
 	}
+	return lines
 }
 
 // humanAge renders a duration as a compact human age (d/h/m/s).

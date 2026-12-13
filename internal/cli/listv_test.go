@@ -81,9 +81,9 @@ func TestListVerboseBlockContent(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"last run:", "finished:", "created:", "age:",
-		"remaining: 7", "stall ticks: 2", "consecutive cap-timeouts: 1",
-		"killed by: cap", `last error: "boom"`, `reason: "why"`,
-		"last run duration: 10m0s", "runs in retained logs: 1",
+		"remaining: 7", "stall ticks: 2", "cap-timeouts: 1",
+		"killed by: cap", "last error: boom", "reason: why",
+		"last run duration: 10m0s", "runs in logs: 1",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("block missing %q in:\n%s", want, got)
@@ -94,9 +94,8 @@ func TestListVerboseBlockContent(t *testing.T) {
 	}
 }
 
-// bareBlock extracts the listing section for one job id: its entry line
-// (2-space indent) plus any 6-space verbose block lines, stopping at the
-// next group header or entry.
+// bareBlock extracts the listing section for one job id: its block of
+// aligned key lines, stopping at the blank line that separates blocks.
 func bareBlock(out, id string) string {
 	var lines []string
 	inBlock := false
@@ -105,7 +104,7 @@ func bareBlock(out, id string) string {
 		case strings.Contains(line, id):
 			lines = append(lines, line)
 			inBlock = true
-		case inBlock && strings.HasPrefix(line, "      "):
+		case inBlock && line != "":
 			lines = append(lines, line)
 		case inBlock:
 			return strings.Join(lines, "\n")
@@ -187,16 +186,14 @@ func TestListDefaultUnchangedWithoutV(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
-	// Byte-for-byte: rebuild the exact default listing using the same
-	// formatting helpers as runList (no color: stdout is not a terminal).
+	// Byte-for-byte: rebuild the exact default listing in the aligned
+	// block format (owner format, 2026-12-13; no color: stdout is not a
+	// terminal).
 	var want bytes.Buffer
-	level := listColorLevel(&want)
-	fmt.Fprintf(&want, "scheduled:1\n")
-	fmt.Fprintf(&want, "  %s  dir=%s target=%s vars=%s\n", bare.ID,
-		colorizeDir(level, bare.Dir, pathutil.ToReport(bare.Dir)), bare.Target, sortedVarString(bare.Vars))
-	fmt.Fprintf(&want, "done:1\n")
-	fmt.Fprintf(&want, "  %s  dir=%s target=%s vars=%s reason=%q\n", full.ID,
-		colorizeDir(level, full.Dir, pathutil.ToReport(full.Dir)), full.Target, sortedVarString(full.Vars), full.Reason)
+	fmt.Fprintf(&want, "scheduled:1\n    id: %s\n   dir: %s target=%s vars=%s\n\n", bare.ID,
+		colorizeDir(listColorLevel(&want), bare.Dir, pathutil.ToReport(bare.Dir)), bare.Target, sortedVarString(bare.Vars))
+	fmt.Fprintf(&want, "done:1\n    id: %s\n   dir: %s target=%s vars=%s\nreason: %s\n\n", full.ID,
+		colorizeDir(listColorLevel(&want), full.Dir, pathutil.ToReport(full.Dir)), full.Target, sortedVarString(full.Vars), full.Reason)
 	if out.String() != want.String() {
 		t.Fatalf("default listing changed:\n got %q\nwant %q", out.String(), want.String())
 	}
