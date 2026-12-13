@@ -87,6 +87,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Slow real-process tests live behind the `slow` build tag.
 - Build a helper binary (fakemake) once per test run (`buildFake`), never once per test.
 - A new or changed subcommand goes into `away-spec.md` section 3 and the help text in the same commit.
+  Help is two-tier (D47): one line in the main help, details in the per-command
+  `--help` (`commandHelp` in internal/cli/usage.go) — update both when behaviour
+  changes, and never let the main help grow multi-line explanation blocks.
 - Free-tier quota failures are retriable after ~24h (record in `roster.md`).
 
 ## State files
