@@ -32,6 +32,12 @@ deletes or rewrites other boxes.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
+  > QUESTION FOR OWNER: CHECKLISTS.md already opens with "Q3-Q5 NOT
+  > BUILT ... delegated to wave E" (explicit deferral with reason). Does
+  > that deferral satisfy this task as written, or is the input-hook
+  > spike code (WH_KEYBOARD_LL/WH_MOUSE_LL in tool/spike) still wanted?
+  > Skipped either way to avoid building deferred Windows hook code on
+  > an ambiguity.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
