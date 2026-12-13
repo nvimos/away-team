@@ -51,6 +51,21 @@ var displayGroups = []displayGroup{
 
 const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]"
 
+// tildeDir renders dir for the listing, with the home folder as ~. Only
+// whole folder names match, ignoring case. Display only: the stored dir
+// is never changed.
+func tildeDir(dir, home string) string {
+	shown := pathutil.ToReport(dir)
+	h := strings.TrimSuffix(pathutil.ToReport(home), "/")
+	if h == "" || len(shown) < len(h) || !strings.EqualFold(shown[:len(h)], h) {
+		return shown
+	}
+	if rest := shown[len(h):]; rest == "" || rest[0] == '/' {
+		return "~" + rest
+	}
+	return shown
+}
+
 // jobsInDir keeps the jobs whose folder is exactly dir (no subfolders),
 // compared as Windows paths. The result is never nil, so --json prints [].
 func jobsInDir(jobs []job.Job, dir string) []job.Job {
@@ -143,6 +158,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	shown := 0
+	home, _ := os.UserHomeDir() // unknown home = full paths
 	level := listColorLevel(out) // D41: no color in --json (handled above)
 	// D43: log-derived stats are parsed once, read-only, only for -v.
 	var stats map[string]log.RunStats
@@ -186,7 +202,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		for _, j := range group {
 			var b block
 			b.lines = append(b.lines, listKV{"id", j.ID})
-			head := colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)) +
+			head := colorizeDir(level, j.Dir, tildeDir(j.Dir, home)) +
 				" target: " + j.Target + " vars: " + sortedVarString(j.Vars)
 			if j.UI {
 				head += " ui"
