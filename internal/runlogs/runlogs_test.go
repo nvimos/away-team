@@ -1,8 +1,11 @@
 package runlogs
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +150,7 @@ func TestCollision(t *testing.T) {
 	if rel1 != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z.log")) {
 		t.Fatalf("rel1: %q", rel1)
 	}
-	if rel2 != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z-2.log")) {
+	if rel2 != filepath.ToSlash(filepath.Join("logs", "98abb4", "20261213T114808.455Z-02.log")) {
 		t.Fatalf("rel2: %q", rel2)
 	}
 }
@@ -309,7 +312,12 @@ func TestPruneAbsentState(t *testing.T) {
 // <state>/logs.
 func TestResolveRejectsOutside(t *testing.T) {
 	state := t.TempDir()
-	for _, rel := range []string{"jobs.json", "../jobs.json", "logs/../../etc/passwd", "logs/../away.log"} {
+	for _, rel := range []string{
+		"jobs.json", "../jobs.json", "logs/../../etc/passwd", "logs/../away.log",
+		// Inside logs/ but not a logs/<job>/<stamp>.log run log path.
+		"logs", "logs/98abb4", "logs/20261213T114808.455Z.log",
+		"logs/98abb4/notes.txt", "logs/98abb4/sub/20261213T114808.455Z.log",
+	} {
 		if _, err := Resolve(state, rel); err == nil {
 			t.Fatalf("%q accepted", rel)
 		}
@@ -368,7 +376,7 @@ func TestVarsOrderIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 	r1, _ := os.ReadFile(filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z.log"))
-	r2, _ := os.ReadFile(filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z-2.log"))
+	r2, _ := os.ReadFile(filepath.Join(state, "logs", "98abb4", "20261213T114808.455Z-02.log"))
 	l1 := strings.SplitN(string(r1), "\n", 3)
 	l2 := strings.SplitN(string(r2), "\n", 3)
 	if len(l1) > 1 && len(l2) > 1 && l1[1] != l2[1] {
@@ -376,4 +384,237 @@ func TestVarsOrderIsDeterministic(t *testing.T) {
 	}
 	_ = w1.Finish(Outcome{})
 	_ = w2.Finish(Outcome{})
+}
+
+// TestCutMultiChunk drives the overflow in several post-cap writes: every
+// discarded chunk must count toward bytes_cut (the cut line and the
+// footer), not just the one crossing the cap.
+func TestCutMultiChunk(t *testing.T) {
+	state := t.TempDir()
+	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
+	w, rel, err := Start(state, testHeader(), opts)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := w.Write([]byte("0123456789ABCDEF")); err != nil { // fills the cap
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ { // three more chunks, all discarded
+		if _, err := w.Write([]byte("QRSTUVWXYZ")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Finish(Outcome{End: "20261213T114809.455Z", DurationMs: 1, Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	s := string(data)
+	if !strings.Contains(s, "# cut: 30 bytes discarded; the last 8 bytes follow\n") {
+		t.Fatalf("cut line wrong:\n%s", s)
+	}
+	if !strings.Contains(s, `"bytes_cut":30`) {
+		t.Fatalf("footer bytes_cut wrong:\n%s", s)
+	}
+	if !strings.Contains(s, "STUVWXYZ--- end ---") {
+		t.Fatalf("tail wrong:\n%s", s)
+	}
+}
+
+// TestWriteAfterFinishDropped: a late Write (the post-WaitDelay exec copy
+// goroutine) must be dropped, not appended after the footer.
+func TestWriteAfterFinishDropped(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := w.Write([]byte("body")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114809.455Z", Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if _, err := w.Write([]byte("LATE")); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	if strings.Contains(string(data), "LATE") {
+		t.Fatalf("late write landed after the footer:\n%s", data)
+	}
+}
+
+// TestPruneSkipsInUse proves an open log (a live run on Windows) is
+// reported as skipped, not silently ignored and not an error.
+func TestPruneSkipsInUse(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "eeeeeee")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"20261213T000001.000Z.log", "20261213T000002.000Z.log", "20261213T000003.000Z.log"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Hold one log open the way the writer does (no FILE_SHARE_DELETE on
+	// Windows): its removal fails with a sharing violation.
+	held, err := os.Open(filepath.Join(dir, names[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	report, err := Prune(state, 0)
+	if err != nil {
+		t.Fatalf("prune must not fail on an in-use file: %v", err)
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if len(report) != 1 || report[0].Removed != 2 || report[0].Skipped != 1 {
+			t.Fatalf("report: %+v", report)
+		}
+		if _, serr := os.Stat(filepath.Join(dir, names[1])); serr != nil {
+			t.Fatalf("in-use log should survive: %v", serr)
+		}
+	default:
+		// POSIX unlinks open files freely: everything is removed.
+		if len(report) != 1 || report[0].Removed != 3 || report[0].Skipped != 0 {
+			t.Fatalf("report: %+v", report)
+		}
+	}
+}
+
+// TestPruneGuards: internal API guards for the values the CLI validates.
+func TestPruneGuards(t *testing.T) {
+	if _, err := Prune("", 1); err == nil {
+		t.Fatal("empty state dir must error")
+	}
+	state := t.TempDir()
+	if _, err := Prune(state, -1); err == nil {
+		t.Fatal("negative keep must error")
+	}
+}
+
+// TestPruneSameMillisecondKeepsNewestSuffix: within one millisecond the
+// collision suffix is numeric age order (base, then -02, then -10), so
+// keep=1 keeps -10 — plain string order would keep the base file.
+func TestPruneSameMillisecondKeepsNewestSuffix(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "98abb4")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{
+		"20261213T000001.000Z.log",
+		"20261213T114808.455Z.log",
+		"20261213T114808.455Z-02.log",
+		"20261213T114808.455Z-10.log",
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := Prune(state, 1)
+	if err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	if len(report) != 1 || report[0].Removed != 3 {
+		t.Fatalf("report: %+v", report)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "20261213T114808.455Z-10.log")); err != nil {
+		t.Fatalf("newest same-millisecond log should survive: %v", err)
+	}
+	for _, gone := range names[:3] {
+		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s should be gone", gone)
+		}
+	}
+}
+
+// TestResolveRejectsJunctionJobDir proves a junction planted at
+// logs/<job> is not followed (Windows only: mklink /J).
+func TestResolveRejectsJunctionJobDir(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are a Windows facility")
+	}
+	state := t.TempDir()
+	logsDir := filepath.Join(state, "logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := t.TempDir()
+	link := filepath.Join(logsDir, "98abb4")
+	if err := exec.Command("cmd", "/c", "mklink", "/J", link, real).Run(); err != nil {
+		t.Skipf("mklink /J unavailable: %v", err)
+	}
+	if _, err := Resolve(state, "logs/98abb4/20261213T114808.455Z.log"); err == nil {
+		t.Fatal("junction job dir accepted")
+	}
+}
+
+// TestFinishAttemptsFooterAfterWriteError: a deferred write failure
+// must not leave the log footerless — the footer is still attempted,
+// and Finish reports the earlier error.
+func TestFinishAttemptsFooterAfterWriteError(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	w.startErr = errors.New("simulated disk failure")
+	ferr := w.Finish(Outcome{End: "20261213T114809.455Z", Exit: 0, Remaining: "no"})
+	if ferr == nil || !strings.Contains(ferr.Error(), "simulated disk failure") {
+		t.Fatalf("finish error: %v", ferr)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	if !strings.Contains(string(data), "--- end ---\n# {") {
+		t.Fatalf("footer missing after write error:\n%s", data)
+	}
+}
+
+// TestStartRetentionFailureSurfacesAtFinish: when retention cannot
+// delete the oldest log (held open by a live run on Windows), Start
+// still returns a usable writer, and Finish reports the failure after
+// writing the footer.
+func TestStartRetentionFailureSurfacesAtFinish(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "98abb4")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldest := "20261213T000001.000Z.log"
+	for _, n := range []string{oldest, "20261213T000002.000Z.log"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, err := os.Open(filepath.Join(dir, oldest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	w, rel, err := Start(state, testHeader(), StartOpts{
+		Now:      func() time.Time { return testStart },
+		MaxFiles: 1,
+	})
+	if err != nil {
+		t.Fatalf("retention failure must not cost the run its log: %v", err)
+	}
+	ferr := w.Finish(Outcome{End: "20261213T114809.455Z", Exit: 0, Remaining: "no"})
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	if !strings.Contains(string(data), "--- end ---\n# {") {
+		t.Fatalf("footer missing:\n%s", data)
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if ferr == nil || !strings.Contains(ferr.Error(), "retention") {
+			t.Fatalf("finish should report the retention failure: %v", ferr)
+		}
+	default:
+		// POSIX unlinks the held file: retention succeeds silently.
+		if ferr != nil {
+			t.Fatalf("finish: %v", ferr)
+		}
+	}
 }

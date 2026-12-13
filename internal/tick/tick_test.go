@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -784,5 +786,179 @@ func TestInfraErrorsFailAfterThree(t *testing.T) {
 	}
 	if got := findJob(t, st, j.ID); got.Reason != "repeated infra errors" {
 		t.Fatalf("reason = %q, want repeated infra errors", got.Reason)
+	}
+}
+
+// gatedLogger hooks the run_start event — the point between the start
+// gate (persistStartMarker) and the run-log record — to synchronize a
+// concurrent store writer with the run-log window.
+type gatedLogger struct {
+	onRunStart func()
+}
+
+func (g gatedLogger) Log(event, id string, kv ...job.KV) {
+	if event == "run_start" && g.onRunStart != nil {
+		g.onRunStart()
+	}
+}
+
+// footerOf reads the job's newest run log and returns its footer line.
+func footerOf(t *testing.T, dir, id string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, "logs", id, "*.log"))
+	if err != nil || len(matches) == 0 {
+		t.Fatalf("run log files: %v %v", matches, err)
+	}
+	sort.Strings(matches) // fixed-width stamps: the last name is the newest run
+	data, err := os.ReadFile(matches[len(matches)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.TrimRight(string(data), "\r\n")
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	}
+	if !strings.HasPrefix(s, "# {") {
+		t.Fatalf("no footer line:\n%s", data)
+	}
+	return s
+}
+
+// TestFooterCleanRunNoPhantomError: the footer error comes from this run
+// only — never from the job's historic LastError, and never from the
+// clean-run stall-neutral reason.
+func TestFooterCleanRunNoPhantomError(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		lastError string
+	}{
+		{"historic last error", "make exited 2"},
+		{"fresh job", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := activeJob(t, "rlfoot1")
+			j.LastError = tc.lastError
+			st, stored := newTestStore(t, j)
+			j = stored[0] // store-computed id; the literal above is replaced by Add
+			opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+				Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+					return res(0, "no", intp(0), ""), nil
+				}}
+			ran, _, err := RunOne(context.Background(), opts, j.ID)
+			if err != nil || !ran {
+				t.Fatalf("ran=%v err=%v", ran, err)
+			}
+			footer := footerOf(t, st.Dir, j.ID)
+			if strings.Contains(footer, `"error":`) {
+				t.Fatalf("clean run must have no footer error:\n%s", footer)
+			}
+		})
+	}
+}
+
+// TestFooterStallRecordsReason: a stalled run keeps its specific reason in
+// the footer (the stall decisions are legitimate this-run errors).
+func TestFooterStallRecordsReason(t *testing.T) {
+	j := activeJob(t, "rlfoot2")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+			return res(0, "yes", intp(5), runner.KilledByCap), nil
+		}}
+	// Three cap-kills in a row: the third trips "3 consecutive cap-kills".
+	for i := 0; i < 3; i++ {
+		if _, _, err := RunOne(context.Background(), opts, j.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	footer := footerOf(t, st.Dir, j.ID)
+	if !strings.Contains(footer, `"error":"3 consecutive cap-kills"`) {
+		t.Fatalf("stall reason missing from footer:\n%s", footer)
+	}
+}
+
+// TestRunLogRecordErrorSurfaces: a store failure while persisting
+// last_run_log must stop the cycle WITH an error (and close the orphan
+// log with the real cause, not a success footer).
+func TestRunLogRecordErrorSurfaces(t *testing.T) {
+	j := activeJob(t, "rlerr01")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	held := make(chan struct{})
+	release := make(chan struct{})
+	opts := Options{
+		Store: &store.Store{Dir: st.Dir, LockTimeout: 300 * time.Millisecond, RetryDelay: time.Millisecond},
+		Log: gatedLogger{onRunStart: func() {
+			// A concurrent holder grabs jobs.lock for the whole
+			// record window: the last_run_log mutate must fail.
+			go func() {
+				lk := &store.Store{Dir: st.Dir}
+				_ = lk.WithLock(func(tx *store.Tx) error {
+					close(held)
+					<-release
+					return nil
+				})
+			}()
+			<-held
+		}},
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+			t.Error("runner must not run when the record fails")
+			return runner.RunResult{}, nil
+		},
+	}
+	ran, _, err := RunOne(context.Background(), opts, j.ID)
+	close(release)
+	if err == nil {
+		t.Fatal("store failure at last_run_log must surface, got nil")
+	}
+	if ran {
+		t.Fatal("run must not be reported as started")
+	}
+	footer := footerOf(t, st.Dir, j.ID)
+	if !strings.Contains(footer, `"error":`) {
+		t.Fatalf("orphan log must carry the real cause:\n%s", footer)
+	}
+}
+
+// TestRunLogRecordRechecksRunnability: a concurrent cancel that lands in
+// the window between the start gate and the last_run_log mutate must skip
+// the run and clear the crash marker.
+func TestRunLogRecordRechecksRunnability(t *testing.T) {
+	j := activeJob(t, "rlchk01")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	opts := Options{
+		Store: st,
+		Log: gatedLogger{onRunStart: func() {
+			// Concurrent cancel: the job goes terminal while the
+			// run-log window is open.
+			_ = st.Update(func(cur []job.Job) ([]job.Job, error) {
+				for i := range cur {
+					if cur[i].ID == j.ID {
+						cur[i].State = job.StateCancelled
+					}
+				}
+				return cur, nil
+			})
+		}},
+		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+			t.Error("stale snapshot must not run")
+			return runner.RunResult{}, nil
+		},
+	}
+	ran, _, err := RunOne(context.Background(), opts, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran {
+		t.Fatal("run must be skipped for a concurrently cancelled job")
+	}
+	got := findJob(t, st, j.ID)
+	if got.RunningSince != nil {
+		t.Fatal("crash marker must be cleared when the run is skipped")
+	}
+	if got.LastRunLog != "" {
+		t.Fatalf("last_run_log must not be set for a skipped run: %q", got.LastRunLog)
 	}
 }

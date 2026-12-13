@@ -72,9 +72,9 @@ import (
 
 	"away/internal/idle"
 	"away/internal/job"
+	"away/internal/power"
 	"away/internal/runlock"
 	"away/internal/runlogs"
-	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -497,12 +497,30 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	rl, rlErr := startRunLog(opts, j, now)
 	if rlErr != nil {
 		opts.warnf(fmt.Sprintf("run log for %s could not be started: %v", j.ID, rlErr))
-	} else if _, _, merr := mutateJob(opts, j.ID, func(cur *job.Job) bool {
-		cur.LastRunLog = rl.Rel()
-		return true
-	}); merr != nil {
-		_ = rl.Finish(runlogs.Outcome{}) // best effort; the run is not started yet
-		return true, false, err
+	} else {
+		// The log path must be recorded (and runnability re-checked —
+		// log creation widened the window after the start gate) before
+		// make starts.
+		runnable, merr := recordRunLog(opts, j.ID, rl.Rel())
+		if merr != nil {
+			// A store failure here must surface (it stops the
+			// supervisor with a logged error); close the orphan log
+			// with the real cause, never a success footer.
+			_ = rl.Finish(runlogs.Outcome{
+				End:       opts.now().Format("20060102T150405.000Z"),
+				Remaining: "unknown",
+				Error:     merr.Error(),
+			})
+			return true, false, merr
+		}
+		if !runnable {
+			_ = rl.Finish(runlogs.Outcome{
+				End:       opts.now().Format("20060102T150405.000Z"),
+				Remaining: "unknown",
+				Error:     "job no longer runnable before the run started",
+			})
+			return false, false, nil
+		}
 	}
 
 	// Stop monitors (stop.go): the run gets its own context so a
@@ -555,12 +573,15 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// Footer after the outcome is decided, so battery and idle stops
 	// show their real cause and a failed run records its error.
 	if rl != nil {
+		// The footer error comes from THIS run only: the runner error,
+		// else a nonzero exit, else a stall decision. LastError is
+		// never read — it is history from earlier runs — and a clean
+		// finished run ("remaining work = no") carries no error.
 		errMsg := ""
-		if rerr != nil {
+		switch {
+		case rerr != nil:
 			errMsg = rerr.Error()
-		} else if j2.LastError != "" {
-			errMsg = j2.LastError
-		} else if ferr != "" {
+		case res.ExitCode != 0, j2.State == job.StateStalled || j2.State == job.StateFailed:
 			errMsg = ferr
 		}
 		if err := rl.Finish(runlogs.Outcome{
@@ -634,6 +655,27 @@ func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, err
 	}
 	w, _, err := runlogs.Start(opts.Store.Dir, h, runlogs.StartOpts{Now: func() time.Time { return start }})
 	return w, err
+}
+
+// recordRunLog stores rel in last_run_log, re-checking runnability
+// inside jobs.lock: creating the log (mkdir + retention scan) widens
+// the window after the persistStartMarker gate, so a concurrent
+// cancel/re-add overrun must not let the stale snapshot run. When the
+// job is no longer active/blocked the crash marker is cleared on the
+// current record and proceed is false — the run is skipped.
+func recordRunLog(opts Options, id, rel string) (proceed bool, err error) {
+	runnable := false
+	_, _, err = mutateJob(opts, id, func(cur *job.Job) bool {
+		if cur.State != job.StateActive && cur.State != job.StateBlocked {
+			cur.RunningSince = nil
+			cur.RunPID = 0
+			return true
+		}
+		runnable = true
+		cur.LastRunLog = rel
+		return true
+	})
+	return runnable, err
 }
 
 // outcomeChanged reports whether b materially differs from a for

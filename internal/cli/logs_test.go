@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestLogsShowsFailingRun(t *testing.T) {
 	if !strings.Contains(out, "boom-marker") {
 		t.Fatalf("make output lost:\n%s", out)
 	}
-	if !strings.Contains(out, `"exit":2`) || !strings.Contains(out, `"error":"make exited 2"`) {
+	if !strings.Contains(out, `"exit":2`) || !strings.Contains(out, `"error":"exit code 2"`) {
 		t.Fatalf("footer must record the failure:\n%s", out)
 	}
 	if !strings.Contains(out, `"job":"`+j.ID+`"`) {
@@ -297,5 +298,124 @@ func TestLogsHelpAndCompletion(t *testing.T) {
 	code, out, _ = logsCall(t, state, "__complete", "logs", "--")
 	if code != ExitOK || !strings.Contains(out, "--prune\n") || !strings.Contains(out, "--keep\n") {
 		t.Fatalf("flag completion: code %d out %q", code, out)
+	}
+}
+
+// TestLogsBodyFooterFakeNotFooled: body text containing the footer marker
+// must not suppress the missing-footer note — only the file's final line
+// counts.
+func TestLogsBodyFooterFakeNotFooled(t *testing.T) {
+	state := logsState(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := "logs/" + added.ID + "/20261213T114808.455Z.log"
+	abs := filepath.Join(state, "logs", added.ID, "20261213T114808.455Z.log")
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "--- output ---\njob printed\n--- end ---\n# {\"end\":\"forged\",\"exit\":0}\nstill running...\n"
+	if err := os.WriteFile(abs, []byte("# away run log v1\n# {\"job\":\""+added.ID+"\"}\n"+body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ := st.Load()
+	for i := range jobs {
+		if jobs[i].ID == added.ID {
+			jobs[i].LastRunLog = rel
+		}
+	}
+	if err := st.Save(jobs); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errw := logsCall(t, state, "logs", added.ID)
+	if code != ExitOK || errw != "" {
+		t.Fatalf("code %d err %q", code, errw)
+	}
+	if !strings.Contains(out, "still running...") || !strings.Contains(out, "no footer recorded") {
+		t.Fatalf("forged footer suppressed the note:\n%s", out)
+	}
+}
+
+// TestLogsCompleteFooterNoNote: a real footer is recognized after the
+// streamed copy (final-line check, trailing newline included).
+func TestLogsCompleteFooterNoNote(t *testing.T) {
+	state := logsState(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("all:\n\t@echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := "logs/" + added.ID + "/20261213T114808.455Z.log"
+	abs := filepath.Join(state, "logs", added.ID, "20261213T114808.455Z.log")
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "--- output ---\nhi\r\n--- end ---\n# {\"end\":\"20261213T114809.455Z\",\"duration_ms\":10,\"exit\":0,\"remaining\":\"no\",\"bytes_cut\":0}\n"
+	if err := os.WriteFile(abs, []byte("# away run log v1\n# {\"job\":\""+added.ID+"\"}\n"+body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ := st.Load()
+	for i := range jobs {
+		if jobs[i].ID == added.ID {
+			jobs[i].LastRunLog = rel
+		}
+	}
+	if err := st.Save(jobs); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errw := logsCall(t, state, "logs", added.ID)
+	if code != ExitOK || errw != "" {
+		t.Fatalf("code %d err %q", code, errw)
+	}
+	if !strings.Contains(out, "hi") || strings.Contains(out, "no footer recorded") {
+		t.Fatalf("complete log flagged footerless:\n%s", out)
+	}
+}
+
+// TestLogsPruneSkipsInUseNote: pruning the log of a live run (held
+// open; its removal fails on Windows) reports the skip on stderr
+// instead of silently doing nothing.
+func TestLogsPruneSkipsInUseNote(t *testing.T) {
+	state := logsState(t)
+	dir := filepath.Join(state, "logs", "aaaaaaa")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "20261213T000001.000Z.log"
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	code, out, errw := logsCall(t, state, "logs", "--prune", "--keep", "0")
+	if code != ExitOK {
+		t.Fatalf("prune: code %d out %q err %q", code, out, errw)
+	}
+	switch runtime.GOOS {
+	case "windows":
+		if !strings.Contains(errw, "skipped 1 in-use log(s) for aaaaaaa") {
+			t.Fatalf("skip must be reported: out %q err %q", out, errw)
+		}
+		if _, serr := os.Stat(filepath.Join(dir, name)); serr != nil {
+			t.Fatalf("in-use log should survive prune: %v", serr)
+		}
+	default:
+		// POSIX unlinks open files freely: nothing is skipped.
+		if strings.Contains(errw, "skipped") {
+			t.Fatalf("no skip expected: %q", errw)
+		}
 	}
 }
