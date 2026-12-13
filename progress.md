@@ -349,3 +349,4 @@ the PM's call once single-PM ownership is picked.
 | 2026-12-13 ~17:00 | list-dot (TASK-320, away list .) | built by the PM (Claude Code, owner asked for it at once); review muse-ember (deepseek quota); verifier vibe -p | background shells | **done** — PASS 14/14, verdict merge, merged a6a0f73, installed. Open: --json ignores the state filter (pre-existing) |
 | 2026-12-13 ~19:00 | list-tilde (TASK-323) | built by the PM; review gemini-3-flash; verifier muse-ember (mimo quota) | background shells | **done** — verdict merge, PASS, merged and installed |
 | 2026-12-13 | run-logs lane (TASK-316) | builder vibe; review muse-ember; fixers vibe (budget died), muse-ember; verifiers gemini x2 (quota), Claude Haiku | worktree PR-run-logs | **done** — PASS after one more fix (9dc4ab9), merged 69f4960, installed |
+| 2026-12-13 | 3h default cap (TASK-326) | built by PM; review muse-ember; verifier Claude Haiku | worktree PR-cap-3h | **done** - merged and installed |
