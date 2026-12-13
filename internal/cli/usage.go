@@ -35,7 +35,8 @@ Every run of a job writes one log file under <state dir>/logs/<job id>/
 prints the file recorded in the job's last_run_log: a run without a
 footer is still in progress, or its supervisor died; a pruned or
 missing file says so (exit 0); anything else unreadable is an error
-(exit 1).
+(exit 1). A job that ran without a log shows that run's outcome, and
+names the scheduled task's away when it is not this one.
 
   --prune --keep N   keep the N newest log files of every job (removed
                      jobs included) and delete the rest; prints one
