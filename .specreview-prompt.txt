@@ -1,0 +1,15 @@
+You are a fresh-context spec reviewer for the Away Team. Review these four openspec proposals (read-only; do not edit any file):
+- /c/Users/jazzo/ws/nvimos-meta/openspec/changes/away-completion/proposal.md
+- /c/Users/jazzo/ws/nvimos-meta/openspec/changes/away-agent-tasks/proposal.md
+- /c/Users/jazzo/ws/nvimos-meta/openspec/changes/away-bare-invocation/proposal.md
+- /c/Users/jazzo/ws/nvimos-meta/openspec/changes/away-prefix-matching/proposal.md
+For context, skim /c/Users/jazzo/ws/nvimos-away-team/away-spec.md section 3 and /c/Users/jazzo/ws/nvimos-away-team/CLAUDE.md (do not review away-spec itself).
+
+For EACH proposal report:
+1. Verdict line: SOUND / SOUND-WITH-CONCERNS / NEEDS-WORK.
+2. Strengths (brief).
+3. Findings as P1..Pn with severity (BLOCKER / MAJOR / MINOR), each a concrete, actionable concern: contradictions between rules, underspecified behaviour an implementer would have to guess, interaction bugs between the proposals (e.g. prefix matching vs completion's detection vs bare invocation's target listing vs the resume contract), testability gaps, error-message/exit-code inconsistencies with away's conventions (0/1/2/3/130), Windows-specific pitfalls.
+4. For each finding, state whether you think the proposal as written or your suggested alternative is right, so the PM can log agreement or disagreement.
+5. A final list: IMPLEMENT-NOW (clear wins the PM should be able to just do when asked) vs OPEN-DISAGREEMENT (genuinely debatable owner decisions).
+
+Be specific and quote rule text when you challenge it. Do not propose scope creep beyond the proposals' own "Not in this version" lines. Final report: per-proposal sections in that order, then the IMPLEMENT-NOW / OPEN-DISAGREEMENT lists.

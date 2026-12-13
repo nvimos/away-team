@@ -46,6 +46,20 @@ Task Scheduler:            General:                    Options:
   away disable               away -V | --version         -V, --version      print "away <version>" and exit 0
   away tick-all
 
+Shell completion:
+  away completion [bash|zsh|pwsh] [-i] [-y]
+      prints completion code for the detected shell (the argument
+      overrides detection); -i installs into ~/.profile.d/ (asking
+      first, -y assumes yes); profiles are never edited.
+
+General:
+  away -h | --help | help
+  away -V | --version
+
+Options:
+  -h, --help, help   this help text (exit 0)
+  -V, --version      print "away <version>" and exit 0
+
 Exit codes: 0 success, 1 rejected/failed/no match, 2 usage error,
 3 timeout (probe, interactive prompt), 130 interrupted (Ctrl-C).
 `
