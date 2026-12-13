@@ -29,6 +29,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"away/internal/toolpaths"
 )
 
 // KilledBy values, matching the job record's killed_by vocabulary
@@ -135,7 +137,16 @@ type killOutcome struct {
 func Run(ctx context.Context, opts Options) (RunResult, error) {
 	bin := opts.MakeBin
 	if bin == "" {
-		bin = "make"
+		// Default make: resolved against the environment the child
+		// runs with (config tier lands with TASK-333), so a make that
+		// only lives in a known location is found too (TASK-332). No
+		// hit anywhere keeps the bare name, and the start failure
+		// reports as before.
+		if p := toolpaths.Lookup("make", nil, opts.Env); p != "" {
+			bin = p
+		} else {
+			bin = "make"
+		}
 	}
 	args := []string{opts.Target}
 	args = append(args, opts.Vars...)

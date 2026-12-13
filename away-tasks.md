@@ -189,7 +189,7 @@ deletes or rewrites other boxes.
   and no `path` field (header line < 1 KB regardless of inherited PATH);
   old logs still stream unchanged; spec section 3 updated in the same
   commit. Owner decision 2026-12-13: replace, do not merely delete.
-- [ ] Find tools in known locations when PATH misses them (TASK-332,
+- [x] Find tools in known locations when PATH misses them (TASK-332,
       priority high).
   Done when: one resolver locates sh/make/pwsh/powershell/cmd via
   config list (TASK-333) → PATH → built-in known locations (Git-for-Windows
@@ -197,6 +197,14 @@ deletes or rewrites other boxes.
   PowerShell 7/5.1, System32\cmd.exe; %VAR% expanded at lookup time), first
   hit wins; a registry-PATH scheduled run finds sh without PATH help;
   `sh` stays the recipe shell (Makefile `SHELL :=` still respected).
+  Done: internal/toolpaths.Resolver (config → PATH → built-ins, %VAR%
+  expanded at lookup, injected probes in tests); wired into runner
+  (default make + withPOSIXShell sh tier after the git.exe-relative
+  locations), tick reachability, and makefile discovery/add probe.
+  Config tier is empty until TASK-333's CLI lands behind the same
+  Resolver.Config. E2E proof (System32-only PATH, ProgramFiles vars
+  removed): add accepted and run done via A:\bin make + Shuttlecraft
+  sh; unit tests pin tier order/expiry incl. per-user Git.
 - [ ] `away config` sub-command (TASK-333; proposal:
       nvimos-meta/openspec/changes/away-config/proposal.md).
   Done when: proposal freshly reviewed and reconciled (OPEN-DISAGREEMENTs

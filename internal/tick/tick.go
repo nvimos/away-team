@@ -65,7 +65,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"time"
@@ -77,6 +76,7 @@ import (
 	"away/internal/runlogs"
 	"away/internal/runner"
 	"away/internal/store"
+	"away/internal/toolpaths"
 )
 
 // Tunables (spec §6.2, §7.3).
@@ -827,8 +827,8 @@ func unreachable(j job.Job) string {
 			return "no Makefile in folder"
 		}
 	}
-	if _, err := exec.LookPath("make"); err != nil {
-		return "make not on PATH: " + err.Error()
+	if toolpaths.Lookup("make", nil, nil) == "" {
+		return "make not on PATH or in a known location"
 	}
 	return ""
 }

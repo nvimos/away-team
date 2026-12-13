@@ -4,16 +4,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"away/internal/toolpaths"
 )
 
 // withPOSIXShell makes sh reachable for make on Windows. Task Scheduler
 // starts away with the registry PATH, which has Git's cmd folder but not
 // its usr\bin: make then finds no sh, falls back to cmd.exe, and recipes
 // that work in the user's Git Bash fail (D54). When no PATH entry holds
-// sh.exe, the usr\bin of the first Git on PATH (else of the default
-// install folder) goes first, ahead of the WSL bash.exe alias in
-// WindowsApps. An environment that already has sh, or a machine without
-// Git, is returned unchanged.
+// sh.exe, the usr\bin of the first Git on PATH, then the built-in known
+// locations from toolpaths (TASK-332: per-user Git, Shuttlecraft,
+// A:\bin, ...), goes first, ahead of the WSL bash.exe alias in
+// WindowsApps. An environment that already has sh, or a machine with no
+// sh anywhere, is returned unchanged. Only the PATH make runs with is
+// adjusted: make owns the recipe-shell choice (SHELL := is respected).
 func withPOSIXShell(env []string) []string {
 	at, path := -1, ""
 	programFiles := ""
@@ -43,6 +47,10 @@ func withPOSIXShell(env []string) []string {
 	if programFiles != "" {
 		candidates = append(candidates, filepath.Join(programFiles, "Git", "usr", "bin"))
 	}
+	// Built-in known locations (TASK-332), %VAR% expanded from this
+	// environment at lookup time. The config-file tier (TASK-333)
+	// slots in ahead of PATH here when it lands.
+	candidates = append(candidates, toolpaths.Resolver{Env: env, Exists: isFile}.BuiltinDirs("sh")...)
 	for _, c := range candidates {
 		if !isFile(filepath.Join(c, "sh.exe")) {
 			continue
