@@ -487,7 +487,7 @@ func TestListGroupsAndJSON(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
-	for _, want := range []string{"scheduled:1", "failed:1", "cancelled:1", idA, idC, "target=all"} {
+	for _, want := range []string{"scheduled:1", "failed:1", "cancelled:1", idA, idC, "target: all"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("out = %q, want %q", out.String(), want)
 		}

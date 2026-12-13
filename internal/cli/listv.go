@@ -5,6 +5,8 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"away/internal/job"
@@ -83,6 +85,29 @@ func buildVerboseJob(j job.Job, stats *log.RunStats, now time.Time) verboseJob {
 // listKV is one aligned key/value line of a list block.
 type listKV struct{ k, v string }
 
+// quoteValue renders a free-text value without escape sequences (owner,
+// 2026-12-13): plain when unambiguous, otherwise the first wrapper that
+// does not collide with the value («...», then [[...]]), with Go quoting
+// as a last resort only.
+func quoteValue(s string) string {
+	if s == "" {
+		return `""`
+	}
+	plain := !strings.ContainsAny(s, "«»[]\"") &&
+		!strings.HasPrefix(s, " ") && !strings.HasSuffix(s, " ") &&
+		!strings.Contains(s, "  ")
+	if plain {
+		return s
+	}
+	if !strings.ContainsAny(s, "«»") {
+		return "«" + s + "»"
+	}
+	if !strings.Contains(s, "]]") {
+		return "[[" + s + "]]"
+	}
+	return strconv.Quote(s)
+}
+
 // verboseLines returns the aligned key/value lines for one job's verbose
 // block (D43, owner list format 2026-12-13). Lines for absent data are
 // omitted, not zeroed. The caller owns key-column alignment.
@@ -114,10 +139,10 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 		add("killed by", j.KilledBy)
 	}
 	if j.LastError != "" {
-		add("last error", j.LastError)
+		add("last error", quoteValue(j.LastError))
 	}
 	if j.Reason != "" {
-		add("reason", j.Reason)
+		add("reason", quoteValue(j.Reason))
 	}
 	if stats != nil && stats.HasDuration {
 		add("last run duration", stats.Duration.String())

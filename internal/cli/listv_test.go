@@ -190,9 +190,9 @@ func TestListDefaultUnchangedWithoutV(t *testing.T) {
 	// block format (owner format, 2026-12-13; no color: stdout is not a
 	// terminal).
 	var want bytes.Buffer
-	fmt.Fprintf(&want, "scheduled:1\n    id: %s\n   dir: %s target=%s vars=%s\n\n", bare.ID,
+	fmt.Fprintf(&want, "scheduled:1\n    id: %s\n   dir: %s target: %s vars: %s\n\n", bare.ID,
 		colorizeDir(listColorLevel(&want), bare.Dir, pathutil.ToReport(bare.Dir)), bare.Target, sortedVarString(bare.Vars))
-	fmt.Fprintf(&want, "done:1\n    id: %s\n   dir: %s target=%s vars=%s\nreason: %s\n\n", full.ID,
+	fmt.Fprintf(&want, "done:1\n    id: %s\n   dir: %s target: %s vars: %s\nreason: %s\n\n", full.ID,
 		colorizeDir(listColorLevel(&want), full.Dir, pathutil.ToReport(full.Dir)), full.Target, sortedVarString(full.Vars), full.Reason)
 	if out.String() != want.String() {
 		t.Fatalf("default listing changed:\n got %q\nwant %q", out.String(), want.String())

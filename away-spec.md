@@ -82,12 +82,18 @@ List output format (owner, 2026-12-13):
   display order).
 - Each block is a key/value list with a right-aligned key column, the width
   being the longest key in the whole listing: `id`, then `dir` (the dir value
-  color-coded per D41, followed inline by `target=<t> vars=<vars>` and ` ui`
-  when set), then — when present — `reason`, `finished`, `last run`,
-  `created` (with `age:`), `remaining`, `stall ticks`, `cap-timeouts`,
-  `killed by`, `last error`, `last run duration`, `runs in logs`. The
+  color-coded per D41, followed inline by `target: <t> vars: <vars>` — `:`
+  as the key/value separator everywhere; the make variables themselves keep
+  their literal `NAME=value` spelling — and ` ui` when set), then — when
+  present — `reason`, `finished`, `last run`, `created` (with `age:`),
+  `remaining`, `stall ticks`, `cap-timeouts`, `killed by`, `last error`,
+  `last run duration`, `runs in logs`. Free-text values (`reason`,
+  `last error`) never contain escape sequences: they print plain when
+  unambiguous, otherwise wrapped in the first quote style that does not
+  collide with the value (`«...»`, then `[[...]]`), with `"...")` escaping
+  only as a last resort. The
   verbose-only fields appear only with `-v`; absent data is omitted, never
-  zeroed. `reason` and `last error` print raw (no quoting); timestamps are
+  zeroed. Timestamps are
   local with a `(local)` marker; `--json` output is unchanged and never
   contains color escapes.
 

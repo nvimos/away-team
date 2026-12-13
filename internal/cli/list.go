@@ -152,7 +152,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			var b block
 			b.lines = append(b.lines, listKV{"id", j.ID})
 			head := colorizeDir(level, j.Dir, pathutil.ToReport(j.Dir)) +
-				" target=" + j.Target + " vars=" + sortedVarString(j.Vars)
+				" target: " + j.Target + " vars: " + sortedVarString(j.Vars)
 			if j.UI {
 				head += " ui"
 			}
@@ -164,7 +164,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			if verbose {
 				b.lines = append(b.lines, verboseLines(j, st, now)...)
 			} else if j.Reason != "" {
-				b.lines = append(b.lines, listKV{"reason", j.Reason})
+				b.lines = append(b.lines, listKV{"reason", quoteValue(j.Reason)})
 			}
 			for _, l := range b.lines {
 				if len(l.k) > maxKey {
