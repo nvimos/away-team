@@ -87,8 +87,12 @@ func Main(cfg Config) int {
 		cfg.Stdin = os.Stdin
 	}
 	if len(cfg.Args) == 0 {
-		fmt.Fprintln(errw, "usage: away <target> [VAR=value ...] | away <subcommand> (see away-spec.md section 3; run: away help)")
-		return ExitUsage
+		// Bare invocation (owner, 2026-12-13): context-aware. With
+		// compatible make targets in the current directory it lists them
+		// with one-liner commands that would schedule each (printing
+		// only, never scheduling); without them it prints the brief
+		// help. Full help stays at -h.
+		return runBare(cfg, out, errw)
 	}
 	// Global synonyms (owner request, 2026-12-12): -h/--help/help print
 	// the same help and exit 0; -V/--version print the version line.

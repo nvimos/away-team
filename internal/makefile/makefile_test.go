@@ -379,3 +379,53 @@ func TestDiscoverRealMakeDoesNotBuild(t *testing.T) {
 		t.Errorf("CheckTarget(nosuchtgt) = %v, %v", exists, err)
 	}
 }
+
+func TestCompatibleTargetsFollowsIncludes(t *testing.T) {
+	dir := t.TempDir()
+	writeFile := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("Makefile", "SHELL := bash\ninclude other.mk\n\nall: build\n\t@echo hi\n\n.PHONY: all\n%.o: %.c\n\t@cc\n\n.c.o:\n\t@cc\nbuild:\n\t@go build\nVAR := a:b\n")
+	writeFile("other.mk", "include sub/ third.mk\n\ntest: build\n\t@go test\n.deep:\n\t@:\n")
+	writeFile("third.mk", "deploy:\n\t@:\n")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(filepath.Join("sub", "nested.mk"), "nested:\n\t@:\n")
+	got, err := CompatibleTargets(dir)
+	if err != nil {
+		t.Fatalf("CompatibleTargets: %v", err)
+	}
+	want := []string{"all", "build", "deploy", "test"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestCompatibleTargetsHandlesCyclesAndMissingIncludes(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("Makefile", "include a.mk b.mk\n\nreal:\n\t@:\n")
+	write("a.mk", "include Makefile\n\nfrom-a:\n\t@:\n")
+	// b.mk does not exist: -include semantics, listing must not fail.
+	got, err := CompatibleTargets(dir)
+	if err != nil {
+		t.Fatalf("CompatibleTargets: %v", err)
+	}
+	want := []string{"from-a", "real"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestCompatibleTargetsNoMakefile(t *testing.T) {
+	if _, err := CompatibleTargets(t.TempDir()); err == nil {
+		t.Fatal("want error without a Makefile")
+	}
+}

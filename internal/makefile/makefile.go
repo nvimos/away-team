@@ -572,3 +572,133 @@ func NormalizeVars(user map[string]string, d Discovery) (map[string]string, erro
 	}
 	return out, nil
 }
+
+// includeRe matches GNU make include directives (include, -include,
+// sinclude) with one or more space-separated paths.
+var includeRe = regexp.MustCompile(`^\s*(?:-include|sinclude|include)\s+(.+?)\s*(?:#.*)?$`)
+
+// ruleRe matches a column-0 rule line: one or more blank-separated
+// target names followed by a colon. Recipe lines start with a tab and
+// never match; assignments contain a colon only in `::=`-style tokens,
+// which the target check below excludes.
+var ruleRe = regexp.MustCompile(`^([^\t#=][^=#]*?)\s::(?:=|\s)(.*)$`)
+
+// specialTargets are GNU make's control targets, never user-work.
+var specialTargets = map[string]bool{
+	".PHONY": true, ".DEFAULT": true, ".SUFFIXES": true,
+	".PRECIOUS": true, ".INTERMEDIATE": true, ".SECONDARY": true,
+	".SECONDEXPANSION": true, ".DELETE_ON_ERROR": true, ".IGNORE": true,
+	".LOW_RESOLUTION_TIME": true, ".SILENT": true, ".EXPORT_ALL_VARIABLES": true,
+	".NOTPARALLEL": true, ".ONESHELL": true, ".POSIX": true, ".NOTINTERMEDIATE": true,
+}
+
+// maxIncludeDepth bounds include following; a cycle or runaway chain
+// simply stops, it is a listing aid, not an admission check.
+const maxIncludeDepth = 8
+
+// CompatibleTargets returns the literal rule targets visible from dir:
+// the Makefile-set files plus every file reachable through include
+// directives (depth-limited, cycle-safe). Pattern rules (targets with
+// `%`), double-suffix rules, special targets, and names containing
+// unexpanded variables are excluded — they are not directly
+// schedulable. The result is sorted and deduplicated. Errors are fatal
+// only when no Makefile is found at all; unreadable includes are
+// skipped (GNU make would error, but this listing must not lie about
+// the files it did read).
+func CompatibleTargets(dir string) ([]string, error) {
+	if _, err := FindMakefile(dir); err != nil {
+		return nil, err
+	}
+	seenFiles := map[string]bool{}
+	seen := map[string]bool{}
+	var targets []string
+	var walk func(path, rel string, depth int)
+	walk = func(path, rel string, depth int) {
+		if depth > maxIncludeDepth || seenFiles[path] {
+			return
+		}
+		seenFiles[path] = true
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSuffix(raw, "\r")
+			if strings.HasPrefix(line, "\t") {
+				continue // recipe line
+			}
+			if m := includeRe.FindStringSubmatch(line); m != nil {
+				for _, inc := range strings.Fields(m[1]) {
+					if strings.ContainsAny(inc, "$*?[{") {
+						continue // wildcard/glob includes are out of scope
+					}
+					if !filepath.IsAbs(inc) {
+						inc = filepath.Join(dir, inc)
+					}
+					walk(inc, rel, depth+1)
+				}
+				continue
+			}
+			for _, t := range ruleTargets(line) {
+				if !seen[t] {
+					seen[t] = true
+					targets = append(targets, t)
+				}
+			}
+		}
+	}
+	for _, name := range MakefileNames {
+		p := filepath.Join(dir, name)
+		if _, err := os.Stat(p); err == nil {
+			walk(p, name, 0)
+		}
+	}
+	sort.Strings(targets)
+	return targets, nil
+}
+
+// ruleTargets extracts the schedulable literal targets from one rule
+// line, or nil when the line is not a plain rule (assignment, define,
+// pattern/suffix rule, special target, or variable-bearing name).
+func ruleTargets(line string) []string {
+	code := line
+	if idx := strings.Index(code, "#"); idx >= 0 {
+		code = code[:idx]
+	}
+	code = strings.TrimRight(code, " \t")
+	if code == "" || !strings.Contains(code, ":") {
+		return nil
+	}
+	// Split on the rule colon: the first colon not part of an
+	// assignment operator (::=, :=) and not inside a variable ref.
+	assignColon := regexp.MustCompile(`::?=`)
+	if loc := assignColon.FindStringIndex(code); loc != nil {
+		// `VAR := value` lines with colons in the value are not rules.
+		colon := strings.Index(code, ":")
+		if loc[0] <= colon {
+			return nil
+		}
+	}
+	sep := strings.Index(code, ":")
+	if sep < 0 {
+		return nil
+	}
+	lhs, rhs := code[:sep], code[sep+1:]
+	// Double-colon rule or target-specific variable on the right side.
+	if strings.HasPrefix(rhs, ":") || strings.HasPrefix(strings.TrimSpace(rhs), "=") {
+		return nil
+	}
+	var out []string
+	for _, t := range strings.Fields(lhs) {
+		switch {
+		case t == "" || strings.ContainsAny(t, "$%/"):
+			continue // variable ref, pattern rule, suffix rule
+		case strings.HasPrefix(t, "."):
+			continue // dot targets: special rules and suffix rules
+		case strings.HasPrefix(t, ".") && specialTargets[t]:
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
