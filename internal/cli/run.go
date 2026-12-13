@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"away/internal/args"
+	"away/internal/job"
 	"away/internal/log"
 	"away/internal/pathutil"
 	"away/internal/runlock"
@@ -57,6 +58,15 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	// so a busy folder refuses synchronously instead of failing
 	// invisibly in the detached child.
 	if !wait && os.Getenv("AWAY_RUN_CHILD") == "" {
+		// Parent-side pickability (review.d44d51.muse-ember-1.1-free.md
+		// blocker 1): a done/rejected/cancelled job would otherwise be
+		// reported as started while the detached child dies silently.
+		// Same set as tick.pickable: active, plus blocked for the
+		// reachability re-check.
+		if j.State != job.StateActive && j.State != job.StateBlocked {
+			fmt.Fprintf(errw, "away run: not started, %s is %s %s\n", j.ID, j.State, j.Reason)
+			return ExitRejected
+		}
 		lockName := runlock.Name(j.Dir)
 		probe := &store.Store{Dir: dir, LockTimeout: time.Millisecond}
 		plk, perr := probe.AcquireLock(lockName)
