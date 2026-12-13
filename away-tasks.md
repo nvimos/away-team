@@ -205,7 +205,7 @@ deletes or rewrites other boxes.
   tool-location lists, unknown keys exit 2, corrupt config exits 1 for
   `config` itself but only logs `config_unusable` elsewhere; spec/help/
   completion updated in the same commit.
-- [ ] Stacked-help edge-form minors from the TASK-328 review
+- [x] Stacked-help edge-form minors from the TASK-328 review
       (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
       gofmt minor already fixed in 6627c41).
   Done when: the four edge inconsistencies are each either fixed or
@@ -216,3 +216,10 @@ deletes or rewrites other boxes.
   (`help help` shows level 1); unknown flags and `--` inside a help
   invocation are swallowed or named as commands (`-h --wat`, `-h -V`,
   `list -- -h`).
+  Done (4a0d316 on PR-help-minors): all four fixed — unique long
+  prefixes count everywhere; leading -v stacks with a later -h; a
+  second `help` word counts; `--` terminates help parsing and other
+  flag-like names in a help invocation exit 2 naming the flag;
+  subcommand help-flag-wins pinned. TestHelpEdgeForms + real-binary
+  probe; spec section 3 wording in the same commit. Branch awaiting
+  PM cross-model review/merge (main tree had PM edits in flight).
