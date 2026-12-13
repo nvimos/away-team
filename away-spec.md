@@ -72,7 +72,7 @@ away resume <id>
 away prune [--older-than <duration>] [--dry-run]
 away stop
 away logs <id>
-away run <id>
+away run <id> [--wait]
 away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
 away list --json
 away tick-all                       (internal, called by the scheduled task)
@@ -83,7 +83,9 @@ List output format (owner, 2026-12-13):
   (`running:N`, `scheduled:N`, ... one header per non-empty group, counts in
   display order).
 - Each block is a key/value list with a right-aligned key column, the width
-  being the longest key in the whole listing: `id`, then `dir` (the dir value
+  being the longest key in the whole listing; the whole key column is indented
+  so the keys' colons align with the colon of the widest group header (owner,
+  2026-12-13): `id`, then `dir` (the dir value
   color-coded per D41, followed inline by `target: <t> vars: <vars>` — `:`
   as the key/value separator everywhere; the make variables themselves keep
   their literal `NAME=value` spelling — and ` ui` when set), then — when
@@ -112,12 +114,17 @@ GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
 - A bare `=` is only special after an option name: a positional containing `=` (e.g. `wet=1`) passes through verbatim. `-` alone is a positional.
 - Unknown options are usage errors naming the offending option, exit 2; nothing runs.
 
-`away run <id>` runs one `active` or `blocked` job now, in the foreground (owner, 2026-12-13):
+`away run <id>` runs one `active` or `blocked` job now (owner, 2026-12-13, D50 supersedes the foreground-only D44):
 - No idle or battery gate, at the start or during the run: the user asked for it. The job's time cap and the outcome rules of sections 5 and 6 apply unchanged.
-- It takes the `tick-all` lock, so only one run happens at a time; it refuses while `tick-all` runs.
+- **Background by default**: without `--wait`, away re-execs itself detached and returns exit 0 immediately with the child pid (`started in background`); the outcome is visible in `away list` and the job log, not in the shell. `--wait` keeps the old blocking behaviour (result line on stdout/stderr, exit `0`/`1`). The folder lock is probed *before* backgrounding, so a busy folder refuses synchronously; a small window between probe and child start remains (the child then fails and the job simply stays scheduled).
+- Per-project run lock (D49, internal/runlock): one make run at a time **per job folder**, named from the folder; unrelated folders run concurrently. The tick supervisor takes the same lock for its pick and skips a busy folder that cycle (`run_busy` log) instead of double-running make in one directory. Refusals name the holder pid from a readable `<lock>.pid` sidecar (D51); a stale sidecar left by a crashed holder liveness-checks to "unknown".
 - A job in any other state is not started (use `away resume` first).
-- Exit code `0` after a run without an error, `1` otherwise.
+- Exit code `0` when the run was started (background: when the child was spawned) without an error, `1` otherwise.
 - A make target named `run` is scheduled with `away add run`.
+
+Bare invocation (owner, 2026-12-13; openspec away-bare-invocation): bare `away` lists the schedulable make targets of the current directory as one-liner `away add <target>` commands — the folder is implied, never printed (D46). Each one-liner carries an aligned vars column naming only the `?=` knobs that target actually references (text-only scan of the target's own rule lines/recipe: `$(N)`/`${N}` references plus target-specific assignments; `-` when none). When the store already holds active jobs in this directory, a trailing section lists each with its manual-trigger command (`away run <id>    # <target> <vars>`) — strictly read-only: the store is opened only when jobs.json already exists, so bare `away` never creates state. Without compatible targets it prints the brief help instead.
+
+Per-command help (owner, 2026-12-13, D47): `--help`/`-h` is a general flag on every subcommand. A command with detailed help prints it (exit 0); the rest answer `no more help for "<cmd>" (see away -h for the general help)`. The main help keeps sections to single lines and points at the per-command help (currently: `away remove --help`).
 
 ### 3.1 Duration parsing
 Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` (30 days fixed), `y` (365 days). Combined forms allowed (e.g. `1h30m`).
