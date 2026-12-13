@@ -125,7 +125,7 @@ func runStatusTask(cfg Config, out io.Writer) {
 }
 
 // otherExeLine says so when the scheduled task starts another binary than
-// this one: its runs then follow that version, not this one (D53). Call it
+// this one: its runs then follow that version, not this one (D54). Call it
 // after s.Status(). Empty when they match or the program is unknown.
 func otherExeLine(s job.Scheduler) string {
 	r, ok := s.(interface{ RegisteredExe() string })

@@ -9,7 +9,7 @@ import (
 // withPOSIXShell makes sh reachable for make on Windows. Task Scheduler
 // starts away with the registry PATH, which has Git's cmd folder but not
 // its usr\bin: make then finds no sh, falls back to cmd.exe, and recipes
-// that work in the user's Git Bash fail (D53). When no PATH entry holds
+// that work in the user's Git Bash fail (D54). When no PATH entry holds
 // sh.exe, the usr\bin of the first Git on PATH (else of the default
 // install folder) goes first, ahead of the WSL bash.exe alias in
 // WindowsApps. An environment that already has sh, or a machine without

@@ -11,7 +11,7 @@ import (
 )
 
 // A job that ran without a log says what is known about the run, and names
-// the scheduled binary when it is another one (D53).
+// the scheduled binary when it is another one (D54).
 func TestLogsRanWithoutLog(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {

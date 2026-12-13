@@ -178,7 +178,7 @@ func (t *Task) Enable() error {
 
 // ErrTempExe refuses to register a binary under the temp folder: a test
 // build there would keep running every scheduled job with old code long
-// after newer versions are installed (D53).
+// after newer versions are installed (D54).
 var ErrTempExe = errors.New("sched: not registering an away binary in the temp folder")
 
 // Registrable reports whether Enable accepts this binary.

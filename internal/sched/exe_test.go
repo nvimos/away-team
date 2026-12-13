@@ -8,7 +8,7 @@ import (
 )
 
 // A test build in the temp folder must never become the scheduled binary
-// (D53): no PowerShell script may even be generated for it.
+// (D54): no PowerShell script may even be generated for it.
 func TestEnableRefusesTempExe(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "away.exe")
 	if err := os.WriteFile(exe, nil, 0o755); err != nil {
