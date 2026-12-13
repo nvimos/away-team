@@ -192,7 +192,7 @@ func TestPerCommandHelp(t *testing.T) {
 	}
 	// The main help keeps remove to a single line pointing at the
 	// per-command help.
-	cfg3 := Config{Args: []string{"-h"}, StateDir: t.TempDir()}
+	cfg3 := Config{Args: []string{"-hh"},StateDir: t.TempDir()}
 	var out3, errw3 bytes.Buffer
 	cfg3.Stdout, cfg3.Stderr = &out3, &errw3
 	Main(cfg3)

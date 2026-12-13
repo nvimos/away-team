@@ -7,9 +7,8 @@ import (
 )
 
 // TestHelpSynonyms pins the owner request: -h, --help and the help
-// subcommand print byte-identical help and exit 0. Content checks are
-// structural only — every subcommand must appear, section headers must
-// exist — so minor wording changes do not break the test.
+// subcommand print byte-identical help and exit 0. The content of
+// each level is TestHelpLevels.
 func TestHelpSynonyms(t *testing.T) {
 	var outs [3]string
 	for i, args := range [][]string{{"-h"}, {"--help"}, {"help"}} {
@@ -26,22 +25,120 @@ func TestHelpSynonyms(t *testing.T) {
 	if outs[0] != outs[1] || outs[1] != outs[2] {
 		t.Fatalf("help outputs differ: %q vs %q vs %q", outs[0], outs[1], outs[2])
 	}
-	for _, sub := range []string{"add", "list", "status", "cancel", "resume",
-		"prune", "logs", "enable", "disable", "tick-all", "stop"} {
-		if !strings.Contains(outs[0], " "+sub) {
-			t.Fatalf("help text does not mention subcommand %q", sub)
+}
+
+// TestHelpLevels (D53): every spelling of a level prints the same text,
+// each level shows what it should and nothing from the next, no section
+// repeats, and the bare-bones level stays on one small screen.
+func TestHelpLevels(t *testing.T) {
+	levels := []struct {
+		forms        [][]string
+		want, absent []string
+	}{
+		{
+			forms: [][]string{{"-h"}, {"--help"}, {"help"}, {"--hel"}},
+			want: []string{"Scheduling jobs:", "Checking state:", "Controlling runs:",
+				"away add", "away list", "away run", "-hh, -hhh"},
+			absent: []string{"Task Scheduler:", "Resume contract:", "Shell completion:",
+				"Options:", "Exit codes:", "away prune", "home folder"},
+		},
+		{
+			forms: [][]string{{"-hh"}, {"-h", "-h"}, {"-hv"}, {"-h", "-v"},
+				{"--help", "--verbose"}, {"help", "-v"}, {"help", "-h"}, {"--hel", "-v"}},
+			want: []string{"Scheduling jobs:", "Checking state:", "Controlling runs:",
+				"Task Scheduler:", "Resume contract:", "Options:", "away prune"},
+			absent: []string{"Shell completion:", "Exit codes:", "home folder"},
+		},
+		{
+			forms: [][]string{{"-hhh"}, {"-hvv"}, {"-h", "-vv"}, {"-h", "-v", "-v"},
+				{"help", "-vv"}, {"-hhhh"}, {"-h", "-vvv"}},
+			want: []string{"Scheduling jobs:", "Checking state:", "Controlling runs:",
+				"Task Scheduler:", "Resume contract:", "Shell completion:", "Options:",
+				"Exit codes:", "home folder"},
+		},
+	}
+	var full string
+	for i, l := range levels {
+		var first string
+		for j, form := range l.forms {
+			code, out, errw := runMainArgs(t, form)
+			if code != ExitOK || errw != "" {
+				t.Fatalf("%v: exit %d, stderr %q", form, code, errw)
+			}
+			if j == 0 {
+				first = out
+			} else if out != first {
+				t.Errorf("%v differs from %v:\n%s", form, l.forms[0], out)
+			}
+		}
+		for _, w := range l.want {
+			if strings.Count(first, w) < 1 || (strings.HasSuffix(w, ":") && strings.Count(first, w) > 1) {
+				t.Errorf("level %d: %q missing or repeated:\n%s", i+1, w, first)
+			}
+		}
+		for _, w := range l.absent {
+			if strings.Contains(first, w) {
+				t.Errorf("level %d must not show %q", i+1, w)
+			}
+		}
+		if n := strings.Count(first, "\n"); i == 0 && n > 24 {
+			t.Errorf("the bare-bones help has %d lines, want at most 24", n)
+		}
+		full = first
+	}
+	for _, sub := range subcommandOrder {
+		if sub != "help" && !strings.Contains(full, "away "+sub) {
+			t.Errorf("-hhh does not mention subcommand %q", sub)
 		}
 	}
-	for _, section := range []string{"Scheduling jobs:", "Checking state:",
-		"Controlling runs:", "Task Scheduler:", "General:", "Options:", "Exit codes:"} {
-		if !strings.Contains(outs[0], section) {
-			t.Fatalf("help text lacks section %q:\n%s", section, outs[0])
+}
+
+// TestHelpSection (D53): a section name with a help flag prints only that
+// section, one level deeper than the main help; without a help flag the
+// name is still a make target.
+func TestHelpSection(t *testing.T) {
+	for _, l := range []struct {
+		forms [][]string
+		full  bool
+	}{
+		{[][]string{{"schedule", "-h"}, {"schedule", "--help"}, {"help", "schedule"}, {"-h", "schedule"}, {"sched", "-h"}}, false},
+		{[][]string{{"schedule", "-hh"}, {"schedule", "-h", "-v"}, {"help", "schedule", "-h"}, {"-h", "schedule", "-h"}, {"schedule", "-hhh"}}, true},
+	} {
+		for _, form := range l.forms {
+			code, out, errw := runMainArgs(t, form)
+			if code != ExitOK || errw != "" {
+				t.Fatalf("%v: exit %d, stderr %q", form, code, errw)
+			}
+			if !strings.Contains(out, "away prune") || strings.Contains(out, "Checking state") {
+				t.Errorf("%v must print the schedule section only:\n%s", form, out)
+			}
+			if got := strings.Contains(out, "default 30 days"); got != l.full {
+				t.Errorf("%v: full documentation shown = %v, want %v", form, got, l.full)
+			}
 		}
 	}
-	for _, opt := range []string{"-h", "--help", "-V", "--version"} {
-		if !strings.Contains(outs[0], opt) {
-			t.Fatalf("help text lacks option %q", opt)
+	for _, s := range helpSections {
+		if _, out, _ := runMainArgs(t, []string{"help", s.name}); strings.Contains(out, "no more help") {
+			t.Errorf("section %q is not reachable: %q", s.name, out)
 		}
+	}
+	code, out, errw := runMainArgs(t, []string{"schedule"})
+	if code != ExitRejected || !strings.Contains(errw, "rejected:") {
+		t.Errorf("bare schedule must go to add: exit %d, stdout %q, stderr %q", code, out, errw)
+	}
+}
+
+// TestCommandHelpStackedFlags (D53): stacked help flags work on a
+// subcommand, and -v alone stays the command's own flag.
+func TestCommandHelpStackedFlags(t *testing.T) {
+	for _, form := range [][]string{{"completion", "--help"}, {"completion", "-hh"}, {"help", "completion", "-v"}} {
+		code, out, _ := runMainArgs(t, form)
+		if code != ExitOK || !strings.Contains(out, "Profiles are never edited") {
+			t.Errorf("%v: exit %d, stdout %q", form, code, out)
+		}
+	}
+	if _, out, _ := runMainArgs(t, []string{"list", "-v"}); strings.Contains(out, "no more help") {
+		t.Errorf("list -v printed help: %q", out)
 	}
 }
 
