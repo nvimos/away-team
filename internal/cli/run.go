@@ -78,9 +78,37 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			fmt.Fprintf(errw, "away run: %v\n", perr)
 			return ExitRejected
 		}
-		_ = plk.Release()
+		// Single-flight claim (runlock.Claim): created exclusively
+		// while the probe lock is held and kept until the child owns
+		// the folder lock, closing the probe-then-release window in
+		// which a second background run or a supervisor tick could
+		// both pass and one run would then fail invisibly in its
+		// detached child. The lock stays held across the spawn.
+		token := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
+		if cerr := runlock.Create(dir, lockName, runlock.NewClaim(token)); cerr != nil {
+			if !errors.Is(cerr, runlock.ErrClaimed) {
+				_ = plk.Release()
+				fmt.Fprintf(errw, "away run: %v\n", cerr)
+				return ExitRejected
+			}
+			existing, _ := runlock.Load(dir, lockName)
+			if !existing.Stale(time.Now()) {
+				busyPID := fmt.Sprint(existing.PID)
+				_ = plk.Release()
+				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), busyPID)
+				return ExitRejected
+			}
+			_ = runlock.Remove(dir, lockName)
+			if cerr := runlock.Create(dir, lockName, runlock.NewClaim(token)); cerr != nil {
+				_ = plk.Release()
+				fmt.Fprintf(errw, "away run: %v\n", cerr)
+				return ExitRejected
+			}
+		}
 		exe, err := os.Executable()
 		if err != nil {
+			_ = runlock.Remove(dir, lockName)
+			_ = plk.Release()
 			fmt.Fprintf(errw, "away run: %v\n", err)
 			return ExitRejected
 		}
@@ -89,14 +117,16 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			pid, err = cfg.BackgroundRun(j.ID)
 		} else {
 			cmd := exec.Command(exe, "run", j.ID, "--wait")
-			cmd.Env = append(os.Environ(), "AWAY_RUN_CHILD=1")
+			cmd.Env = append(os.Environ(), "AWAY_RUN_CHILD=1", "AWAY_RUN_CLAIM="+token)
 			detach(cmd)
 			err = cmd.Start()
 			if err == nil {
 				pid = cmd.Process.Pid
 			}
 		}
+		_ = plk.Release()
 		if err != nil {
+			runlock.RemoveToken(dir, lockName, token)
 			fmt.Fprintf(errw, "away run: cannot start background run: %v\n", err)
 			return ExitRejected
 		}
@@ -108,7 +138,17 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	// takes the same lock for its pick (tick.runOne), so a scheduled
 	// run and a manual run in one folder never overlap.
 	lockName := runlock.Name(j.Dir)
-	guard := &store.Store{Dir: dir, LockTimeout: 100 * time.Millisecond}
+	// A background child carries its parent's claim token: it waits
+	// out the parent's brief hold instead of the usual 100 ms, then
+	// clears the claim under the lock it now owns. The token is
+	// consumed here so recipes never inherit it.
+	claimToken := os.Getenv("AWAY_RUN_CLAIM")
+	os.Unsetenv("AWAY_RUN_CLAIM")
+	lockTimeout := 100 * time.Millisecond
+	if claimToken != "" {
+		lockTimeout = 10 * time.Second
+	}
+	guard := &store.Store{Dir: dir, LockTimeout: lockTimeout}
 	lk, err := guard.AcquireLock(lockName)
 	if err != nil {
 		if errors.Is(err, store.ErrLockBusy) {
@@ -117,6 +157,18 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		}
 		fmt.Fprintf(errw, "away run: %v\n", err)
 		return ExitRejected
+	}
+	if cl, _ := runlock.Load(dir, lockName); cl != nil {
+		switch {
+		case claimToken != "" && cl.Token == claimToken:
+			_ = runlock.Remove(dir, lockName)
+		case cl.Stale(time.Now()):
+			_ = runlock.Remove(dir, lockName)
+		default: // a background run is starting in this folder
+			_ = lk.Release()
+			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %d)\n", pathutil.ToReport(j.Dir), cl.PID)
+			return ExitRejected
+		}
 	}
 	defer func() { _ = lk.Release() }()
 

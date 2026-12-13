@@ -466,11 +466,26 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// holds the lock (HoldsFolderLock), so the manual path never
 	// re-acquires against itself.
 	if !opts.HoldsFolderLock {
+		lockName := runlock.Name(j.Dir)
 		guard := &store.Store{Dir: opts.Store.Dir, LockTimeout: time.Millisecond}
-		flk, ferr := guard.AcquireLock(runlock.Name(j.Dir))
+		flk, ferr := guard.AcquireLock(lockName)
 		if ferr != nil {
 			opts.logf("run_busy", j.ID, job.KV{Key: "reason", Value: "another run in this folder is active"})
 			return false, false, nil
+		}
+		// A background `away run` parent claims the folder before
+		// spawning, and its child clears the claim only once it
+		// holds this lock; a fresh claim seen under the lock means
+		// that child is starting, so skip this cycle. A stale claim
+		// (dead parent or child) is reaped and the pick proceeds.
+		if cl, _ := runlock.Load(opts.Store.Dir, lockName); cl != nil {
+			if cl.Stale(opts.now()) {
+				_ = runlock.Remove(opts.Store.Dir, lockName)
+			} else {
+				opts.logf("run_busy", j.ID, job.KV{Key: "reason", Value: "another run in this folder is active"})
+				_ = flk.Release()
+				return false, false, nil
+			}
 		}
 		defer func() { _ = flk.Release() }()
 	}

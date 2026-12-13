@@ -61,13 +61,20 @@ deletes or rewrites other boxes.
   now renamed to $(BINARY).old in the same directory (rename of a busy
   exe verified on Windows); 249bb90 verdict ok. Nices remain in the
   review file.
-- [ ] Fix the lock-probe TOCTOU in background `away run`
+- [x] Fix the lock-probe TOCTOU in background `away run`
       (review.d44d51.muse-ember-1.1-free.md blocker 2).
   Done when: the pre-background probe's check-then-release window is
       closed (hold across the spawn with a lock handoff to the child, or
       an equivalent design), so the synchronous busy refusal cannot be
       bypassed by two concurrent runs or a racing supervisor tick; test
       covers two concurrent background runs (exactly one runs).
+  Done: parent holds probe lock across
+  spawn and writes single-flight `<lock>.claim` exclusively under it;
+  child token via AWAY_RUN_CLAIM waits out the hold then clears claim
+  under folder lock; tick and --wait runs check fresh claim only while
+  holding lock; 30s stale reap. TestRunBackgroundConcurrentExactlyOne
+  + claim unit tests; full go test ./... green (harness tripwire flake
+  passed standalone).
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.

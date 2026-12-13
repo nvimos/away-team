@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"away/internal/job"
@@ -79,6 +81,62 @@ func TestRunBackgroundsByDefault(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in %q", want, out.String())
 		}
+	}
+}
+
+// TestRunBackgroundConcurrentExactlyOne: two concurrent background
+// runs of one folder start exactly one child. The loser refuses
+// synchronously (busy) instead of printing "started" and letting its
+// detached child fail invisibly — the probe-then-release TOCTOU
+// (review.d44d51.muse-ember-1.1-free.md blocker 2, S1). A later
+// sequential call also refuses while the winner's claim is fresh:
+// the fake spawner never plays the child that clears it.
+func TestRunBackgroundConcurrentExactlyOne(t *testing.T) {
+	t.Setenv("AWAY_RUN_CHILD", "")
+	dir := t.TempDir()
+	state := t.TempDir()
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spawns atomic.Int32
+	spawn := func(string) (int, error) {
+		spawns.Add(1)
+		return 4242, nil
+	}
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var out bytes.Buffer
+			codes[i] = Main(Config{
+				StateDir: state, Stdout: &out, Stderr: &out,
+				Args: []string{"run", added.ID}, BackgroundRun: spawn,
+			})
+		}(i)
+	}
+	wg.Wait()
+	ok, rejected := 0, 0
+	for _, c := range codes {
+		switch c {
+		case ExitOK:
+			ok++
+		case ExitRejected:
+			rejected++
+		}
+	}
+	if ok != 1 || rejected != 1 || spawns.Load() != 1 {
+		t.Fatalf("codes %v (ok %d rejected %d), spawns %d; want exactly one start", codes, ok, rejected, spawns.Load())
+	}
+	var out bytes.Buffer
+	if code := Main(Config{
+		StateDir: state, Stdout: &out, Stderr: &out,
+		Args: []string{"run", added.ID}, BackgroundRun: spawn,
+	}); code != ExitRejected || spawns.Load() != 1 || !strings.Contains(out.String(), "busy") {
+		t.Fatalf("claimed folder: code %d, spawns %d, output %q; want busy refusal", code, spawns.Load(), out.String())
 	}
 }
 
