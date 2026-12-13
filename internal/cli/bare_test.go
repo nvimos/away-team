@@ -2,11 +2,14 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"away/internal/makefile"
 )
 
 func TestBareListsCompatibleTargets(t *testing.T) {
@@ -95,5 +98,76 @@ func TestBareListsScheduledHere(t *testing.T) {
 	}
 	if strings.Contains(got, "491995") {
 		t.Errorf("job from another folder leaked in:\n%s", got)
+	}
+}
+
+// TestBareNeverCreatesStore (bare-invocation review P2): a bare
+// invocation is strictly read-only — even with compatible targets and
+// an empty state directory, no jobs.json (or any store file) appears.
+func TestBareNeverCreatesStore(t *testing.T) {
+	dir := t.TempDir()
+	mk := "build:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	stDir := t.TempDir()
+	for _, args := range [][]string{{}, nil} {
+		code, _, errw := runMain(Config{StateDir: stDir, Args: args})
+		if code != ExitOK {
+			t.Fatalf("bare exit = %d (stderr %s)", code, errw.String())
+		}
+	}
+	entries, err := os.ReadDir(stDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("bare invocation created store files: %v", entries)
+	}
+}
+
+// TestBareSharesAdmissionTargetCheck (bare-invocation review P2/P4):
+// the bare listing and admission agree on what is compatible — every
+// target the bare invocation prints passes admission's target check
+// (make -pn), and a name admission rejects is never printed.
+func TestBareSharesAdmissionTargetCheck(t *testing.T) {
+	dir := t.TempDir()
+	mk := "build:\n\t@:\n%.gen:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("bare exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	targets, err := makefile.CompatibleTargets(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) == 0 {
+		t.Fatalf("no compatible targets found in:\n%s", got)
+	}
+	for _, tgt := range targets {
+		ok, err := makefile.CheckTarget(context.Background(), dir, "", tgt)
+		if err != nil {
+			t.Fatalf("CheckTarget(%q): %v", tgt, err)
+		}
+		if !ok {
+			t.Errorf("bare lists %q but admission's target check rejects it", tgt)
+		}
+		if !strings.Contains(got, "away add "+tgt) {
+			t.Errorf("bare output lacks a one-liner for %q:\n%s", tgt, got)
+		}
+	}
+	// The pattern rule is not listed as a target, and a name no rule
+	// provides is rejected by the same check admission uses.
+	if strings.Contains(got, "%.gen") {
+		t.Errorf("bare listed a pattern rule:\n%s", got)
+	}
+	if ok, err := makefile.CheckTarget(context.Background(), dir, "", "no-such-target"); err != nil || ok {
+		t.Errorf("CheckTarget(no-such-target) = %v, %v; want false, nil", ok, err)
 	}
 }
