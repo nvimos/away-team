@@ -8,7 +8,7 @@ the only one who ticks a box off, after the task is tested and committed —
 the tick is what makes `away-remaining` report progress. The agent never
 deletes or rewrites other boxes.
 
-- [ ] Implement prefix matching for commands and flags (openspec:
+- [x] Implement prefix matching for commands and flags (openspec:
       nvimos-meta/openspec/changes/away-prefix-matching/proposal.md).
   Done when: internal/args resolver per the rules incl. the reconciliation
   section (version-synonym exception, declaration-order candidates,
