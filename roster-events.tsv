@@ -1,0 +1,15 @@
+time	agent	event	window	retry_at	detail
+2026-12-12	google/gemini-flash-latest	suspend	unknown		"high demand" rate limit, task killed
+2026-12-12	google/gemini-3.5-flash-lite	suspend	minute		250k input tokens per minute
+2026-12-12	google/gemini-3-flash-preview	suspend	day	2026-12-13	daily request quota (20/day), retry in ~19 h
+2026-12-12	opencode/deepseek-v4.1-flash-free	suspend	day	2026-12-13	daily free limit
+2026-12-13 ~13:50	opencode/deepseek-v4.1-flash-free	suspend	unknown	2026-12-14	free limit reached
+2026-12-13 ~14:00	opencode/mimo-v2.6-flash-free	suspend	unknown	2026-12-14	free limit reached
+2026-12-13 14:17	vibe	suspend	unknown		HTTP 402 Vibe budget exhausted
+2026-12-13 ~14:30	google/gemini-3-flash-preview	suspend	minute		5 requests per minute
+2026-12-13 ~14:31	opencode/muse-ember-1.1-free	ok			test call
+2026-12-13 ~14:31	google/gemini-3-flash-preview	resume	minute		test call
+2026-12-13 ~14:31	google/gemini-3.5-flash-lite	ok			test call
+2026-12-13 ~14:31	google/gemini-flash-latest	ok			test call
+2026-12-13 ~14:31	opencode/nemotron-3.5-lightning-free	ok			test call
+2026-12-13 ~14:31	opencode/hy4-flash-free	suspend	unknown	2026-12-14	free limit reached on test call

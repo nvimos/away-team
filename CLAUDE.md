@@ -32,6 +32,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   at once: move it to the "Suspended" section of `roster.md` with the reason and
   when to retry. Do not spawn suspended agents. Move one back once a small test
   call succeeds.
+- Record every suspend, resume and test call as a line in `roster-events.tsv`
+  (tab-separated, append only): local time, agent, `suspend`/`resume`/`ok`,
+  limit window (`minute`, `hour`, `5h`, `day`, `month`, `unknown`), retry time,
+  error. Put `~` before an estimated time.
 
 ## Proposal review strategy (owner, 2026-12-13, general)
 
