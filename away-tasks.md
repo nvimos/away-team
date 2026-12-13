@@ -8,6 +8,13 @@ the only one who ticks a box off, after the task is tested and committed —
 the tick is what makes `away-remaining` report progress. The agent never
 deletes or rewrites other boxes.
 
+- [ ] Implement prefix matching for commands and flags (openspec:
+      nvimos-meta/openspec/changes/away-prefix-matching/proposal.md).
+  Done when: internal/args resolver per the rules incl. the reconciliation
+  section (version-synonym exception, declaration-order candidates,
+  bundle wording, --i prefix rule, exact list states); cli wiring; tests.
+
+
 - [ ] Spec amendments owed (away-spec.md is PM-owned): section 3 needs the
       GNU option semantics paragraph (bundling, `--no-`, `--`, exit 2),
       `remove` in the command list, and section 6.1 needs the D38
@@ -28,11 +35,6 @@ deletes or rewrites other boxes.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
-- [ ] Implement prefix matching for commands and flags (openspec:
-      nvimos-meta/openspec/changes/away-prefix-matching/proposal.md).
-  Done when: internal/args resolver per the rules incl. the reconciliation
-  section (version-synonym exception, declaration-order candidates,
-  bundle wording, --i prefix rule, exact list states); cli wiring; tests.
 - [ ] Review and merge lane C1 — shell completion (openspec:
       nvimos-meta/openspec/changes/away-completion/proposal.md; built on
       PR-c1, unreviewed).
