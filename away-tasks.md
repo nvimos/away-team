@@ -29,6 +29,17 @@ deletes or rewrites other boxes.
       with a clear message when elevation is declined.
   Done when: `away enable` succeeds on a non-admin shell or prints an
   actionable message; test covered.
+- [ ] Review the agent-harness proposal (openspec:
+      nvimos-meta/openspec/changes/agent-harness) with a fresh agent.
+  Done when: review archived in .prompts/, points folded in or marked
+      OPEN-DISAGREEMENT.
+- [ ] Cross-model review of the commits built without one: D44 run command
+      (5db6827, d1339e6) and the D45-D51 session (progress.md section 4).
+  Done when: review.<lane>.<model>.md written; blockers fixed or added here
+      as tasks.
+- [ ] Cross-model review of 249bb90 (hidden console for away run) and
+      8cc8892 (make install moves a busy binary).
+  Done when: review written; blockers fixed or added here as tasks.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
