@@ -19,7 +19,7 @@ func TestParseValid(t *testing.T) {
 		{"1s", 1},
 		{"90s", 90},
 		{"1m", 60},
-		{"20m", 20 * 60}, // default --max-run
+		{"20m", 20 * 60}, // a minutes value
 		{"1h", 3600},
 		{"1h30m", 5400},
 		{"30m1h", 5400}, // any order
