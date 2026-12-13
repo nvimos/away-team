@@ -46,6 +46,10 @@ func TestRunByID(t *testing.T) {
 // TestRunBackgroundsByDefault (owner, 2026-12-13): plain `away run <id>`
 // spawns a detached child and returns immediately; --wait blocks.
 func TestRunBackgroundsByDefault(t *testing.T) {
+	// Pin the child marker empty: a leaked AWAY_RUN_CHILD in the
+	// environment (e.g. from manual child testing) would silently send
+	// this test down the foreground path.
+	t.Setenv("AWAY_RUN_CHILD", "")
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("make not on PATH")
 	}
