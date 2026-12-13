@@ -33,8 +33,6 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 
 | Agent | Backend | Strengths | Watch out |
 |---|---|---|---|
-| `vibe -p` (another Vibe instance, default model) | Vibe CLI 3.1.2 headless (`vibe -p "prompt"`, `VIBE_CWD` env for the working directory — there is NO `--cwd` flag, first spawn 2026-12-12 died on it; `--max-cost`, interrupt timeout) | full agent with editor tools and shell — can build, test, and verify in-repo; same model family as the PM | same model family as the PM means correlated blind spots — pair it with a non-Mistral reviewer; not for reviewing the PM's own work |
-| `opencode/deepseek-v4.1-flash-free` | opencode | best Windows/Go reasoning so far; writes thorough reviews; follows multi-part instructions | can be verbose; strictest reviewer — its verdicts raise the bar |
 | `opencode/muse-ember-1.1-free` | opencode | strong on operational risk, recovery, testability; produced the crash-recovery findings | proposes scope cuts (defer UI) that need PM judgment |
 | `google/gemini-3-flash-preview` | opencode | fast confirmation pass | re-raises already-settled findings; verify its citations against the actual files |
 | `google/gemini-3.5-flash-lite` | opencode | completed a spec fold unattended | hit a per-minute token quota (250k input tokens); weak section retention — dropped sections 12–14 |
@@ -42,9 +40,20 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | `ask-gemini` shim | aichat (gemini, `%APPDATA%/aichat/config.yaml`) | one-shot Q&A / diff review from Git Bash (`ask-gemini "prompt"`, stdin supported) | the aichat binary is not on the Git Bash PATH — resolves via `pwsh -command woot`; single-turn, no file tools |
 | `ask-claude` shim | claude print mode | one-shot Q&A from Git Bash | same single-turn limits |
 
+## Suspended (out of credits or quota: do not spawn)
+
+Move an agent here as soon as a spawn fails on credits or quota, and back once a
+small test call succeeds after the retry date.
+
+| Agent | Backend | Since | Why | Back when |
+|---|---|---|---|---|
+| `vibe -p` (another Vibe instance, default model; working directory via `VIBE_CWD`, there is NO `--cwd` flag) | Vibe CLI headless | 2026-12-13 | HTTP 402 Vibe budget exhausted | the budget resets (date unknown) |
+| `opencode/deepseek-v4.1-flash-free` (best Windows/Go reviews so far) | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
+| `opencode/mimo-v2.6-flash-free` | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
+
 ## On call (untested here, from the opencode model list)
 
-`opencode/flint-v1.1-free`, `opencode/mimo-v2.6-flash-free`, `opencode/hy4-flash-free`,
+`opencode/flint-v1.1-free`, `opencode/hy4-flash-free`,
 `opencode/nemotron-3.5-lightning-free`, `opencode/nemotron-3.5-super-vl-free`,
 `opencode/seaglass-alpha-free`, `opencode/subq-savant-1.4-free`, `opencode/tidepool-alpha-free`,
 `opencode/iceman-free`. Assign as fallback-3 in the board's chains; move up after a first good run.
