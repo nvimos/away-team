@@ -163,3 +163,42 @@ func TestMakePrefixStripped(t *testing.T) {
 	// so only the exit code is observable here; the point is that the
 	// subcommand form routes to add, untouched by the strip.)
 }
+
+// TestPerCommandHelp (owner request, 2026-12-13): --help on any
+// subcommand prints that command's detailed help when one exists, else
+// the "no more help" line; both exit 0.
+func TestPerCommandHelp(t *testing.T) {
+	cfg := Config{Args: []string{"remove", "--help"}, StateDir: t.TempDir()}
+	var out, errw bytes.Buffer
+	cfg.Stdout, cfg.Stderr = &out, &errw
+	if got := Main(cfg); got != ExitOK {
+		t.Fatalf("remove --help: exit %d, want %d", got, ExitOK)
+	}
+	for _, want := range []string{"away remove [", "--running", "stale markers"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("remove --help missing %q in:\n%s", want, out.String())
+		}
+	}
+	for _, form := range []string{"-h", "--help"} {
+		cfg2 := Config{Args: []string{"list", form}, StateDir: t.TempDir()}
+		var out2, errw2 bytes.Buffer
+		cfg2.Stdout, cfg2.Stderr = &out2, &errw2
+		if got := Main(cfg2); got != ExitOK {
+			t.Fatalf("list %s: exit %d, want %d", form, got, ExitOK)
+		}
+		if !strings.Contains(out2.String(), `no more help for "list"`) {
+			t.Errorf("list %s: stdout %q lacks the no-more-help line", form, out2.String())
+		}
+	}
+	// The main help keeps remove to a single line pointing at the
+	// per-command help.
+	cfg3 := Config{Args: []string{"-h"}, StateDir: t.TempDir()}
+	var out3, errw3 bytes.Buffer
+	cfg3.Stdout, cfg3.Stderr = &out3, &errw3
+	Main(cfg3)
+	for _, line := range strings.Split(out3.String(), "\n") {
+		if strings.Contains(line, "away remove") && !strings.Contains(line, "--help)") {
+			t.Errorf("remove section too long for the main help: %q", line)
+		}
+	}
+}

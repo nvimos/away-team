@@ -35,11 +35,7 @@ Checking state:
 Controlling runs:
   away run <id>                   run a job now (no idle or battery gate)
   away cancel <id> | <dir> <target> | -i [-t <duration>]
-  away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
-      --running removes active jobs with a run marker whose PID is
-      dead (stale markers after a crash); a marker with a live PID is
-      refused — cancel the run first. --scheduled removes active jobs
-      without a marker; --active means both.
+  away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]   (details: away remove --help)
   away stop
 
 Task Scheduler:            General:                    Options:
@@ -62,4 +58,25 @@ func printVersion(w io.Writer, version string) {
 		version = VersionFallback
 	}
 	fmt.Fprintf(w, "away %s\n", version)
+}
+
+// commandHelp holds the per-command detailed help shown by
+// `away <command> --help` (owner request, 2026-12-13). Commands without
+// an entry answer "no more help for <command>".
+var commandHelp = map[string]string{
+	"remove": `away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
+
+Removes tasks from the list by state; without flags nothing is
+removed (a plain summary is printed). --help is a general flag:
+every command accepts it.
+
+  --running     removes active jobs with a run marker whose PID is
+                dead (stale markers after a crash); a marker with a
+                live PID is refused — cancel the run first.
+  --scheduled   removes active jobs without a marker.
+  --active      means both of the above.
+  --rejected / --cancelled / --all
+                remove tasks in those terminal states; --all covers
+                every state.
+`,
 }

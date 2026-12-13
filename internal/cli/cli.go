@@ -125,6 +125,19 @@ func Main(cfg Config) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Per-command --help (owner request, 2026-12-13): a general flag on
+	// every subcommand. Commands with detailed help print it; the rest
+	// answer "no more help for <command>".
+	for _, a := range rest {
+		if a == "-h" || a == "--help" {
+			if txt, ok := commandHelp[cmd]; ok {
+				fmt.Fprint(out, txt)
+			} else {
+				fmt.Fprintf(out, "no more help for %q (see away -h for the general help)\n", cmd)
+			}
+			return ExitOK
+		}
+	}
 	switch cmd {
 	case "add":
 		return runAdd(ctx, cfg, out, errw, rest)
