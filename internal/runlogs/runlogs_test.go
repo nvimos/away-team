@@ -68,7 +68,7 @@ func TestGolden(t *testing.T) {
 	want := "# away run log v1\n" +
 		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
 		"--- output ---\n" +
-		"hello make\ncompiling\r\nx" +
+		"hello make\ncompiling\r\nx\n" + // newline added before the marker
 		"--- end ---\n" +
 		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":2,"remaining":"yes","error":"make exited 2","bytes_cut":0}` + "\n"
 	if string(data) != want {
@@ -121,14 +121,37 @@ func TestCut(t *testing.T) {
 	if !strings.Contains(s, "0123456789ABCDEF") {
 		t.Fatal("first MaxBytes lost")
 	}
-	if !strings.Contains(s, "# cut: 20 bytes discarded; the last 8 bytes follow\n") {
+	// 20 bytes over the cap, 8 of them kept: 12 are gone.
+	if !strings.Contains(s, "0123456789ABCDEF\n# cut: 12 bytes discarded; the last 8 bytes follow\n") {
 		t.Fatalf("cut line missing:\n%s", s)
 	}
-	if !strings.Contains(s, "STUVWXYZ--- end ---") {
+	if !strings.Contains(s, "STUVWXYZ\n--- end ---") {
 		t.Fatalf("tail of the overflow lost:\n%s", s)
 	}
-	if !strings.Contains(s, `"bytes_cut":20`) {
+	if !strings.Contains(s, `"bytes_cut":12`) {
 		t.Fatalf("bytes_cut wrong:\n%s", s)
+	}
+}
+
+// TestCutNothingLost: an overflow that fits in the tail is not a cut.
+func TestCutNothingLost(t *testing.T) {
+	state := t.TempDir()
+	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
+	w, rel, err := Start(state, testHeader(), opts)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := w.Write([]byte("0123456789ABCDEFGHIJ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114809.455Z"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	s := string(data)
+	if !strings.Contains(s, "0123456789ABCDEFGHIJ\n--- end ---") || strings.Contains(s, "# cut") ||
+		!strings.Contains(s, `"bytes_cut":0`) {
+		t.Fatalf("nothing was lost, file:\n%s", s)
 	}
 }
 
@@ -409,13 +432,13 @@ func TestCutMultiChunk(t *testing.T) {
 	}
 	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
 	s := string(data)
-	if !strings.Contains(s, "# cut: 30 bytes discarded; the last 8 bytes follow\n") {
+	if !strings.Contains(s, "# cut: 22 bytes discarded; the last 8 bytes follow\n") {
 		t.Fatalf("cut line wrong:\n%s", s)
 	}
-	if !strings.Contains(s, `"bytes_cut":30`) {
+	if !strings.Contains(s, `"bytes_cut":22`) {
 		t.Fatalf("footer bytes_cut wrong:\n%s", s)
 	}
-	if !strings.Contains(s, "STUVWXYZ--- end ---") {
+	if !strings.Contains(s, "STUVWXYZ\n--- end ---") {
 		t.Fatalf("tail wrong:\n%s", s)
 	}
 }

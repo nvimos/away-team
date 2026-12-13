@@ -111,6 +111,7 @@ type Writer struct {
 
 	n        int64  // body bytes written before the cut
 	cut      bool   // the body cap was reached
+	last     byte   // last body byte written; 0 = no body yet
 	tail     []byte // last tailBytes of the discarded overflow
 	bytesCut int64  // bytes discarded beyond the cap
 
@@ -301,6 +302,9 @@ func (w *Writer) Write(p []byte) (int, error) {
 			return len(p), nil
 		}
 		w.n += int64(len(p))
+		if len(p) > 0 {
+			w.last = p[len(p)-1]
+		}
 		return len(p), nil
 	}
 	head := p[:room]
@@ -309,6 +313,9 @@ func (w *Writer) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	w.n = w.maxBytes
+	if len(head) > 0 {
+		w.last = head[len(head)-1]
+	}
 	w.cut = true
 	rest := p[room:]
 	w.bytesCut += int64(len(rest))
@@ -322,6 +329,18 @@ func (w *Writer) feedTail(p []byte) {
 	if over := len(w.tail) - w.tailBytes; over > 0 {
 		w.tail = w.tail[over:]
 	}
+}
+
+// endLine adds a newline when the body so far does not end with one, so
+// the cut line and the end marker always start their own line.
+func (w *Writer) endLine(errs *[]error) {
+	if w.last == 0 || w.last == '\n' {
+		return
+	}
+	if _, err := fmt.Fprint(w.f, "\n"); err != nil {
+		*errs = append(*errs, fmt.Errorf("runlogs: newline: %w", err))
+	}
+	w.last = '\n'
 }
 
 // Finish writes the cut (when the cap was hit), the end marker and the
@@ -344,18 +363,27 @@ func (w *Writer) Finish(o Outcome) error {
 
 // finishLocked writes the footer and closes the file. w.mu must be held.
 func (w *Writer) finishLocked(o Outcome) error {
-	o.BytesCut = w.bytesCut // the writer owns the cut count
+	// bytesCut counts everything past the cap; the retained tail is
+	// written below, so it is not discarded. The writer owns the count.
+	o.BytesCut = w.bytesCut - int64(len(w.tail))
 	var errs []error
 	if w.startErr != nil {
 		errs = append(errs, fmt.Errorf("runlogs: %w", w.startErr))
 	}
-	if w.cut {
-		if _, err := fmt.Fprintf(w.f, "# cut: %d bytes discarded; the last %d bytes follow\n", w.bytesCut, len(w.tail)); err != nil {
+	if o.BytesCut > 0 {
+		w.endLine(&errs)
+		if _, err := fmt.Fprintf(w.f, "# cut: %d bytes discarded; the last %d bytes follow\n", o.BytesCut, len(w.tail)); err != nil {
 			errs = append(errs, fmt.Errorf("runlogs: cut line: %w", err))
-		} else if _, err := w.f.Write(w.tail); err != nil {
+		}
+		w.last = '\n'
+	}
+	if len(w.tail) > 0 {
+		if _, err := w.f.Write(w.tail); err != nil {
 			errs = append(errs, fmt.Errorf("runlogs: tail: %w", err))
 		}
+		w.last = w.tail[len(w.tail)-1]
 	}
+	w.endLine(&errs)
 	if _, err := fmt.Fprint(w.f, "--- end ---\n"); err != nil {
 		errs = append(errs, fmt.Errorf("runlogs: end marker: %w", err))
 	}
