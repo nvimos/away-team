@@ -1,7 +1,9 @@
 package runlogs
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +35,8 @@ func testHeader() Header {
 		Argv:   []string{"make", "build", "wet=1"},
 		PID:    4242,
 		Away:   "v1.0.0-dev",
-		Path:   `C:\bin;C:\make`,
+		Make:   `C:\tools\make.exe`,
+		Sh:     `C:\tools\sh.exe`,
 	}
 }
 
@@ -66,13 +69,102 @@ func TestGolden(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	want := "# away run log v1\n" +
-		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
+		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","make":"C:/tools/make.exe","sh":"C:/tools/sh.exe"}` + "\n" +
 		"--- output ---\n" +
 		"hello make\ncompiling\r\nx\n" + // newline added before the marker
 		"--- end ---\n" +
 		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":2,"remaining":"yes","error":"make exited 2","bytes_cut":0}` + "\n"
 	if string(data) != want {
 		t.Fatalf("golden mismatch\n got: %q\nwant: %q", string(data), want)
+	}
+}
+
+// TestHeaderHugePathStaysSmall pins TASK-331: Start no longer copies
+// the parent PATH into the header, so even a huge inherited PATH
+// leaves the header line under 1 KiB, carrying the resolved tools.
+func TestHeaderHugePathStaysSmall(t *testing.T) {
+	t.Setenv("PATH", strings.Repeat(`C:\a\very\long\directory\name;`, 500))
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114808.455Z", Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	header := strings.SplitN(string(data), "\n", 3)[1]
+	if len(header) >= 1024 {
+		t.Fatalf("header line is %d bytes with a huge PATH env:\n%s", len(header), header)
+	}
+	if strings.Contains(header, `"path"`) {
+		t.Fatalf("header still records the parent PATH:\n%s", header)
+	}
+	if !strings.Contains(header, `"make":"C:/tools/make.exe"`) || !strings.Contains(header, `"sh":"C:/tools/sh.exe"`) {
+		t.Fatalf("header missing resolved tools:\n%s", header)
+	}
+}
+
+// TestHeaderOmitsUnresolvedTools: empty provenance stays absent
+// (omitempty) — Start never backfills from the environment.
+func TestHeaderOmitsUnresolvedTools(t *testing.T) {
+	t.Setenv("PATH", strings.Repeat(`C:\a\very\long\directory\name;`, 500))
+	state := t.TempDir()
+	h := testHeader()
+	h.Make, h.Sh = "", ""
+	w, rel, err := Start(state, h, StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114808.455Z", Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	header := strings.SplitN(string(data), "\n", 3)[1]
+	for _, banned := range []string{`"path":`, `"make":`, `"sh":`} {
+		if strings.Contains(header, banned) {
+			t.Fatalf("header carries %s despite empty provenance and huge PATH:\n%s", banned, header)
+		}
+	}
+}
+
+// TestOldFormatLogStillStreams pins backward compatibility: a log
+// written with the old "path" field resolves via the logs path and
+// streams byte-for-byte unchanged (nothing parses the field back).
+func TestOldFormatLogStillStreams(t *testing.T) {
+	state := t.TempDir()
+	rel := "logs/98abb4/20261213T114808.455Z.log"
+	abs := filepath.Join(state, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := "# away run log v1\n" +
+		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
+		"--- output ---\n" +
+		"hello from an old log\n" +
+		"--- end ---\n" +
+		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":0,"remaining":"no","bytes_cut":0}` + "\n"
+	if err := os.WriteFile(abs, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolve(state, rel)
+	if err != nil {
+		t.Fatalf("resolve old log: %v", err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var streamed bytes.Buffer
+	if _, err := io.Copy(&streamed, f); err != nil {
+		t.Fatalf("stream old log: %v", err)
+	}
+	if streamed.String() != old {
+		t.Fatalf("old log changed in streaming:\n got: %q\nwant: %q", streamed.String(), old)
+	}
+	if !strings.Contains(streamed.String(), `"path":"C:\\bin;C:\\make"`) {
+		t.Fatalf("old path field lost:\n%s", streamed.String())
 	}
 }
 
