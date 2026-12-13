@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"away/internal/args"
@@ -131,6 +132,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	var groups []groupOut
 	maxKey := 0
+	maxName := 0
 	for _, g := range displayGroups {
 		// "active" is a filter over both halves of the split, not a
 		// group name; any other filter matches its group name only.
@@ -148,6 +150,9 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			continue
 		}
 		grp := groupOut{header: fmt.Sprintf("%s:%d", g.name, len(group))}
+		if n := len(g.name); n > maxName {
+			maxName = n
+		}
 		for _, j := range group {
 			var b block
 			b.lines = append(b.lines, listKV{"id", j.ID})
@@ -178,9 +183,17 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	for _, g := range groups {
 		fmt.Fprintln(out, g.header)
+		// Indent the task blocks so their key colons line up with the
+		// section headers' colons (owner format, 2026-12-13): the
+		// widest header name sets the colon column for all items.
+		pad := maxName - maxKey
+		if pad < 0 {
+			pad = 0
+		}
+		indent := strings.Repeat(" ", pad)
 		for _, b := range g.blocks {
 			for _, l := range b.lines {
-				fmt.Fprintf(out, "%*s: %s\n", maxKey, l.k, l.v)
+				fmt.Fprintf(out, "%s%*s: %s\n", indent, maxKey, l.k, l.v)
 			}
 			fmt.Fprintln(out)
 		}
