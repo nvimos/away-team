@@ -40,6 +40,13 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | `ask-gemini` shim | aichat (gemini, `%APPDATA%/aichat/config.yaml`) | one-shot Q&A / diff review from Git Bash (`ask-gemini "prompt"`, stdin supported) | the aichat binary is not on the Git Bash PATH — resolves via `pwsh -command woot`; single-turn, no file tools |
 | `ask-claude` shim | claude print mode | one-shot Q&A from Git Bash | same single-turn limits |
 
+## Claude subagents (owner, 2026-12-13)
+
+Allowed. Prefer Haiku: the Claude Code PM starts them with its Agent tool,
+`model: haiku`, so no separate Claude process is needed. They use the owner's
+Claude usage. Same family as a Claude PM, so reviews of the PM's own code still
+want a non-Claude model.
+
 ## Suspended (out of credits or quota: do not spawn)
 
 Move an agent here as soon as a spawn fails on credits or quota, and back once a
@@ -50,6 +57,7 @@ small test call succeeds after the retry date.
 | `vibe -p` (another Vibe instance, default model; working directory via `VIBE_CWD`, there is NO `--cwd` flag) | Vibe CLI headless | 2026-12-13 | HTTP 402 Vibe budget exhausted | the budget resets (date unknown) |
 | `opencode/deepseek-v4.1-flash-free` (best Windows/Go reviews so far) | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
 | `opencode/mimo-v2.6-flash-free` | opencode | 2026-12-13 | free limit reached | 2026-12-14 |
+| `opencode/hy4-flash-free` | opencode | 2026-12-13 | free limit reached (test call) | 2026-12-14 |
 
 ## On call (untested here, from the opencode model list)
 
