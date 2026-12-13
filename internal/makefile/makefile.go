@@ -751,3 +751,81 @@ func FileVars(dir string) []FileVar {
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	return vars
 }
+
+// varRefRe finds $(NAME) and ${NAME} references in rule text.
+var varRefRe = regexp.MustCompile(`\$\((\w+)\)|\$\{(\w+)\}`)
+
+// TargetKnobs returns the variable names relevant to target: names
+// referenced ($(N)/${N}) in any of the target's rule lines or recipe
+// block, plus names set by target-specific assignments on the rule
+// line (e.g. "test: N=2"). Text-only, no make invocation; dependencies
+// of the target are not followed — only the target's own text.
+func TargetKnobs(dir, target string) []string {
+	data, err := os.ReadFile(filepath.Join(dir, "Makefile")) //nolint:gosec // fixed name
+	if err != nil {
+		return nil
+	}
+	inBlock := false
+	seen := map[string]bool{}
+	add := func(s string) {
+		for _, m := range varRefRe.FindAllStringSubmatch(s, -1) {
+			seen[m[1]] = seen[m[1]] || m[1] != "" || m[2] != ""
+			if m[1] != "" {
+				seen[m[1]] = true
+			}
+			if m[2] != "" {
+				seen[m[2]] = true
+			}
+		}
+	}
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "\t") {
+			if inBlock {
+				add(line)
+			}
+			continue
+		}
+		inBlock = false
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = line[:idx]
+		}
+		ci := strings.Index(line, ":")
+		if ci < 0 {
+			continue
+		}
+		if strings.Contains(line[:ci], "=") {
+			continue // variable assignment line, not a rule
+		}
+		head := strings.TrimSpace(line[:ci])
+		names := strings.Fields(head)
+		matched := false
+		for _, n := range names {
+			if n == target {
+				matched = true
+			}
+		}
+		if !matched {
+			continue
+		}
+		inBlock = true
+		add(line)
+		// target-specific assignments: "tgt: VAR=v VAR2=v"
+		for _, m := range targetSpecificRe.FindAllStringSubmatch(line, -1) {
+			seen[m[1]] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for n := range seen {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// targetSpecificRe matches VAR=value assignments in a rule line after
+// the colon (target-specific variables).
+var targetSpecificRe = regexp.MustCompile(`:\s*([A-Za-z_][A-Za-z0-9_]*)\s*[:+?]?=`)

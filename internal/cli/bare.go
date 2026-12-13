@@ -17,7 +17,8 @@ import (
 // is, the two commands that matter, and the pointer to full help.
 const bareBrief = `away runs make targets while the machine is idle.
 
-  away add <dir> <target> [VAR=value ...]   schedule a target
+  away add <target> [VAR=value ...]   schedule a target (folder is the
+                                      current directory)
   away list [-v]                            show scheduled tasks
 
 run "away -h" for full help.`
@@ -38,35 +39,45 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		return ExitOK
 	}
 	fmt.Fprintln(out, "make targets in this folder that away can run:")
-	// Vars column (owner request, 2026-12-13): only `?=` assignments —
-	// the overridable knobs a scheduler would pass on the command line.
-	// Plain `:=`/`=` internals (SHELL, BIN_DIR, computed expansions)
-	// are noise and stay hidden. Text-only scan, so it sees only plain
-	// assignments in the Makefile set.
-	var parts []string
-	for _, v := range makefile.FileVars(wd) {
-		if v.Op != "?=" {
-			continue
-		}
-		val := v.Value
-		if len(val) > 20 {
-			val = val[:20] + "..."
-		}
-		parts = append(parts, v.Name+"="+val)
+	// Vars column (owner request, 2026-12-13): the `?=` knobs each
+	// target actually references (recipe or target-specific
+	// assignment), not file-wide overrides. Text-only scan.
+	fvars := makefile.FileVars(wd)
+	if len(fvars) == 0 {
+		return ExitOK
 	}
-	if len(parts) == 0 {
-		parts = []string{"-"}
+	knobs := map[string]makefile.FileVar{}
+	for _, v := range fvars {
+		if v.Op == "?=" {
+			knobs[v.Name] = v
+		}
 	}
-	col := "    vars: " + strings.Join(parts, " ")
+	// Column text per target; targets with no knobs get "-".
+	cols := make([]string, len(targets))
 	width := 0
-	for _, t := range targets {
-		if n := len("  away add . " + t); n > width {
+	for i, t := range targets {
+		var parts []string
+		for _, name := range makefile.TargetKnobs(wd, t) {
+			v, ok := knobs[name]
+			if !ok {
+				continue
+			}
+			val := v.Value
+			if len(val) > 20 {
+				val = val[:20] + "..."
+			}
+			parts = append(parts, name+"="+val)
+		}
+		if len(parts) == 0 {
+			parts = []string{"-"}
+		}
+		cols[i] = "    vars: " + strings.Join(parts, " ")
+		if n := len("  away add " + t); n > width {
 			width = n
 		}
 	}
-	for _, t := range targets {
-		line := "  away add . " + t
-		fmt.Fprintf(out, "%-*s%s\n", width, line, col)
+	for i, t := range targets {
+		fmt.Fprintf(out, "%-*s%s\n", width, "  away add "+t, cols[i])
 	}
 	return ExitOK
 }
