@@ -10,7 +10,7 @@ import (
 
 func TestBareListsCompatibleTargets(t *testing.T) {
 	dir := t.TempDir()
-	mk := "SHELL := bash\ninclude extra.mk\n\nbuild:\n\t@:\n\ntest: build\n\t@:\n"
+	mk := "SHELL := bash\nn ?= 200\ninclude extra.mk\n\nbuild:\n\t@:\n\ntest: build\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -25,10 +25,16 @@ func TestBareListsCompatibleTargets(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"away add . build", "away add . test", "away add . deploy",
-		"make targets in this folder",
+		"make targets in this folder", "vars: n=200",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	// The vars column is aligned: every one-liner line carries it.
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "away add . ") && !strings.Contains(line, "vars:") {
+			t.Errorf("one-liner without vars column: %q in:\n%s", line, got)
 		}
 	}
 	// The listed commands are one-liners: one add line per target, and

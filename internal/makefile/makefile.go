@@ -702,3 +702,52 @@ func ruleTargets(line string) []string {
 	}
 	return out
 }
+
+// FileVar is one variable assignment found by scanning the Makefile
+// text (bare-invocation vars column, owner 2026-12-13).
+type FileVar struct {
+	Name  string
+	Op    string // "?=", ":=", or "="
+	Value string // right-hand side, trimmed, comments stripped
+}
+
+// fileVarRe captures name, operator and value of a plain assignment.
+// += and != are skipped (appends and shell runs are not knobs), as are
+// define blocks.
+var fileVarRe = regexp.MustCompile(`^\s*(?:export\s+|override\s+)*([A-Za-z_][A-Za-z0-9_\-]*)\s*(\?=|:=|=)\s*(.*)$`)
+
+// FileVars scans the Makefile set in dir and returns the variable
+// assignments found there, first definition wins, sorted by name. It
+// is text-only (no make invocation, no include following — same
+// limitations as ScanFiles) so it is cheap enough for the bare listing.
+func FileVars(dir string) []FileVar {
+	seen := map[string]bool{}
+	var vars []FileVar
+	for _, name := range MakefileNames {
+		p := filepath.Join(dir, name)
+		data, err := os.ReadFile(p) //nolint:gosec // path is dir-joined from fixed names
+		if err != nil {
+			continue
+		}
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSuffix(raw, "\r")
+			if strings.HasPrefix(line, "\t") {
+				continue // recipe line
+			}
+			if idx := strings.Index(line, "#"); idx >= 0 {
+				line = line[:idx]
+			}
+			if defineRe.MatchString(line) {
+				continue
+			}
+			m := fileVarRe.FindStringSubmatch(line)
+			if m == nil || seen[m[1]] {
+				continue
+			}
+			seen[m[1]] = true
+			vars = append(vars, FileVar{Name: m[1], Op: m[2], Value: strings.TrimSpace(m[3])})
+		}
+	}
+	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
+	return vars
+}
