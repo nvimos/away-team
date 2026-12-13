@@ -131,6 +131,13 @@ func (s *Store) aliveFn(pid int, created int64) bool {
 	return pidAlive(pid, created)
 }
 
+// PIDAlive reports whether pid currently exists (created, when
+// non-zero, must match the process incarnation). It is the same probe
+// the stale-metadata reap uses; remove (D42) uses it to tell a live run
+// (refuse deletion, cancel instead) from a stale crash marker left by a
+// crash (removable with --running).
+func (s *Store) PIDAlive(pid int, created int64) bool { return s.aliveFn(pid, created) }
+
 func (s *Store) pid() int {
 	if s.PID != 0 {
 		return s.PID

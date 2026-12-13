@@ -67,6 +67,10 @@ type Config struct {
 	// Version is the binary version string (cmd/away injects it; empty
 	// falls back to VersionFallback for `away -V`/`--version`).
 	Version string
+	// Alive overrides the store's PID-liveness probe (tests). Nil uses
+	// the store default (internal/store pidAlive). Used by remove's
+	// live-run guard (D42).
+	Alive func(pid int, created int64) bool
 }
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -145,7 +149,7 @@ func openStore(cfg Config) (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &store.Store{Dir: dir, Logger: fileLogger(dir)}, nil
+	return &store.Store{Dir: dir, Logger: fileLogger(dir), Alive: cfg.Alive}, nil
 }
 
 // stateDir resolves the state directory (spec section 10:

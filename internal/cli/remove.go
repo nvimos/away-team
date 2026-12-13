@@ -1,7 +1,10 @@
 // remove (owner decision D40, 2026-12-12): delete job records from the
 // store — the opposite of add. Deletion is permanent: records vanish,
-// they are not moved to another state. A live run (running_since set)
-// must be cancelled first, never deleted.
+// they are not moved to another state. A live run (running_since set AND
+// run_pid alive) must be cancelled first, never deleted. D42
+// (2026-12-13) splits the active selector: --running targets active jobs
+// with the crash marker (for stale markers after a crash), --scheduled
+// active jobs without it; --active still means both.
 package cli
 
 import (
@@ -14,17 +17,22 @@ import (
 	"away/internal/pathutil"
 )
 
-const removeUsage = "away remove --rejected | --cancelled | --active | --all"
+const removeUsage = "away remove --rejected | --cancelled | --active | --running | --scheduled | --all"
 
 // runRemove implements `away remove`. Flags: --rejected, --cancelled,
-// --active, --all; several may combine, --all overrides the others.
-// With no state flag: usage error (exit 2) naming a required flag.
+// --active, --running, --scheduled, --all; several may combine, --all
+// overrides the others. --running selects active jobs with the
+// RunningSince crash marker; --scheduled active jobs without it;
+// --active both. With no state flag: usage error (exit 2) naming a
+// required flag.
 func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("remove", withHelp(args.Spec{
 		Longs: map[string]args.Arity{
 			"rejected":  args.NoArg,
 			"cancelled": args.NoArg,
 			"active":    args.NoArg,
+			"running":   args.NoArg,
+			"scheduled": args.NoArg,
 			"all":       args.NoArg,
 		},
 	}), argv, removeUsage, errw)
@@ -40,6 +48,7 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitUsage
 	}
 	all := res.Bool("all")
+	markerFlags := res.Bool("running") || res.Bool("scheduled")
 	states := map[job.State]bool{}
 	if res.Bool("rejected") {
 		states[job.StateRejected] = true
@@ -50,8 +59,8 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	if res.Bool("active") {
 		states[job.StateActive] = true
 	}
-	if !all && len(states) == 0 {
-		fmt.Fprintf(errw, "away remove: pick what to remove: --rejected, --cancelled, --active, or --all (removing active jobs must be deliberate)\n")
+	if !all && len(states) == 0 && !markerFlags {
+		fmt.Fprintf(errw, "away remove: pick what to remove: --rejected, --cancelled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
 		fmt.Fprintln(errw, "usage: "+removeUsage)
 		return ExitUsage
 	}
@@ -60,31 +69,43 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away remove: %v\n", err)
 		return ExitRejected
 	}
-	// Refuse live runs up front (exit 2, naming the id): a running job
-	// must be cancelled first, not deleted. A live run is an active job
-	// with the running_since crash marker still set (the frozen job
-	// contract has no separate running state). Only jobs the invocation
-	// would delete trigger the refusal.
 	jobs, lerr := st.Load()
 	if lerr != nil {
 		fmt.Fprintf(errw, "away remove: %v\n", lerr)
 		return ExitRejected
 	}
+	// --all overrides the individual state flags.
 	if all {
-		// --all overrides the individual state flags.
 		states = nil
 	}
-	for _, j := range jobs {
-		if j.RunningSince != nil && (all || states[j.State]) {
-			fmt.Fprintf(errw, "away remove: job %s is running (dir %s); cancel it first, then remove\n", j.ID, pathutil.ToReport(j.Dir))
-			return ExitUsage
-		}
-	}
+	// match selects what this invocation would delete.
 	match := func(j job.Job) bool {
 		if all {
 			return true
 		}
-		return states[j.State]
+		if states[j.State] {
+			return true
+		}
+		if j.State != job.StateActive {
+			return false
+		}
+		if res.Bool("running") {
+			return j.RunningSince != nil
+		}
+		if res.Bool("scheduled") {
+			return j.RunningSince == nil
+		}
+		return false
+	}
+	// Live-run guard (D40, refined by D42): a job whose RunPID is still
+	// alive is refused (exit 2, naming the id) — delete its record only
+	// after cancel. --running exists for the stale-marker case: a
+	// marker with a dead or gone PID (crash residue) is removable.
+	for _, j := range jobs {
+		if j.RunningSince != nil && match(j) && st.PIDAlive(j.RunPID, 0) {
+			fmt.Fprintf(errw, "away remove: job %s is running (dir %s); cancel it first, then remove (a stale marker after a crash can be cleared with --running)\n", j.ID, pathutil.ToReport(j.Dir))
+			return ExitUsage
+		}
 	}
 	removed, err := st.Delete(match)
 	if err != nil {
