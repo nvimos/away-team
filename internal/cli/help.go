@@ -87,7 +87,7 @@ var helpSections = []helpSection{
 	{
 		name: "state", title: "Checking state", from: helpBasic,
 		basic: `  away list                           all jobs, grouped by state
-  away logs <id>                      the last run's log
+  away logs <id>                      the newest run log
 `,
 		cmds: `  away list [-v|--verbose] [.] [<state>] [--json] [--logs]
   away status

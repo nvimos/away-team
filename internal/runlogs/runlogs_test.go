@@ -764,7 +764,7 @@ func TestListAbsentAndGuards(t *testing.T) {
 	if _, err := ListJob("", "98abb4"); err == nil {
 		t.Fatal("empty state dir must error")
 	}
-	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../outside"} {
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../outside", ".. ", "...", ". ", "abc.", "abc "} {
 		if _, err := ListJob(state, bad); err == nil {
 			t.Fatalf("job id %q must error", bad)
 		}

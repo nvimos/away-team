@@ -54,8 +54,9 @@ it is not this one.
   -l, --list         list the retained log files, newest first, as
                      "<filename>  <bytes>". With an id, that job's
                      files only; without one, every job directory
-                     under logs/ (removed jobs included), grouped
-                     under a bare job-id header. A known job with
+                     with logs under logs/ (removed jobs included),
+                     grouped under a bare job-id header (directories
+                     without logs are omitted). A known job with
                      no files says so (exit 0); an unknown id is
                      an error (exit 1). -l with --prune/--keep or
                      -N is a usage error (exit 2).

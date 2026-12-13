@@ -609,7 +609,12 @@ func ListJob(stateDir, jobID string) ([]File, error) {
 	if stateDir == "" {
 		return nil, fmt.Errorf("runlogs: empty state dir")
 	}
-	if jobID == "" || jobID == "." || jobID == ".." || strings.ContainsAny(jobID, `/\`) {
+	// Trailing dots/spaces are rejected too: Windows normalizes them
+	// away (".. " and "..." resolve to the logs dir itself), which
+	// would otherwise list loose files under logs/ as a job's logs.
+	if jobID == "" || jobID == "." || jobID == ".." ||
+		strings.ContainsAny(jobID, `/\`) ||
+		strings.TrimRight(jobID, ". ") != jobID {
 		return nil, fmt.Errorf("runlogs: invalid job id %q", jobID)
 	}
 	dir := filepath.Join(stateDir, "logs", jobID)
