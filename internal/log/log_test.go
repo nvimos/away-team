@@ -11,6 +11,11 @@ import (
 )
 
 func TestLogAppendsLocalOffsetLines(t *testing.T) {
+	// Pin the local zone so a non-zero offset is proven on any host
+	// (a UTC CI host would otherwise only ever exercise +00:00).
+	saved := time.Local
+	time.Local = time.FixedZone("TEST", 5*3600+1800)
+	t.Cleanup(func() { time.Local = saved })
 	dir := t.TempDir()
 	l := New(dir)
 	instant := time.Date(2026, 12, 12, 10, 0, 0, 123000000, time.UTC)
@@ -25,9 +30,9 @@ func TestLogAppendsLocalOffsetLines(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("got %d lines, want 2: %q", len(lines), data)
 	}
-	// Expected prefix computed from the injected instant via time.Local,
-	// not via the code under test: same instant, local rendering.
-	wantPrefix := instant.In(time.Local).Format("2006-01-02T15:04:05.000-07:00") + " tick_start jobs=2"
+	// Literal expected token: the injected UTC instant rendered in the
+	// pinned +05:30 local zone — not computed via the code under test.
+	wantPrefix := "2026-12-12T15:30:00.123+05:30 tick_start jobs=2"
 	if !strings.HasPrefix(lines[0], wantPrefix) {
 		t.Fatalf("line 0: %q, want prefix %q", lines[0], wantPrefix)
 	}
