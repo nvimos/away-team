@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"away/internal/job"
+	"away/internal/runlock"
 	"away/internal/store"
 )
 
@@ -137,6 +138,55 @@ func TestRunBackgroundConcurrentExactlyOne(t *testing.T) {
 		Args: []string{"run", added.ID}, BackgroundRun: spawn,
 	}); code != ExitRejected || spawns.Load() != 1 || !strings.Contains(out.String(), "busy") {
 		t.Fatalf("claimed folder: code %d, spawns %d, output %q; want busy refusal", code, spawns.Load(), out.String())
+	}
+}
+
+// TestRunBackgroundChildClearsClaim: the detached child (simulated:
+// the same foreground path with AWAY_RUN_CLAIM set, as the re-exec
+// passes it) acquires the folder lock, clears its parent's claim and
+// runs the job, instead of losing the probe-then-release race.
+func TestRunBackgroundChildClearsClaim(t *testing.T) {
+	t.Setenv("AWAY_RUN_CHILD", "")
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make not on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("work:\n\t@echo remaining work = no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: dir, Target: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var token string
+	var out bytes.Buffer
+	code := Main(Config{
+		StateDir: state, Stdout: &out, Stderr: &out, Args: []string{"run", added.ID},
+		BackgroundRun: func(string) (int, error) {
+			if cl, _ := runlock.Load(state, runlock.Name(dir)); cl != nil {
+				token = cl.Token
+			}
+			return 4242, nil
+		},
+	})
+	if code != ExitOK || token == "" {
+		t.Fatalf("background: code %d token %q output %q", code, token, out.String())
+	}
+	claimPath := runlock.Path(state, runlock.Name(dir))
+	if _, err := os.Stat(claimPath); err != nil {
+		t.Fatalf("claim after spawn: %v", err)
+	}
+	t.Setenv("AWAY_RUN_CHILD", "1")
+	t.Setenv("AWAY_RUN_CLAIM", token)
+	out.Reset()
+	code = Main(Config{StateDir: state, Stdout: &out, Stderr: &out, Args: []string{"run", added.ID, "--wait"}})
+	if code != ExitOK || !strings.Contains(out.String(), "ran "+added.ID+" done") {
+		t.Fatalf("child: code %d, output %q", code, out.String())
+	}
+	if _, err := os.Stat(claimPath); !os.IsNotExist(err) {
+		t.Fatalf("claim after child run: err %v, want gone", err)
 	}
 }
 
