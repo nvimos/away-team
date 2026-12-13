@@ -35,17 +35,32 @@ vet:
 clean:
 	@rm -f away$(GOEXE)
 
+# Real calls: one request of each agent's quota. only=<text> asks the agents
+# whose name contains text, dry=1 prints the names, wait=<seconds> per agent.
+.PHONY: agents-up
+agents-up: ## say hello to every agent on the roster, see who answers
+	@bash tool/agents-up.sh
+
 # ---- away resume contract (openspec: away-agent-tasks) ----
 # required by away: away-resume, away-remaining
 # away runs these from sh, also when the rest of the Makefile uses bash
 away-resume away-remaining: SHELL := sh
 away-resume away-remaining: .SHELLFLAGS := -c
 
-# which agent does the work (away add away-resume agent=vibe)
-agent ?= vibe
+# which agent does the work (away add away-resume agent=opencode)
+agent ?= opencode
+# model for opencode (away add away-resume model=<provider>/<model>)
+model ?= opencode/muse-ember-1.1-free
 prompt = $$(cat away-prompt.md)
 
-cmd_vibe = vibe -p "$(prompt)" --trust
+cmd_opencode = opencode run -m "$(model)" "$(prompt)"
+# cmd_vibe = vibe -p "$(prompt)" --trust
+
+# loud guard: a typo'd agent= (empty cmd_ expansion) must error at
+# parse time, not silently run nothing
+ifeq ($(strip $(cmd_$(agent))),)
+$(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=opencode)
+endif
 
 .PHONY: away-resume away-remaining
 # dry=1 (or wet unset) prints what would run — the agent command and the
@@ -53,10 +68,10 @@ cmd_vibe = vibe -p "$(prompt)" --trust
 # wet=1 works the agent.
 away-resume: ## one agent work session
 	@if [ "$(wet)" != "1" ]; then \
-	  echo "DRY (use wet=1 to run): $(cmd_vibe)"; \
+	  echo "DRY (use wet=1 to run): $(cmd_$(agent))"; \
 	  echo "--- prompt ---"; cat away-prompt.md; \
 	else \
-	  ($(cmd_vibe) || true)  # agent exit never fails the session; \
+	  ($(cmd_$(agent)) || true)  # agent exit never fails the session; \
 	fi
 	@$(MAKE) -s away-remaining
 
