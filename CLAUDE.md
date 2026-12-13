@@ -39,6 +39,13 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Reviews (prompt + final message) are archived under `.prompts/` per the
   prompt archive rule.
 
+## Tasks and proposals (owner, 2026-12-13)
+
+- Mixing Backlog.md tasks and OpenSpec is fine; what matters is that ops finds
+  both. They live in `../nvimos-meta` (`backlog/tasks/`, `openspec/changes/`).
+- Anything new, including something added to an existing proposal, gets its own
+  Backlog.md task (label `project:away`) that names its change.
+
 ## away-tasks.md upkeep (owner, 2026-12-13)
 
 - When a proposal is APPROVED, its unfinished work is added to
