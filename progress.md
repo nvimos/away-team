@@ -152,6 +152,12 @@ before stage 1. Sonnet's are D25–D28.
 | D26 | Killed-for-cap runs are stall-neutral (D1), so a job that always hits the cap repeats forever (Sonnet must-fix 3; also its spec-review point 4) | Add `consecutive_timeouts`; at N (suggest 3) → `stalled` with reason `cap-loop`. PM to confirm N at freeze |
 | D27 | Status-line example computes `PENDING` before the recipe runs, so `count=` is stale after real work (Sonnet must-fix 4, tested) | Canonical pattern recomputes the count **after** the work, in both DRY and real branches |
 | D28 | `omitempty` on `time.Time` is a no-op; Go 1.23 → use `*time.Time` (Sonnet should-fix) | Fix in the frozen `internal/job` contract |
+| D44 | Owner (2026-12-13): a job must be runnable on demand by id | `away run <id>`, spec §3: foreground, no idle or battery gate, takes the `tick-all` lock. Merged in `71842ea` |
+
+Open after D44:
+- `TestRoutingSubcommands/empty` fails on `main`: it expects a bare `away` to exit 2, but `f4ffee4` makes it exit 0.
+- `away contract` and `away completion` are proposals only (`nvimos-meta/openspec/changes/away-agent-tasks`, `away-completion`).
+- Branch `PR-run-command` and worktree `../nvimos-away-team-run` are merged and can be removed.
 
 ---
 
@@ -330,3 +336,4 @@ the PM's call once single-PM ownership is picked.
 | 2026-12-13 ~02:30 | states builder (D42) — final | process-7159fa2b8f53-f343434693643ae904b7cebf | **done** — 3 commits (a07d30f…a8f5c01): running/scheduled display groups from the RunningSince marker, remove --running/--scheduled, PIDAlive store wrapper, live-PID refusal refined. Deviations: store touched (one wrapper), Config.Alive test seam, guard widened to live-PID-only. |
 | 2026-12-13 ~02:35 | listv builder (D43) — final | process-7159fa2b8f53-79d1bcb67840ee96f725649e | **done** — 2 commits (d37aa29, 57b46fc): internal/log/parse.go read-only run stats from rotated logs, listv.go verbose block + JSON derived fields, -v/--verbose flag. Deviation: remaining-movement kept add-only (polling at list time is not cheap); remaining_polling_rule boolean always present in JSON. |
 | 2026-12-13 ~03:00 | PM merge + fix | PM | — | merged PR-states + PR-listv (one list.go/usage.go conflict resolved combining both lanes). Merge found a real D42 bug: the `active` filter skipped nothing (states smoke missed it — only active jobs in its store); fixed (filter shows running+scheduled only). listv tests updated to new groups. Full cli+log suites green; installed v1.0.0-dev. Prompt-archive rule added to CLAUDE.md; both spawns archived under .prompts/. |
+| 2026-12-13 | run command (D44) and build-fakemake-once | claude-code, built directly (not delegated, no cross-model review, no prompt archive) | — | **done** — 2 commits (5db6827, d1339e6), merged 71842ea, installed. All packages pass except `TestRoutingSubcommands/empty`. |
