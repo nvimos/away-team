@@ -29,10 +29,21 @@ deletes or rewrites other boxes.
       with a clear message when elevation is declined.
   Done when: `away enable` succeeds on a non-admin shell or prints an
   actionable message; test covered.
-- [ ] Review the agent-harness proposal (openspec:
+- [x] Review the agent-harness proposal (openspec:
       nvimos-meta/openspec/changes/agent-harness) with a fresh agent.
   Done when: review archived in .prompts/, points folded in or marked
       OPEN-DISAGREEMENT.
+  Done (2026-12-13): review by opencode/muse-ember-1.1-free archived as
+      .prompts/2026-12-13-1408-agentreview-muse-agent-harness.md, VERDICT
+      revise-first with 6 blockers + 5 shoulds; all folded into the
+      proposal (signal/claim semantics, away contract, per-step entry/exit,
+      run-file schema, roster seam, v1 scope, acceptance tests), two owner
+      calls left as OPEN-DISAGREEMENT:
+  > QUESTION FOR OWNER: (1) per-run cap — raise away's 20m cap for harness
+  > jobs, or split build/review/fix across jobs? (2) quota-dead runner —
+  > fail the iteration or substitute another roster member? Proposal is
+  > committed in nvimos-meta; see that repo's
+  > openspec/changes/agent-harness/proposal.md.
 - [ ] Cross-model review of the commits built without one: D44 run command
       (5db6827, d1339e6) and the D45-D51 session (progress.md section 4).
   Done when: review.<lane>.<model>.md written; blockers fixed or added here
