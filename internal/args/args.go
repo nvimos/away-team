@@ -123,13 +123,20 @@ func (r *Result) Value(name string) (string, bool) {
 func (r *Result) Help() bool { return r.Bool("help") }
 
 // ParseError describes a rejected option. Option is the offending
-// spelling as the user wrote it (e.g. `--wat` or `-x`).
+// spelling as the user wrote it (e.g. `--wat` or `-x`). For an
+// ambiguous prefix, Candidates holds the matches (always two or more)
+// and Reason is empty.
 type ParseError struct {
-	Option string
-	Reason string
+	Option     string
+	Reason     string
+	Candidates []string
 }
 
 func (e *ParseError) Error() string {
+	if len(e.Candidates) > 1 {
+		return fmt.Sprintf("ambiguous flag %q, could be: %s",
+			e.Option, strings.Join(e.Candidates, ", "))
+	}
 	return fmt.Sprintf("%s: %s", e.Option, e.Reason)
 }
 
@@ -197,8 +204,11 @@ func (s Spec) parseLong(body string, args []string, i int, res *Result) (int, er
 	if idx := strings.Index(body, "="); idx >= 0 {
 		name, value, hasValue = body[:idx], body[idx+1:], true
 	}
-	ar, canon, negated, ok := s.longArity(name)
+	ar, canon, negated, ok, cands := s.resolveLong(name)
 	if !ok {
+		if len(cands) > 1 {
+			return 0, ambiguousFlag("--"+name, cands)
+		}
 		return 0, unknown("--" + name)
 	}
 	opt := Opt{Name: canon, Long: canon, Negated: negated}
@@ -226,10 +236,12 @@ func (s Spec) parseLong(body string, args []string, i int, res *Result) (int, er
 // the next argv element when it ends the bundle (`-j 5`).
 func (s Spec) parseShort(bundle string, args []string, i int, res *Result) (int, error) {
 	for j := 0; j < len(bundle); j++ {
-		c := bundle[j]
-		ar, ok := s.Shorts[c]
+		ar, c, ok, cands := s.resolveShort(bundle[j])
 		if !ok {
-			return 0, unknown("-" + string(c))
+			if len(cands) > 1 {
+				return 0, ambiguousFlag("-"+string(bundle[j]), dashedCandidates(cands))
+			}
+			return 0, unknown("-" + string(bundle[j]))
 		}
 		name := string(c)
 		if ln, ok := s.ShortLong[c]; ok {

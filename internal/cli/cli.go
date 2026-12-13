@@ -23,7 +23,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
+	"away/internal/args"
 	"away/internal/job"
 	"away/internal/log"
 	"away/internal/store"
@@ -44,6 +46,16 @@ var subcommands = map[string]bool{
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "logs": true, "tick-all": true, "remove": true,
 	"run": true,
+}
+
+// subcommandOrder is the spec section 3 declaration order (it matches
+// the help output's grouping): the display order for prefix-matching
+// candidates and for `away help <prefix>` resolution. `help` sits with
+// the global synonyms at the end.
+var subcommandOrder = []string{
+	"add", "resume", "prune", "list", "status", "logs",
+	"run", "cancel", "remove", "stop", "enable", "disable",
+	"tick-all", "help",
 }
 
 // Config carries the injectable seams for tests. The zero value is the
@@ -72,6 +84,9 @@ type Config struct {
 	// the store default (internal/store pidAlive). Used by remove's
 	// live-run guard (D42).
 	Alive func(pid int, created int64) bool
+	// BackgroundRun overrides the detached re-exec for `away run`
+	// (tests). Nil spawns the real child; the return is the child pid.
+	BackgroundRun func(id string) (pid int, err error)
 }
 
 // Main runs one CLI invocation and returns the process exit code.
@@ -105,14 +120,29 @@ func Main(cfg Config) int {
 			return runBare(cfg, out, errw)
 		}
 	}
-	// Global synonyms (owner request, 2026-12-12): -h/--help/help print
-	// the same help and exit 0; -V/--version print the version line.
-	switch cmd := cfg.Args[0]; cmd {
-	case "help", "-h", "--help":
-		printHelp(out)
-		return ExitOK
-	case "-V", "--version":
-		printVersion(out, cfg.Version)
+	// Prefix matching at the command position (openspec:
+	// away-prefix-matching): an exact or unique case-insensitive prefix
+	// routes to its subcommand; an ambiguous prefix refuses with the
+	// candidates in declaration order and runs nothing. A prefix that
+	// matches nothing falls through to `add` below (bare make target).
+	if resolved, cands, ok := args.ResolveCommand(cfg.Args[0], subcommandOrder); ok {
+		if resolved == "help" {
+			return runHelpCommand(cfg, out, errw)
+		}
+		cfg.Args = append([]string{resolved}, cfg.Args[1:]...)
+	} else if len(cands) > 1 {
+		fmt.Fprintf(errw, "away: ambiguous command %q, could be: %s\n",
+			cfg.Args[0], strings.Join(cands, ", "))
+		return ExitUsage
+	} else if syn := versionSynonym(cfg.Args[0]); syn != "" {
+		// Version-synonym exception (rule 7): the global help and
+		// version synonyms never fall through to add; a prefix of
+		// either resolves (`away v`, `away -ver`).
+		if syn == "help" {
+			printHelp(out)
+		} else {
+			printVersion(out, cfg.Version)
+		}
 		return ExitOK
 	}
 	cmd := cfg.Args[0]

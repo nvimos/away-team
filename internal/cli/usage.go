@@ -6,6 +6,9 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
+
+	"away/internal/args"
 )
 
 // VersionFallback is the version used when the binary was built without
@@ -79,4 +82,52 @@ every command accepts it.
                 remove tasks in those terminal states; --all covers
                 every state.
 `,
+}
+
+// versionSynonym matches a command-position argument against the global
+// help/version synonyms, ignoring leading dashes and case (rule 7 of
+// the prefix proposal): a case-insensitive prefix of either synonym
+// resolves; "" when nothing matches, else "help" or "version".
+func versionSynonym(arg string) string {
+	switch norm := strings.ToLower(strings.TrimLeft(arg, "-")); {
+	case norm == "":
+		return ""
+	case strings.HasPrefix("help", norm):
+		return "help"
+	case strings.HasPrefix("version", norm):
+		return "version"
+	}
+	return ""
+}
+
+// runHelpCommand implements `away help [prefix]`: no argument prints the
+// main help; an argument resolves per the command prefix rules and
+// prints that command's detailed help ("no more help" when the command
+// has none). Ambiguous prefixes refuse with candidates, exit 2.
+func runHelpCommand(cfg Config, out, errw io.Writer) int {
+	rest := cfg.Args[1:]
+	if len(rest) == 0 {
+		printHelp(out)
+		return ExitOK
+	}
+	resolved, cands, ok := args.ResolveCommand(rest[0], subcommandOrder)
+	if !ok && len(cands) > 1 {
+		fmt.Fprintf(errw, "away: ambiguous command %q, could be: %s\n",
+			rest[0], strings.Join(cands, ", "))
+		return ExitUsage
+	}
+	if !ok {
+		fmt.Fprintf(out, "no more help for %q (see away -h for the general help)\n", rest[0])
+		return ExitOK
+	}
+	if resolved == "help" {
+		printHelp(out)
+		return ExitOK
+	}
+	if txt, ok := commandHelp[resolved]; ok {
+		fmt.Fprint(out, txt)
+	} else {
+		fmt.Fprintf(out, "no more help for %q (see away -h for the general help)\n", resolved)
+	}
+	return ExitOK
 }
