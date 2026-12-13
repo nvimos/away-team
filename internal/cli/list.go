@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,7 +49,19 @@ var displayGroups = []displayGroup{
 	{name: "rejected", state: job.StateRejected},
 }
 
-const listUsage = "away list [-v|--verbose] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]"
+const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]"
+
+// jobsInDir keeps the jobs whose folder is exactly dir (no subfolders),
+// compared as Windows paths. The result is never nil, so --json prints [].
+func jobsInDir(jobs []job.Job, dir string) []job.Job {
+	here := []job.Job{}
+	for _, j := range jobs {
+		if pathutil.EqualFold(filepath.Clean(j.Dir), filepath.Clean(dir)) {
+			here = append(here, j)
+		}
+	}
+	return here
+}
 
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
@@ -65,13 +79,17 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	jsonOut := res.Bool("json")
 	verbose := res.Bool("verbose")
 	var filter string
-	switch len(res.Args) {
-	case 0:
-	case 1:
-		filter = res.Args[0]
-	default:
-		fmt.Fprintln(errw, "usage: "+listUsage)
-		return ExitUsage
+	here := false
+	for _, a := range res.Args {
+		switch {
+		case a == "." && !here:
+			here = true
+		case a != "." && filter == "":
+			filter = a
+		default:
+			fmt.Fprintln(errw, "usage: "+listUsage)
+			return ExitUsage
+		}
 	}
 	st, err := openStore(cfg)
 	if err != nil {
@@ -82,6 +100,14 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	if err != nil {
 		fmt.Fprintf(errw, "away list: %v\n", err)
 		return ExitRejected
+	}
+	if here {
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(errw, "away list: %v\n", err)
+			return ExitRejected
+		}
+		jobs = jobsInDir(jobs, wd)
 	}
 	if jsonOut {
 		enc := json.NewEncoder(out)
@@ -109,7 +135,11 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitUsage
 	}
 	if len(jobs) == 0 {
-		fmt.Fprintln(out, "no jobs")
+		if here {
+			fmt.Fprintln(out, "no jobs in this folder")
+		} else {
+			fmt.Fprintln(out, "no jobs")
+		}
 		return ExitOK
 	}
 	shown := 0
