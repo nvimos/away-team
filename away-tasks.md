@@ -57,10 +57,12 @@ deletes or rewrites other boxes.
   Done (review.r2.vibe.md, approve-with-comments; fixes c3feea5; merge on
   main): 2 should-fixes (folded-dir guard, store-load errors reject) +
   3 nits fixed on the branch; full go test ./... green.
-- [ ] Implement `away contract` command (openspec: .../away-agent-tasks/
+- [x] Implement `away contract` command (openspec: .../away-agent-tasks/
       proposal.md; lane R1 part not yet built).
   Done when: command prints the three labelled template parts with the
   `|| true` tolerance and guard comments; tests pin the template bytes.
+  Done (957d14e): internal/cli/contract.go; template bytes pinned by
+  contract_test.go; routing, prefix matching, help entries covered.
 - [ ] Resumable-agent parameters: model/effort/max-runtime in the template
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
