@@ -95,6 +95,16 @@ func Main(cfg Config) int {
 		// help. Full help stays at -h.
 		return runBare(cfg, out, errw)
 	}
+	// Make-program prefix (owner request, 2026-12-13): `away make
+	// <target> ...` and `away gmake <target> ...` drop the leading make
+	// program name and route the rest as if it were typed directly, so
+	// pasted make invocations schedule without hand-editing.
+	if a := cfg.Args[0]; a == "make" || a == "gmake" {
+		cfg.Args = cfg.Args[1:]
+		if len(cfg.Args) == 0 {
+			return runBare(cfg, out, errw)
+		}
+	}
 	// Global synonyms (owner request, 2026-12-12): -h/--help/help print
 	// the same help and exit 0; -V/--version print the version line.
 	switch cmd := cfg.Args[0]; cmd {

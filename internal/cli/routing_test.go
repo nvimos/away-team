@@ -117,3 +117,49 @@ func TestBareTargetIsAdd(t *testing.T) {
 		t.Fatalf("stderr = %q, want an add rejection", errw.String())
 	}
 }
+
+// TestMakePrefixStripped (owner request, 2026-12-13): `away make <target>`
+// and `away gmake <target>` drop the leading make program name and route
+// the rest as if typed directly. Observable via the add rejection path:
+// without the strip, "make" itself would be taken as the target name.
+func TestMakePrefixStripped(t *testing.T) {
+	for _, prefix := range []string{"make", "gmake"} {
+		// Version line passes through the strip.
+		cfg := Config{Args: []string{prefix, "-V"}, StateDir: t.TempDir()}
+		var out, errw bytes.Buffer
+		cfg.Stdout, cfg.Stderr = &out, &errw
+		if got := Main(cfg); got != ExitOK || !strings.Contains(out.String(), "away") {
+			t.Fatalf("%s -V: exit %d, stdout %q; want the version line", prefix, got, out.String())
+		}
+		// The strip reaches subcommand routing: `away make list` is the
+		// list command, not an add of a target named "list".
+		cfg = Config{Args: []string{prefix, "list"}, StateDir: t.TempDir(), Scheduler: stubScheduler{}}
+		out, errw = bytes.Buffer{}, bytes.Buffer{}
+		cfg.Stdout, cfg.Stderr = &out, &errw
+		if got := Main(cfg); got != ExitOK {
+			t.Fatalf("%s list: exit %d, want %d (stderr: %s)", prefix, got, ExitOK, errw.String())
+		}
+		if out.String() == "" {
+			t.Fatalf("%s list: empty stdout, want list output", prefix)
+		}
+		// Bare `away make` falls through to the bare invocation (brief
+		// help here, since the temp cwd has no Makefile).
+		cfg = Config{Args: []string{prefix}, StateDir: t.TempDir()}
+		out, errw = bytes.Buffer{}, bytes.Buffer{}
+		cfg.Stdout, cfg.Stderr = &out, &errw
+		if got := Main(cfg); got != ExitOK {
+			t.Fatalf("%s alone: exit %d, want %d (stderr: %s)", prefix, got, ExitOK, errw.String())
+		}
+	}
+	// `away add make foo` must keep "make" as a positional: the subcommand
+	// form is untouched by the strip.
+	cfg := Config{Args: []string{"add", "make", "X=1"}, StateDir: t.TempDir()}
+	var out, errw bytes.Buffer
+	cfg.Stdout, cfg.Stderr = &out, &errw
+	if got := Main(cfg); got != ExitRejected {
+		t.Fatalf("add make: exit %d, want %d", got, ExitRejected)
+	}
+	// (The folder check rejects first in this Makefile-less package dir,
+	// so only the exit code is observable here; the point is that the
+	// subcommand form routes to add, untouched by the strip.)
+}

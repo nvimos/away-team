@@ -100,6 +100,7 @@ List output format (owner, 2026-12-13):
 
 Rules:
 - The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `logs`, `tick-all`, `remove`, `run`. Otherwise it is a make target and away treats the invocation as `add`.
+- Make-program prefix (owner, 2026-12-13): a leading `make` or `gmake` first argument is stripped and the rest routed as if typed directly, so `away make away-resume wet=1` and `away gmake list` work. Only a literal first argument is stripped; `away add make foo` keeps `make` as a positional. Bare `away make` falls through to the bare-invocation behaviour.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C).
 
 `away run <id>` runs one `active` or `blocked` job now, in the foreground (owner, 2026-12-13):
