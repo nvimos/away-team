@@ -3,6 +3,11 @@
 Owner-visible leftover work. `make away-remaining` counts the unchecked
 boxes; `make away-resume` (agent=vibe) works through them one at a time.
 
+Who updates this file: the owner or the PM adds tasks; the resume agent is
+the only one who ticks a box off, after the task is tested and committed —
+the tick is what makes `away-remaining` report progress. The agent never
+deletes or rewrites other boxes.
+
 - [ ] Spec amendments owed (away-spec.md is PM-owned): section 3 needs the
       GNU option semantics paragraph (bundling, `--no-`, `--`, exit 2),
       `remove` in the command list, and section 6.1 needs the D38
