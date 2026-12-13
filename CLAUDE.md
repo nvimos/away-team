@@ -14,6 +14,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   prefix, e.g. `opencode/muse-ember-1.1-free`).
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
+- **Prompt archive rule (owner, 2026-12-13):** every agent's task prompt is kept
+  in the repo at `.prompts/<ymd>-<builder-agent>-<task>.md`, with the agent's
+  final message/response/summary appended in a separate section (after
+  completion). One file per spawn; PM writes the file, agents never do.
 
 ## Hard rules for spawned agents (put these in every prompt)
 
