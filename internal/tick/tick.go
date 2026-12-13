@@ -239,6 +239,13 @@ type Options struct {
 	// reachability make check and the production runner's tool
 	// resolution. Nil = no config tier.
 	ToolConfig map[string][]string
+	// ToolLookup resolves a tool ("make", "sh") to an executable path
+	// for run-log header provenance only (TASK-331); nil means
+	// toolpaths.Lookup against ToolConfig and the process
+	// environment — the same resolution the runner uses for make.
+	// Tests inject a fake so header assertions need no real tools.
+	// A miss ("") records an omitted field, never a failed run.
+	ToolLookup func(tool string) string
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -666,6 +673,18 @@ func shortHash(h string) string {
 	return h
 }
 
+// lookupTool resolves tool for run-log header provenance: the
+// injected ToolLookup seam when given, else the shared toolpaths
+// resolution (ToolConfig tier 1, then PATH, then built-ins) against
+// the process environment the run itself uses. Best-effort: a miss
+// returns "" and the header simply omits the field.
+func (o Options) lookupTool(tool string) string {
+	if o.ToolLookup != nil {
+		return o.ToolLookup(tool)
+	}
+	return toolpaths.Lookup(tool, o.ToolConfig, nil)
+}
+
 // startRunLog opens the run's log file (header on disk before make
 // starts) under the store's state dir. The writer receives the combined
 // output through the runner's sink; the log path stored in last_run_log
@@ -673,6 +692,11 @@ func shortHash(h string) string {
 func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, error) {
 	argv := []string{"make", j.Target}
 	argv = append(argv, runner.SortedVars(j.Vars)...)
+	// Resolved tool provenance actually used for this run (TASK-331),
+	// slash-separated like the other rendered paths. The job record
+	// carries no make path (EnvRef is an unpopulated sidecar
+	// reference, not a path), so both tools come from the same
+	// resolution the runner applies; a miss omits the field.
 	h := runlogs.Header{
 		Job:    j.ID,
 		Target: j.Target,
@@ -681,7 +705,8 @@ func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, err
 		Argv:   argv,
 		PID:    os.Getpid(),
 		Away:   opts.Away,
-		Path:   os.Getenv("PATH"),
+		Make:   filepath.ToSlash(opts.lookupTool("make")),
+		Sh:     filepath.ToSlash(opts.lookupTool("sh")),
 	}
 	w, _, err := runlogs.Start(opts.Store.Dir, h, runlogs.StartOpts{Now: func() time.Time { return start }})
 	return w, err

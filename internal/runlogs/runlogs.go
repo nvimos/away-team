@@ -40,6 +40,10 @@ const (
 var nameRe = regexp.MustCompile(`^\d{8}T\d{6}\.\d{3}Z(-\d+)?\.log$`)
 
 // Header is the fixed header record (one JSON object, frozen field order).
+// Make and Sh are the resolved tool paths actually used for the run
+// (slash-separated, omitted when unresolved); nothing from the
+// environment is recorded. Old logs' "path" field is never read back:
+// the logs command streams the file unchanged.
 type Header struct {
 	Job    string            `json:"job"`
 	Target string            `json:"target"`
@@ -49,7 +53,8 @@ type Header struct {
 	Start  string            `json:"start"`
 	PID    int               `json:"pid"`
 	Away   string            `json:"away"`
-	Path   string            `json:"path"` // the parent PATH; nothing else from the environment
+	Make   string            `json:"make,omitempty"` // resolved make executable used; empty = unresolved
+	Sh     string            `json:"sh,omitempty"`   // resolved sh executable used; empty = unresolved
 }
 
 // Outcome is the fixed footer record (one JSON object, frozen field order).
@@ -140,9 +145,10 @@ func Start(stateDir string, h Header, opts StartOpts) (*Writer, string, error) {
 	}
 	start := opts.now()
 	h.Start = start.Format("20060102T150405.000Z")
-	if h.Path == "" {
-		h.Path = os.Getenv("PATH")
-	}
+	// Tool provenance renders slash-separated; an empty Make/Sh simply
+	// stays absent (omitempty) — never filled from the environment.
+	h.Make = filepath.ToSlash(h.Make)
+	h.Sh = filepath.ToSlash(h.Sh)
 
 	dir := filepath.Join(stateDir, "logs", h.Job)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

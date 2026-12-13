@@ -107,6 +107,37 @@ func TestBuiltinKnownLocations(t *testing.T) {
 	}
 }
 
+func TestGitRelativeBeatsBuiltins(t *testing.T) {
+	// PATH has Git's cmd folder (git.exe) but no sh.exe; the sh next
+	// to that Git (../usr/bin) must win over the ProgramFiles builtin,
+	// matching the runner's withPOSIXShell candidates.
+	r := fakeResolver(
+		[]string{
+			`C:\tools\Shuttlecraft\cmd\git.exe`,
+			`C:\tools\Shuttlecraft\usr\bin\sh.exe`,
+			`C:\Program Files\Git\usr\bin\sh.exe`,
+		},
+		[]string{`PATH=C:\tools\Shuttlecraft\cmd`, `ProgramFiles=C:\Program Files`},
+		nil,
+	)
+	if got := r.Lookup("sh"); got != `C:\tools\Shuttlecraft\usr\bin\sh.exe` {
+		t.Fatalf("Lookup(sh) = %q, want the git-relative Shuttlecraft sh", got)
+	}
+	// mingw64 shape: git.exe in <root>\mingw64\bin → <root>\usr\bin.
+	r2 := fakeResolver(
+		[]string{
+			`C:\tools\Git\mingw64\bin\git.exe`,
+			`C:\tools\Git\usr\bin\sh.exe`,
+			`C:\Program Files\Git\usr\bin\sh.exe`,
+		},
+		[]string{`PATH=C:\tools\Git\mingw64\bin`, `ProgramFiles=C:\Program Files`},
+		nil,
+	)
+	if got := r2.Lookup("sh"); got != `C:\tools\Git\usr\bin\sh.exe` {
+		t.Fatalf("Lookup(sh) mingw64 = %q, want the git-relative sh", got)
+	}
+}
+
 func TestNoHitReturnsEmpty(t *testing.T) {
 	r := fakeResolver(nil, []string{`PATH=C:\nowhere`, `ProgramFiles=C:\Program Files`}, nil)
 	if got := r.Lookup("sh"); got != "" {
