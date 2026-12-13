@@ -46,14 +46,13 @@ func TestCompletionPrintsOnly(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
-	code, out, errw := runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: strings.NewReader("")})
+	code, _, errw := runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: strings.NewReader("")})
 	if code != ExitRejected {
 		t.Fatalf("-i over a non-TTY stdin should refuse, got %d (stderr: %s)", code, errw)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".profile.d")); !os.IsNotExist(err) {
 		t.Fatalf("install must not create anything without confirmation: %v", err)
 	}
-	_ = out
 }
 
 // TestCompletionShellSpecific pins: bash and zsh get the shared .sh script
@@ -121,9 +120,10 @@ func TestDetectShellEnvFirst(t *testing.T) {
 		{[]string{"PSModulePath=x", "BASH_VERSION=x"}, "bash"},
 	}
 	for _, c := range cases {
-		os.Unsetenv("BASH_VERSION")
-		os.Unsetenv("ZSH_VERSION")
-		os.Unsetenv("PSModulePath")
+		// Empty values read back as unset (Getenv == "").
+		t.Setenv("BASH_VERSION", "")
+		t.Setenv("ZSH_VERSION", "")
+		t.Setenv("PSModulePath", "")
 		for _, kv := range c.env {
 			k, v, _ := strings.Cut(kv, "=")
 			t.Setenv(k, v)
@@ -132,9 +132,49 @@ func TestDetectShellEnvFirst(t *testing.T) {
 			t.Fatalf("detect with %v = %q, want %q", c.env, got, c.want)
 		}
 	}
-	os.Unsetenv("BASH_VERSION")
-	os.Unsetenv("ZSH_VERSION")
-	os.Unsetenv("PSModulePath")
+	t.Setenv("BASH_VERSION", "")
+	t.Setenv("ZSH_VERSION", "")
+	t.Setenv("PSModulePath", "")
+}
+
+// TestDetectShellAncestryPinned pins the ancestry walk (review
+// reconciliation P4): max 4 hops; bash/zsh return; pwsh/powershell map to
+// pwsh; sh and make (and other non-shells) are walked through; a chain
+// with no shell within 4 hops yields "".
+func TestDetectShellAncestryPinned(t *testing.T) {
+	orig := processInfo
+	defer func() { processInfo = orig }()
+	type hop struct{ name, ppid string }
+	cases := []struct {
+		name string
+		hops []hop
+		want string
+	}{
+		{"bash at hop 1", []hop{{"bash", "1"}}, "bash"},
+		{"zsh at hop 1", []hop{{"zsh", "1"}}, "zsh"},
+		{"pwsh.exe maps to pwsh", []hop{{"pwsh.exe", "1"}}, "pwsh"},
+		{"powershell.exe maps to pwsh", []hop{{"powershell.exe", "1"}}, "pwsh"},
+		{"make launchers are walked through", []hop{{"make", "2"}, {"make", "3"}, {"make", "4"}, {"bash", "1"}}, "bash"},
+		{"sh is walked through", []hop{{"sh", "2"}, {"zsh", "1"}}, "zsh"},
+		{"a shell at hop 4 is found", []hop{{"make", "2"}, {"make", "3"}, {"make", "4"}, {"pwsh", "1"}}, "pwsh"},
+		{"hop 5 exceeds the depth", []hop{{"make", "2"}, {"make", "3"}, {"make", "4"}, {"make", "5"}, {"bash", "1"}}, ""},
+		{"chain ends without a shell", []hop{{"make", "0"}}, ""},
+		{"vanishing process ends the chain", []hop{}, ""},
+	}
+	for _, c := range cases {
+		i := 0
+		processInfo = func(string) (string, string) {
+			if i >= len(c.hops) {
+				return "", ""
+			}
+			h := c.hops[i]
+			i++
+			return h.name, h.ppid
+		}
+		if got := detectShellAncestry(); got != c.want {
+			t.Fatalf("%s: ancestry = %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 // TestInstallFlow drives the -i confirmations over a pipe (the stdinIsTTY
@@ -146,23 +186,24 @@ func TestInstallFlow(t *testing.T) {
 	stdinIsTTY = func(r io.Reader) bool { return true }
 	defer func() { stdinIsTTY = origTTY }()
 
-	// 1. Non-TTY stdin (no -y): refuses without creating anything.
+	// 1. Empty stdin (no -y): declined — spec P2: exit 0 with a
+	//    "not written" message, and nothing is created.
 	home := t.TempDir()
 	home = setTestHome(t, home)
 	in := strings.NewReader("")
 	code, _, errw := runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: in})
-	if code != ExitRejected {
-		t.Fatalf("no-answer stdin = %d, want 1 (stderr: %s)", code, errw)
+	if code != ExitOK {
+		t.Fatalf("declined create = %d, want 0 (stderr: %s)", code, errw)
 	}
-	if code != ExitRejected {
-		t.Fatalf("empty stdin = %d, want 1 (stderr: %s)", code, errw)
+	if !strings.Contains(errw, "nothing written") {
+		t.Fatalf("declined install must print a not-written message: %s", errw)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".profile.d")); !os.IsNotExist(err) {
 		t.Fatalf("declined install must not create the folder: %v", err)
 	}
 
 	// 2. Two confirmations (folder + file), then installed, with the
-	//    printed load line naming the file.
+	//    printed load line naming the file actually written.
 	in = strings.NewReader("y\ny\n")
 	code, out, errw := runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: in})
 	if code != ExitOK {
@@ -171,8 +212,8 @@ func TestInstallFlow(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".profile.d", "completion-away-team.sh")); err != nil {
 		t.Fatalf("script not installed: %v", err)
 	}
-	if !strings.Contains(out, "source ~/.profile.d/completion-away-team.sh") {
-		t.Fatalf("install must print the load line, got: %s", out)
+	if want := "source " + filepath.ToSlash(filepath.Join(home, ".profile.d", "completion-away-team.sh")); !strings.Contains(out, want) {
+		t.Fatalf("install must print the load line for the written file, want %q, got: %s", want, out)
 	}
 
 	// 3. -y answers yes (and pwsh prints the .ps1 load line).
@@ -184,28 +225,36 @@ func TestInstallFlow(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home2, ".profile.d", "completion-away-team.ps1")); err != nil {
 		t.Fatalf("ps1 not installed: %v", err)
 	}
-	if !strings.Contains(out, `\.profile.d\completion-away-team.ps1`) {
-		t.Fatalf("pwsh install must print the ps1 load line, got: %s", out)
+	if want := `. "` + filepath.Join(home2, ".profile.d", "completion-away-team.ps1") + `"`; !strings.Contains(out, want) {
+		t.Fatalf("pwsh install must print the ps1 load line for the written file, want %q, got: %s", want, out)
 	}
 
-	// 4. ~/.bash_profile.d/ is preferred when it exists.
+	// 4. ~/.bash_profile.d/ is preferred when it exists, and the load
+	//    line names that directory.
 	home3 := setTestHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Join(home3, ".bash_profile.d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errw = runC(t, []string{"completion", "bash", "-i", "-y"}, Config{})
+	code, out, errw = runC(t, []string{"completion", "bash", "-i", "-y"}, Config{})
 	if code != ExitOK {
 		t.Fatalf("bash_profile.d install = %d (stderr: %s)", code, errw)
 	}
 	if _, err := os.Stat(filepath.Join(home3, ".bash_profile.d", "completion-away-team.sh")); err != nil {
 		t.Fatalf("must prefer ~/.bash_profile.d/: %v", err)
 	}
+	if want := "source " + filepath.ToSlash(filepath.Join(home3, ".bash_profile.d", "completion-away-team.sh")); !strings.Contains(out, want) {
+		t.Fatalf("load line must name the .bash_profile.d file, want %q, got: %s", want, out)
+	}
 
-	// 5. Replacing an existing file asks again.
+	// 5. Replacing an existing file asks again; a decline exits 0 with
+	//    the not-written message and keeps the original file.
 	in = strings.NewReader("n\n")
-	code, _, _ = runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: in})
-	if code != ExitRejected {
-		t.Fatalf("declined replace = %d, want 1", code)
+	code, _, errw = runC(t, []string{"completion", "bash", "-i"}, Config{Stdin: in})
+	if code != ExitOK {
+		t.Fatalf("declined replace = %d, want 0 (stderr: %s)", code, errw)
+	}
+	if !strings.Contains(errw, "nothing written") {
+		t.Fatalf("declined replace must print a not-written message: %s", errw)
 	}
 	data, err := os.ReadFile(filepath.Join(home3, ".bash_profile.d", "completion-away-team.sh"))
 	if err != nil || !strings.HasPrefix(string(data), "# Generated by away") {

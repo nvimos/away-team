@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,7 +109,7 @@ func runCompletion(cfg Config, out, errw io.Writer, argv []string) int {
 	if version == "" {
 		version = VersionFallback
 	}
-	script, loadLine := generateCompletion(shell, version)
+	script := generateCompletion(shell, version)
 
 	if !install {
 		fmt.Fprint(out, script)
@@ -118,7 +119,7 @@ func runCompletion(cfg Config, out, errw io.Writer, argv []string) int {
 	if !ok {
 		return code
 	}
-	fmt.Fprintf(out, "Installed %s\nAdd this line to the profile of every %s shell that should use it:\n  %s\n", path, shell, loadLine)
+	fmt.Fprintf(out, "Installed %s\nAdd this line to the profile of every %s shell that should use it:\n  %s\n", path, shell, loadLine(shell, path))
 	return ExitOK
 }
 
@@ -138,9 +139,13 @@ func installCompletion(cfg Config, out, errw io.Writer, shell, script string, as
 		dir = filepath.Join(home, ".bash_profile.d")
 	}
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if !askYesNo(cfg, out, errw, fmt.Sprintf("create directory %s?", dir), assumeYes) {
-			fmt.Fprintln(errw, "away completion: aborted")
+		c := askYesNo(cfg, out, errw, fmt.Sprintf("create directory %s?", dir), assumeYes)
+		if c == confirmNoTTY {
 			return "", false, ExitRejected
+		}
+		if c != confirmYes {
+			fmt.Fprintf(errw, "away completion: nothing written (directory creation declined)\n")
+			return "", false, ExitOK
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			fmt.Fprintf(errw, "away completion: cannot create %s: %v\n", dir, err)
@@ -156,9 +161,13 @@ func installCompletion(cfg Config, out, errw io.Writer, shell, script string, as
 	if _, err := os.Stat(path); err == nil {
 		verb = "replace"
 	}
-	if !askYesNo(cfg, out, errw, fmt.Sprintf("%s %s?", verb, path), assumeYes) {
-		fmt.Fprintln(errw, "away completion: aborted")
+	c := askYesNo(cfg, out, errw, fmt.Sprintf("%s %s?", verb, path), assumeYes)
+	if c == confirmNoTTY {
 		return "", false, ExitRejected
+	}
+	if c != confirmYes {
+		fmt.Fprintf(errw, "away completion: nothing written (%s of %s declined)\n", verb, path)
+		return "", false, ExitOK
 	}
 	if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
 		fmt.Fprintf(errw, "away completion: cannot write %s: %v\n", path, err)
@@ -167,39 +176,67 @@ func installCompletion(cfg Config, out, errw io.Writer, shell, script string, as
 	return path, true, ExitOK
 }
 
+// confirm is the outcome of one install confirmation.
+type confirm int
+
+const (
+	confirmYes confirm = iota
+	// confirmDeclined: the answer was no (or unreadable). Spec (review
+	// reconciliation P2): declined install confirmation exits 0 with a
+	// "not written" message — a decline is a normal outcome, not a
+	// failure.
+	confirmDeclined
+	// confirmNoTTY: stdin is not a terminal, so the flow was refused,
+	// not declined (exit 1 with the actionable message).
+	confirmNoTTY
+)
+
 // askYesNo prints a confirmation and reads the answer from stdin. Like
 // `cancel -i` (section 3.2), a non-TTY stdin refuses the interactive flow
 // immediately with an error — install never guesses. -y (assumeYes) skips
 // the prompt.
-func askYesNo(cfg Config, out, errw io.Writer, question string, assumeYes bool) bool {
+func askYesNo(cfg Config, out, errw io.Writer, question string, assumeYes bool) confirm {
 	if assumeYes {
-		return true
+		return confirmYes
 	}
 	if !stdinIsTTY(cfg.Stdin) {
 		fmt.Fprintln(errw, "away completion: stdin is not a terminal (confirmation needed; use -y to assume yes)")
-		return false
+		return confirmNoTTY
 	}
 	fmt.Fprintf(out, "%s [y/N] ", question)
 	// fmt.Fscan does not over-buffer the reader (a fresh bufio.Reader
 	// per question would swallow a second queued answer).
 	var answer string
 	if _, err := fmt.Fscan(cfg.Stdin, &answer); err != nil {
-		return false
+		return confirmDeclined
 	}
 	answer = strings.ToLower(strings.TrimSpace(answer))
-	return answer == "y" || answer == "yes"
+	if answer == "y" || answer == "yes" {
+		return confirmYes
+	}
+	return confirmDeclined
 }
 
-// generateCompletion returns the completion script for shell and the load
-// line to print after installing it (it names the file actually written:
-// completion-away-team.sh is shared by bash and zsh; pwsh gets the .ps1).
-func generateCompletion(shell, version string) (script, loadLine string) {
+// generateCompletion returns the completion script for shell (it starts
+// with a comment naming the away version that generated it; the shared .sh
+// serves bash and zsh, pwsh gets the .ps1). The load line printed after an
+// install is built separately, from the path actually written.
+func generateCompletion(shell, version string) string {
 	if shell == "pwsh" {
-		return pwshCompletionScript(version),
-			`. "$HOME\.profile.d\completion-away-team.ps1"`
+		return pwshCompletionScript(version)
 	}
-	return bashZshCompletionScript(version),
-		"source ~/.profile.d/completion-away-team.sh"
+	return bashZshCompletionScript(version)
+}
+
+// loadLine is the profile line that loads the installed script: it names
+// the file actually written (spec: for pwsh the printed load line is the
+// only integration step, so a wrong path here breaks setup). The sh form
+// uses forward slashes so it is valid in bash/zsh on any platform.
+func loadLine(shell, path string) string {
+	if shell == "pwsh" {
+		return `. "` + path + `"`
+	}
+	return "source " + filepath.ToSlash(path)
 }
 
 // bashZshCompletionScript is one shared script for bash and zsh: whichever
@@ -397,7 +434,10 @@ func detectShellReal() string {
 
 // detectShellAncestry walks up the parent-process chain (a few hops, so a
 // launcher in between does not break detection) matching on the process
-// name. "" means no shell was found.
+// name. "" means no shell was found. Pinned by the review reconciliation
+// (P4): max 4 hops; accepted process names are pwsh, powershell, bash,
+// zsh, sh, make — a shell name returns, sh and make (and any other
+// non-shell) are walked through.
 func detectShellAncestry() string {
 	pid := ""
 	for hop := 0; hop < 4; hop++ {
@@ -421,14 +461,17 @@ func detectShellAncestry() string {
 }
 
 // processInfo returns the executable name and the parent PID of the process
-// with the given id ("" means "this process's parent" on the first hop).
-// ("", "") ends the chain.
-func processInfo(pid string) (name, ppid string) {
+// with the given id ("" means "this process" — the walk starts at away
+// itself, so the first hop reads away's parent, not the helper's). ("", "")
+// ends the chain. A var so tests can stub the walk (the P4 pin).
+var processInfo = processInfoReal
+
+func processInfoReal(pid string) (name, ppid string) {
+	if pid == "" {
+		pid = strconv.Itoa(os.Getpid())
+	}
 	if runtime.GOOS == "windows" {
 		return windowsProcessInfo(pid)
-	}
-	if pid == "" {
-		pid = "self"
 	}
 	data, err := os.ReadFile("/proc/" + pid + "/stat")
 	if err != nil {
@@ -446,7 +489,7 @@ func processInfo(pid string) (name, ppid string) {
 	if len(fields) < 2 {
 		return "", ""
 	}
-	return strings.TrimPrefix(s[strings.IndexByte(s, '(')+1:i], ""), fields[1]
+	return s[strings.IndexByte(s, '(')+1 : i], fields[1]
 }
 
 // psProcessInfo resolves name+ppid via ps (macOS/BSD), one hop.
@@ -466,30 +509,24 @@ func psProcessInfo(pid string) (name, ppid string) {
 // CIM query (stdlib-only; PSModulePath answers the real shells on the fast
 // env path, so the extra process only runs when detection needs ancestry).
 func windowsProcessInfo(pid string) (name, ppid string) {
-	var script string
-	if pid == "" {
-		script = "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID); $p.Name; $p.ParentProcessId"
-	} else {
-		script = "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=" + pid + "'); $p.Name; $p.ParentProcessId"
-	}
+	// The query always names an explicit pid (the caller resolves "" to
+	// away's own pid), so the helper never inspects itself.
+	script := "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=" + pid + "'); $p.Name; $p.ParentProcessId"
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	var stdout strings.Builder
-	done := make(chan error, 1)
+	done := make(chan string, 1)
 	go func() {
-		out, err := cmd.Output()
-		stdout.WriteString(string(out))
-		done <- err
+		out, _ := cmd.Output()
+		done <- string(out)
 	}()
+	var stdout string
 	select {
-	case err := <-done:
-		if err != nil {
-			return "", ""
-		}
+	case stdout = <-done:
 	case <-time.After(3 * time.Second):
 		_ = cmd.Process.Kill()
+		<-done // Output waits for the killed child: no zombie, no race
 		return "", ""
 	}
-	lines := strings.Fields(stdout.String())
+	lines := strings.Fields(stdout)
 	if len(lines) < 2 {
 		return "", ""
 	}
