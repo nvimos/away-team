@@ -288,7 +288,7 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - The last good file is kept as `jobs.json.bak`; a parse failure quarantines the bad file as `jobs.json.bad-<ts>`, restores `.bak`, and logs loudly — corruption never bricks every command.
 - The job record carries an optional `Finished` timestamp, set when the job enters any terminal state and cleared when it leaves it (`resume`, re-add after `rejected`). `prune` ages from `Finished`, falling back to `Created` when the field is absent (records written before it existed).
 - Atomic `jobs.json` writes with `.bak` backup, quarantine for corruption, and 5 x 500ms retry on rename.
-- Rotated logging in `away.log`.
+- Rotated logging in `away.log`, timestamped in local wall-clock time with the machine's UTC offset at that instant (e.g. `+01:00`); the parser also accepts legacy UTC `Z` lines left in retained rotations.
 
 ---
 

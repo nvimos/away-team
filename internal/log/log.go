@@ -1,6 +1,7 @@
 // Package log implements the away.log appender (decision D13): one line per
-// event — "<ISO timestamp> <event> id=<id> k=v ...", UTC — with size-based
-// rotation at ~1 MB keeping 3 rotated files (away.log.1 .. away.log.3).
+// event — "<ISO timestamp> <event> id=<id> k=v ...", local wall-clock time
+// with the machine's UTC offset at that instant (e.g. +01:00) — with
+// size-based rotation at ~1 MB keeping 3 rotated files (away.log.1 .. away.log.3).
 //
 // It satisfies the frozen job.Logger seam. Writes are best effort: a logging
 // failure never fails the caller; rotation happens before the write when the
@@ -33,7 +34,8 @@ type Logger struct {
 	MaxBytes int64
 	// Keep is the number of rotated files kept; <= 0 means DefaultKeep.
 	Keep int
-	// Now overrides the timestamp source (tests). Nil means time.Now (UTC).
+	// Now overrides the timestamp source (tests). Nil means time.Now; the
+	// instant is rendered in time.Local.
 	Now func() time.Time
 
 	mu sync.Mutex
@@ -52,7 +54,7 @@ func (l *Logger) Log(event, id string, kv ...job.KV) {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s", l.now().UTC().Format("2006-01-02T15:04:05.000Z"), event)
+	fmt.Fprintf(&b, "%s %s", l.now().In(time.Local).Format("2006-01-02T15:04:05.000-07:00"), event)
 	if id != "" {
 		fmt.Fprintf(&b, " id=%s", id)
 	}
