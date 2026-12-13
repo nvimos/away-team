@@ -256,13 +256,34 @@ func printCommandHelp(w io.Writer, cmd string) {
 
 // helpWeight counts the help and verbose flags in one argument: -hh is
 // (2, 0), -hvv is (1, 2), --verbose is (0, 1). ok is false for anything
-// that is not purely help and verbose flags.
+// that is not purely help and verbose flags. A long form may be a
+// unique case-insensitive prefix of --help/--verbose (--hel counts in
+// every position, not just at the top level); an ambiguous prefix
+// (--ver, between --verbose and --version) counts as neither, and
+// --version itself never counts.
 func helpWeight(arg string) (h, v int, ok bool) {
-	switch arg {
-	case "--help":
-		return 1, 0, true
-	case "--verbose":
-		return 0, 1, true
+	if strings.HasPrefix(arg, "--") {
+		name := strings.ToLower(arg[2:])
+		var matches []string
+		for _, cand := range []string{"help", "verbose", "version"} {
+			if cand == name {
+				matches = []string{cand}
+				break
+			}
+			if name != "" && strings.HasPrefix(cand, name) {
+				matches = append(matches, cand)
+			}
+		}
+		switch {
+		case len(matches) != 1:
+			return 0, 0, false
+		case matches[0] == "help":
+			return 1, 0, true
+		case matches[0] == "verbose":
+			return 0, 1, true
+		default: // version
+			return 0, 0, false
+		}
 	}
 	if len(arg) < 2 || arg[0] != '-' {
 		return 0, 0, false
@@ -280,10 +301,14 @@ func helpWeight(arg string) (h, v int, ok bool) {
 	return h, v, true
 }
 
-// asksHelp reports whether any of argv is a help flag (-h, -hh, -hv,
-// --help).
+// asksHelp reports whether any of argv (before a `--` terminator) is a
+// help flag (-h, -hh, -hv, --help or a unique prefix of it). After `--`
+// a -h is a positional, not a help request (GNU terminator).
 func asksHelp(argv ...string) bool {
 	for _, a := range argv {
+		if a == "--" {
+			break
+		}
 		if h, _, ok := helpWeight(a); ok && h > 0 {
 			return true
 		}
@@ -291,13 +316,24 @@ func asksHelp(argv ...string) bool {
 	return false
 }
 
-// splitHelp separates the level (sum of all help and verbose flags) from
-// the other arguments.
+// splitHelp separates the level (sum of all help and verbose flags, plus
+// one per further `help` word) from the other arguments. `--` ends
+// flag counting: everything after it is a name, verbatim.
 func splitHelp(argv []string) (level int, names []string) {
+	pastTerminator := false
 	for _, a := range argv {
-		if h, v, ok := helpWeight(a); ok {
-			level += h + v
-		} else {
+		switch {
+		case !pastTerminator && a == "--":
+			pastTerminator = true
+		case !pastTerminator && a == "help":
+			level++
+		case !pastTerminator:
+			if h, v, ok := helpWeight(a); ok {
+				level += h + v
+			} else {
+				names = append(names, a)
+			}
+		default:
 			names = append(names, a)
 		}
 	}
@@ -311,6 +347,15 @@ func runHelp(level int, names []string, out, errw io.Writer) int {
 	if len(names) == 0 {
 		printHelpLevel(out, level)
 		return ExitOK
+	}
+	// A flag-like name in a help invocation is a usage error naming the
+	// flag, never a "command" (`-h --wat`, `-h -V`); help has no other
+	// flags of its own to swallow.
+	for _, n := range names {
+		if strings.HasPrefix(n, "-") {
+			fmt.Fprintf(errw, "away: %s: unknown option\n", n)
+			return ExitUsage
+		}
 	}
 	resolved, cands, ok := args.ResolveCommand(names[0], subcommandOrder)
 	switch {

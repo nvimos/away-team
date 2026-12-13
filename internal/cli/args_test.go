@@ -142,6 +142,59 @@ func TestCommandHelpStackedFlags(t *testing.T) {
 	}
 }
 
+// TestHelpEdgeForms pins the TASK-328 review minors (spec section 3):
+// --hel prefixes count in every position, a leading -v stacks when a
+// later -h asks, a second `help` word counts, and flag-like names or a
+// stray `--` in a help invocation are usage errors / terminators, never
+// swallowed or named as commands.
+func TestHelpEdgeForms(t *testing.T) {
+	same := func(a, b []string) {
+		t.Helper()
+		ca, oa, ea := runMainArgs(t, a)
+		cb, ob, eb := runMainArgs(t, b)
+		if ca != ExitOK || cb != ExitOK || ea != "" || eb != "" || oa != ob {
+			t.Errorf("%v (%d, %q) != %v (%d, %q)", a, ca, ea, b, cb, eb)
+		}
+	}
+	// Minor 1: --hel (and --verb) work after a section, a command and
+	// inside a help invocation, exactly like the full spellings.
+	same([]string{"schedule", "--hel"}, []string{"schedule", "-h"})
+	same([]string{"contract", "--hel"}, []string{"contract", "-h"})
+	same([]string{"list", "--hel"}, []string{"list", "-h"})
+	same([]string{"help", "--hel"}, []string{"help", "-h"})
+	same([]string{"-h", "--hel"}, []string{"-hh"})
+	same([]string{"-h", "--verb"}, []string{"-hh"})
+	// Minor 2: a leading -v/--verbose stacks when a later -h asks; -v
+	// alone still prints the version.
+	same([]string{"-v", "-h"}, []string{"-hh"})
+	same([]string{"--verbose", "-h"}, []string{"-hh"})
+	same([]string{"-vv", "-h"}, []string{"-hhh"})
+	if code, out, _ := runMainArgs(t, []string{"-v"}); code != ExitOK || !strings.HasPrefix(out, "away v") {
+		t.Errorf("-v alone: exit %d, stdout %q; want the version line", code, out)
+	}
+	// Minor 3: a second `help` word counts one more level.
+	same([]string{"help", "help"}, []string{"-hh"})
+	same([]string{"help", "help", "schedule"}, []string{"schedule", "-hh"})
+	same([]string{"-h", "help", "schedule"}, []string{"schedule", "-hh"})
+	// Minor 4: unknown flags in a help invocation exit 2 naming the
+	// flag and print no help; `--` terminates flag parsing.
+	for _, form := range [][]string{{"-h", "--wat"}, {"-h", "-V"}, {"-h", "--ver"}} {
+		code, out, errw := runMainArgs(t, form)
+		offender := form[1]
+		if code != ExitUsage || out != "" || !strings.Contains(errw, offender) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q; want exit 2 naming %s", form, code, out, errw, offender)
+		}
+	}
+	same([]string{"-h", "--", "schedule"}, []string{"-h", "schedule"})
+	same([]string{"-h", "--"}, []string{"-h"})
+	if code, out, errw := runMainArgs(t, []string{"list", "--", "-h"}); code != ExitUsage || strings.Contains(out, "no more help") || !strings.Contains(errw, `"-h"`) {
+		t.Errorf("list -- -h: exit %d, stdout %q, stderr %q; want exit 2 naming the positional", code, out, errw)
+	}
+	// Pinned: on a subcommand the help flag wins and the command's
+	// other flags are not parsed.
+	same([]string{"list", "-h", "--wat"}, []string{"list", "-h"})
+}
+
 // TestVersionFlags pins -V/--version printing the `away <version>` line.
 func TestVersionFlags(t *testing.T) {
 	for _, args := range [][]string{{"-V"}, {"--version"}} {
