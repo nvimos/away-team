@@ -191,7 +191,7 @@ func TestListDefaultUnchangedWithoutV(t *testing.T) {
 	// formatting helpers as runList (no color: stdout is not a terminal).
 	var want bytes.Buffer
 	level := listColorLevel(&want)
-	fmt.Fprintf(&want, "active:1\n")
+	fmt.Fprintf(&want, "scheduled:1\n")
 	fmt.Fprintf(&want, "  %s  dir=%s target=%s vars=%s\n", bare.ID,
 		colorizeDir(level, bare.Dir, pathutil.ToReport(bare.Dir)), bare.Target, sortedVarString(bare.Vars))
 	fmt.Fprintf(&want, "done:1\n")
@@ -208,7 +208,7 @@ func TestListVerboseWithStateFilter(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d", code)
 	}
-	if !strings.Contains(out.String(), "active:1") || !strings.Contains(out.String(), bare.ID) {
+	if !strings.Contains(out.String(), "scheduled:1") || !strings.Contains(out.String(), bare.ID) {
 		t.Fatalf("filtered verbose listing wrong:\n%s", out.String())
 	}
 	if strings.Contains(out.String(), "done:") {
