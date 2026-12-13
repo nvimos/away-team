@@ -12,7 +12,7 @@ func TestRoutingSubcommands(t *testing.T) {
 		args []string
 		want int // exit code
 	}{
-		{"empty", nil, ExitUsage},
+		{"empty: brief help or target listing, exit 0", nil, ExitOK},
 		{"list routed", []string{"list"}, ExitOK},
 		{"status routed", []string{"status"}, ExitOK},
 		{"prune dry-run routed", []string{"prune", "--dry-run"}, ExitOK},
