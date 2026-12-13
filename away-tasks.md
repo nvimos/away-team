@@ -67,10 +67,13 @@ deletes or rewrites other boxes.
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
       max-runtime single-source-of-truth decided by owner.
-- [ ] Template guards from spec review: loud error on unknown `agent=`,
+- [x] Template guards from spec review: loud error on unknown `agent=`,
       required away-prompt.md comment, CRLF count fixture test (openspec:
       .../away-agent-tasks/proposal.md, review reconciliation).
   Done when: contract template and tests updated accordingly.
+  Done (1b8aa1d): ifeq/$(error) guard on empty cmd_ expansion,
+  required-file comment, CRLF fixture test + unknown-agent test
+  (real make, skipped without make/sh on PATH).
 - [ ] Bare-invocation follow-up tests (openspec: .../away-bare-invocation/
       proposal.md, review reconciliation).
   Done when: store-untouched assertion (no jobs.json created) and the
