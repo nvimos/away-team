@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -43,7 +45,9 @@ func TestContractTemplatePins(t *testing.T) {
 		"(cmd_$(agent)) || true",
 		"required by away",
 		"away-prompt.md",
+		"required",
 		"agent ?= claude",
+		"$(error agent '$(agent)' has no cmd_$(agent)",
 		"^- \\[ \\]",
 	} {
 		if !strings.Contains(contractMakefile+contractPrompt+contractTasks, want) {
@@ -100,6 +104,65 @@ func TestContractRouting(t *testing.T) {
 		if !strings.Contains(out.String(), "Makefile:") {
 			t.Fatalf("Main(%v) output lacks the Makefile part", args)
 		}
+	}
+}
+
+// TestContractAwayRemainingCountsCRLF (spec review P5): the template's
+// away-remaining target counts `^- \[ \]` boxes correctly in a CRLF
+// away-tasks.md (Windows core.autocrlf=true is the normal case) and
+// skips indented boxes. Real make + sh, skipped without make on PATH.
+func TestContractAwayRemainingCountsCRLF(t *testing.T) {
+	makeExe, err := exec.LookPath("make")
+	if err != nil {
+		t.Skipf("no make on PATH: %v", err)
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skipf("no sh on PATH: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(contractMakefile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tasks := strings.Join([]string{
+		"- [ ] first",
+		"- [ ] second",
+		"  - [ ] indented, not counted",
+		"- [x] done, not counted",
+		"",
+	}, "\r\n")
+	if err := os.WriteFile(filepath.Join(dir, "away-tasks.md"), []byte(tasks), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(makeExe, "-s", "-C", dir, "away-remaining").CombinedOutput()
+	if err != nil {
+		t.Fatalf("make away-remaining: %v\n%s", err, out)
+	}
+	if got, want := strings.TrimSpace(string(out)), "remaining work = yes [count=2]"; got != want {
+		t.Fatalf("CRLF count = %q, want %q", got, want)
+	}
+}
+
+// TestContractUnknownAgentFailsLoud (spec review): a typo'd agent=
+// makes make fail at parse time with the agent named, instead of
+// silently running nothing.
+func TestContractUnknownAgentFailsLoud(t *testing.T) {
+	makeExe, err := exec.LookPath("make")
+	if err != nil {
+		t.Skipf("no make on PATH: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(contractMakefile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "away-prompt.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(makeExe, "-C", dir, "agent=cloobe", "away-remaining").CombinedOutput()
+	if err == nil {
+		t.Fatalf("make with agent=cloobe succeeded, want a loud parse error\n%s", out)
+	}
+	if !strings.Contains(string(out), "no cmd_cloobe") {
+		t.Fatalf("error output %q does not name the agent", out)
 	}
 }
 

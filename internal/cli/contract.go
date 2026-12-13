@@ -27,11 +27,20 @@ away-resume away-remaining: .SHELLFLAGS := -c
 
 # optional: which agent does the work (away add away-resume agent=grok)
 agent ?= claude
+# required: the recipe reads this file; a missing away-prompt.md makes
+# the agent command fail (tolerated by || true, so the session would
+# silently do nothing every run)
 prompt = $$(cat away-prompt.md)
 
 cmd_claude = claude -p "$(prompt)" --permission-mode acceptEdits
 cmd_vibe   = vibe -p "$(prompt)" --trust --agent accept-edits
 cmd_grok   = grok -p "$(prompt)" --permission-mode acceptEdits
+
+# loud guard (spec review): a typo'd agent= (empty cmd_ expansion)
+# must error at parse time, not silently run nothing
+ifeq ($(strip $(cmd_$(agent))),)
+$(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=claude|vibe|grok)
+endif
 
 away-resume: ## one agent work session
 	@($(cmd_$(agent)) || true)  # agent exit never fails the session
