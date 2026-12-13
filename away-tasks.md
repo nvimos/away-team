@@ -67,6 +67,13 @@ deletes or rewrites other boxes.
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
       max-runtime single-source-of-truth decided by owner.
+  > QUESTION FOR OWNER: max-runtime needs one source of truth (the
+  > recorded OPEN-DISAGREEMENT). Template passes it through as away's
+  > own timeout at add time (`away add away-resume timeout=45m`, the
+  > bare-invocation one-liner would then carry it), or the template
+  > only documents setting timeout at add time? Also confirm the
+  > variable names (model/effort/max-runtime) before I bake them into
+  > the template bytes that tests pin. Skipped until ruled.
 - [x] Template guards from spec review: loud error on unknown `agent=`,
       required away-prompt.md comment, CRLF count fixture test (openspec:
       .../away-agent-tasks/proposal.md, review reconciliation).
@@ -79,3 +86,10 @@ deletes or rewrites other boxes.
   Done when: store-untouched assertion (no jobs.json created) and the
       shared-code-path test with admission exist.
   Done (52a2f34): TestBareNeverCreatesStore + TestBareSharesAdmissionTargetCheck.
+- [ ] Run logs (openspec: nvimos-meta/openspec/changes/away-run-logs).
+  Done when: proposal implemented, reviewed, merged.
+  > CLAIMED by the Claude Code session (PR-run-logs). Resume agents: skip.
+- [ ] away terminate, abort count, terminate in make install (openspec:
+      nvimos-meta/openspec/changes/away-terminate).
+  Done when: proposal implemented, reviewed, merged.
+  > CLAIMED by the Claude Code session. Resume agents: skip.
