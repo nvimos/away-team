@@ -10,10 +10,11 @@ import (
 	"away/internal/job"
 )
 
-func TestLogAppendsUTCLines(t *testing.T) {
+func TestLogAppendsLocalOffsetLines(t *testing.T) {
 	dir := t.TempDir()
 	l := New(dir)
-	l.Now = func() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
+	instant := time.Date(2026, 12, 12, 10, 0, 0, 123000000, time.UTC)
+	l.Now = func() time.Time { return instant }
 	l.Log("tick_start", "", job.KV{Key: "jobs", Value: "2"})
 	l.Log("run_start", "abc123", job.KV{Key: "dir", Value: "C:\\x y"})
 	data, err := os.ReadFile(filepath.Join(dir, "away.log"))
@@ -24,8 +25,18 @@ func TestLogAppendsUTCLines(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("got %d lines, want 2: %q", len(lines), data)
 	}
-	if !strings.HasPrefix(lines[0], "2026-12-12T10:00:00.000Z tick_start jobs=2") {
-		t.Fatalf("line 0: %q", lines[0])
+	// Expected prefix computed from the injected instant via time.Local,
+	// not via the code under test: same instant, local rendering.
+	wantPrefix := instant.In(time.Local).Format("2006-01-02T15:04:05.000-07:00") + " tick_start jobs=2"
+	if !strings.HasPrefix(lines[0], wantPrefix) {
+		t.Fatalf("line 0: %q, want prefix %q", lines[0], wantPrefix)
+	}
+	fields := strings.Fields(lines[0])
+	if len(fields) == 0 || strings.HasSuffix(fields[0], "Z") {
+		t.Fatalf("line 0 timestamp token must not end in Z: %q", lines[0])
+	}
+	if parsed, err := time.Parse("2006-01-02T15:04:05.000-07:00", fields[0]); err != nil || !parsed.Equal(instant) {
+		t.Fatalf("line 0 timestamp = %v (err=%v), want instant %v", parsed, err, instant)
 	}
 	if !strings.Contains(lines[1], " id=abc123 dir=C:\\x y") {
 		t.Fatalf("line 1: %q", lines[1])

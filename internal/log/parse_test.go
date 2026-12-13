@@ -68,6 +68,53 @@ func TestParseRunStatsRotatedOrder(t *testing.T) {
 	}
 }
 
+func TestParseRunStatsMixedLegacyAndOffsetTimestamps(t *testing.T) {
+	// Mixed: a legacy Z pair, an offset pair, and a pair split across the
+	// rotation boundary (offset run_start in away.log.1, Z run_end in
+	// away.log). All instants are the same as the all-Z equivalent below.
+	mixed := t.TempDir()
+	writeLog(t, mixed, "away.log.1",
+		"2026-12-13T10:00:00.000Z run_start id=abc123 target=build\n"+
+			"2026-12-13T10:05:00.000Z run_end id=abc123 exit=0\n"+
+			"2026-12-13T12:00:00.000+01:00 run_start id=abc123 target=build\n"+
+			"2026-12-13T12:30:00.000+01:00 run_end id=abc123 exit=0\n"+
+			"2026-12-13T13:00:00.000+01:00 run_start id=abc123 target=build\n")
+	writeLog(t, mixed, "away.log",
+		"2026-12-13T12:20:00.000Z run_end id=abc123 exit=0\n")
+
+	// All-Z equivalent: identical instants, entirely in the legacy format.
+	allZ := t.TempDir()
+	writeLog(t, allZ, "away.log.1",
+		"2026-12-13T10:00:00.000Z run_start id=abc123 target=build\n"+
+			"2026-12-13T10:05:00.000Z run_end id=abc123 exit=0\n"+
+			"2026-12-13T11:00:00.000Z run_start id=abc123 target=build\n"+
+			"2026-12-13T11:30:00.000Z run_end id=abc123 exit=0\n"+
+			"2026-12-13T12:00:00.000Z run_start id=abc123 target=build\n")
+	writeLog(t, allZ, "away.log",
+		"2026-12-13T12:20:00.000Z run_end id=abc123 exit=0\n")
+
+	mixedStats, err := ParseRunStats(mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allZStats, err := ParseRunStats(allZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mixedStats["abc123"]
+	if got.Runs != 3 {
+		t.Errorf("mixed runs = %d, want 3", got.Runs)
+	}
+	// Newest pair is split across the rotation: 13:00+01:00 (12:00Z) to
+	// 12:20Z is 20m, identical for mixed and all-Z.
+	if !got.HasDuration || got.Duration != 20*time.Minute {
+		t.Errorf("mixed duration = %v (has %v), want 20m", got.Duration, got.HasDuration)
+	}
+	if want := allZStats["abc123"]; got != want {
+		t.Errorf("mixed stats = %+v, all-Z stats = %+v, want identical", got, want)
+	}
+}
+
 func TestParseRunStatsMissingDir(t *testing.T) {
 	stats, err := ParseRunStats(filepath.Join(t.TempDir(), "nope"))
 	if err != nil || len(stats) != 0 {

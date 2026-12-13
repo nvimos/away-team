@@ -21,8 +21,13 @@ type RunStats struct {
 }
 
 // runLineTime parses the log timestamp format written by Logger.Log
-// ("2006-01-02T15:04:05.000Z", UTC).
+// ("2006-01-02T15:04:05.000-07:00", local wall-clock time with UTC offset)
+// as well as the legacy UTC format ("2006-01-02T15:04:05.000Z") still found
+// in retained rotations written before the offset format.
 func runLineTime(s string) (time.Time, bool) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, true
+	}
 	t, err := time.Parse("2006-01-02T15:04:05.000Z", s)
 	return t, err == nil
 }
