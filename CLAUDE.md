@@ -36,6 +36,16 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Reviews (prompt + final message) are archived under `.prompts/` per the
   prompt archive rule.
 
+## away-tasks.md upkeep (owner, 2026-12-13)
+
+- When a proposal is APPROVED, its unfinished work is added to
+  `away-tasks.md` as checkbox tasks (one line + "Done when:") at approval
+  time — approval without updating the task list is a miss. When work is
+  implemented, tick the box only after it is tested and committed.
+- `make away-refresh` re-syncs the list mechanically from the openspec
+  proposals (see openspec away-tasks-refresh); prefer it over hand-editing
+  when it exists.
+
 ## Hard rules for spawned agents (put these in every prompt)
 
 - Own only the paths in your scope. `internal/job` is a frozen contract — never
