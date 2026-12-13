@@ -21,13 +21,14 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"time"
 
 	"away/internal/idle"
@@ -170,19 +171,21 @@ func (fakeAllowPower) Status() (job.PowerStatus, error) {
 	return job.PowerStatus{OnAC: true}, nil
 }
 
-// holderPID reads the pid from a lock file's metadata for the refusal
-// message. Best effort: "unknown" when unreadable (e.g. the holder
-// keeps the file open exclusively on Windows).
+// holderPID reads the pid of the lock holder from the sidecar file the
+// acquirer writes (<name>.lock.pid — the lock file itself is unreadable
+// while its byte range is held). Stale sidecars happen after a crash,
+// so the pid is liveness-checked; best effort "unknown" otherwise.
 func holderPID(dir, lockName string) string {
-	data, err := os.ReadFile(filepath.Join(dir, lockName+".lock"))
+	data, err := os.ReadFile(filepath.Join(dir, lockName+".lock.pid"))
 	if err != nil {
 		return "unknown"
 	}
-	var meta struct {
-		PID int `json:"pid"`
-	}
-	if json.Unmarshal(data, &meta) != nil || meta.PID <= 0 {
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
 		return "unknown"
 	}
-	return fmt.Sprint(meta.PID)
+	if alive := (&store.Store{Dir: dir}).PIDAlive(pid, 0); !alive {
+		return "unknown"
+	}
+	return fmt.Sprint(pid)
 }

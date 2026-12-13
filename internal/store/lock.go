@@ -79,6 +79,10 @@ func (l *FileLock) Release() error {
 	}
 	uerr := unlockPlat(f)
 	cerr := f.Close()
+	// The pid sidecar is the readable record of the holder: the lock
+	// file itself cannot be read while the byte range is held, but the
+	// holder PID must be reportable (away run / tick-all busy messages).
+	_ = os.Remove(l.path + ".pid")
 	_ = name
 	if uerr != nil {
 		return uerr
@@ -195,6 +199,8 @@ func (s *Store) tryAcquireLock(name string) (*FileLock, bool, error) {
 		_ = f.Close()
 		return nil, false, fmt.Errorf("store: write lock metadata %q: %w", name, err)
 	}
+	// Readable holder record (see Release): plain pid next to the lock.
+	_ = os.WriteFile(path+".pid", []byte(fmt.Sprint(meta.PID)), 0o644)
 	return &FileLock{s: s, name: name, path: path, f: f, meta: meta}, true, nil
 }
 
