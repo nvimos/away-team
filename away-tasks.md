@@ -1,0 +1,22 @@
+# Away Team outstanding tasks
+
+Owner-visible leftover work. `make away-remaining` counts the unchecked
+boxes; `make away-resume` (agent=vibe) works through them one at a time.
+
+- [ ] Spec amendments owed (away-spec.md is PM-owned): section 3 needs the
+      GNU option semantics paragraph (bundling, `--no-`, `--`, exit 2),
+      `remove` in the command list, and section 6.1 needs the D38
+      stall-semantics wording (identical-output conjunction, not
+      count-only).
+  Done when: the three amendments are in away-spec.md on main.
+- [ ] Commit the six review files (review.*.md) at the repo root — the
+      .prompts/ archives reference them.
+  Done when: `git status` no longer lists review.*.md as untracked.
+- [ ] Elevated `away enable`: registering the scheduled task needs admin;
+      add an elevation path (e.g. PowerShell Start-Process -Verb RunAs)
+      with a clear message when elevation is declined.
+  Done when: `away enable` succeeds on a non-admin shell or prints an
+  actionable message; test covered.
+- [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
+      tool/spike, CHECKLISTS.md updated with results.
+  Done when: Q3-Q5 stamped done or explicitly deferred with a reason.

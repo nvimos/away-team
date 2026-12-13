@@ -29,3 +29,31 @@ vet:
 
 clean:
 	@rm -f away$(GOEXE)
+
+# ---- away resume contract (openspec: away-agent-tasks) ----
+# required by away: away-resume, away-remaining
+# away runs these from sh, also when the rest of the Makefile uses bash
+away-resume away-remaining: SHELL := sh
+away-resume away-remaining: .SHELLFLAGS := -c
+
+# which agent does the work (away add away-resume agent=vibe)
+agent ?= vibe
+prompt = $$(cat away-prompt.md)
+
+cmd_vibe = vibe -p "$(prompt)" --trust
+
+.PHONY: away-resume away-remaining
+away-resume: ## one agent work session
+	$(cmd_vibe)
+	@$(MAKE) -s away-remaining
+
+away-remaining: ## unfinished tasks, as away reads them
+	@test -f away-tasks.md || exit 1; \
+	 n=$$(grep -c '^- \[ \]' away-tasks.md); \
+	 if [ "$$n" -gt 0 ]; then echo "remaining work = yes [count=$$n]"; \
+	 else echo "remaining work = no [count=0]"; fi
+
+# alias so `away add away-resume` seeds its count (D37 scans for a
+# literal column-0 `remaining:` rule)
+.PHONY: remaining
+remaining: away-remaining
