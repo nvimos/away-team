@@ -1,3 +1,5 @@
+//go:build windows
+
 // Author: DeepSeek V4.1 Flash Free (opencode/deepseek-v4.1-flash-free)
 //
 // spawner is the process make runs. It starts sleeper with DETACHED_PROCESS and

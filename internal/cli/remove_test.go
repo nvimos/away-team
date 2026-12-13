@@ -156,8 +156,10 @@ func TestRemoveRunningVsScheduled(t *testing.T) {
 	if _, _, err = st.Add(job.Job{Dir: filepath.Join(dir, "sched"), Target: "all", State: job.StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	// --running with a dead PID removes only the stale-marker job.
-	code, out, errw := runMain(Config{StateDir: dir}, "remove", "--running")
+	// --running with a dead PID removes only the stale-marker job. The
+	// probe is injected: PID 999 may well exist on a CI runner.
+	dead := Config{StateDir: dir, Alive: func(int, int64) bool { return false }}
+	code, out, errw := runMain(dead, "remove", "--running")
 	if code != ExitOK {
 		t.Fatalf("--running exit = %d (stderr %s)", code, errw.String())
 	}
@@ -190,7 +192,7 @@ func TestRemoveActiveStillBoth(t *testing.T) {
 	if _, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "sched"), Target: "all", State: job.StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	code, out, _ := runMain(Config{StateDir: dir}, "remove", "--active")
+	code, out, _ := runMain(Config{StateDir: dir, Alive: func(int, int64) bool { return false }}, "remove", "--active")
 	if code != ExitOK || !strings.Contains(out.String(), "removed 2 (active:2)") {
 		t.Fatalf("--active: exit %d out %q", code, out.String())
 	}
