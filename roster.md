@@ -64,6 +64,7 @@ finished 2026-12-12 and are recorded in `progress.md` §4.
 | 2026-12-12 | `google/gemini-3.5-flash-lite` | input token-per-minute quota (250k) | ~1 min, or next day for volume |
 | 2026-12-12 | `google/gemini-3-flash-preview` | **daily** request quota (20/day) as wave-A reviewer, retry in ~19 h | 2026-12-13; wave-A review swapped to a vibe instance |
 | 2026-12-12 | `opencode/deepseek-v4.1-flash-free` | **daily** free limit reached at wave-B build start (0 output) | 2026-12-13; wave-B re-assigned to a vibe instance |
+| 2026-12-13 | `opencode/deepseek-v4.1-flash-free` | free limit reached; list-dot and run-logs code reviews got 0 output | 2026-12-14; both moved to muse-ember |
 
 ## Evaluation notes (append as we go)
 
