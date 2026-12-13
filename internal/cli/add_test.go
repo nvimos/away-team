@@ -719,6 +719,12 @@ func resumeActive(t *testing.T, st *store.Store, state job.State) {
 func TestAddResumeMissingAwayRemainingRejects(t *testing.T) {
 	st := admitFixture(t)
 	writeMakefile(t)
+	// Guard-before-seeding: the rejection must happen before any
+	// seeding run is attempted.
+	stubRemaining(t, func(_ context.Context, opts runner.Options) (runner.RunResult, error) {
+		t.Errorf("seeding run invoked for target %q before the literal-rule guard", opts.Target)
+		return runner.RunResult{}, nil
+	})
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
 	if code != ExitRejected {
 		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
@@ -794,6 +800,35 @@ func TestAddResumeDuplicateActiveRefused(t *testing.T) {
 				t.Fatalf("stderr = %q, want a duplicate-active refusal", errw.String())
 			}
 		})
+	}
+}
+
+// TestAddResumeDuplicateCaseFoldedRefused: the per-folder guard matches
+// directories case-insensitively (pathutil.EqualFold), like the rest of
+// the CLI; a stored dir differing only in case still blocks the add.
+func TestAddResumeDuplicateCaseFoldedRefused(t *testing.T) {
+	st := admitFixture(t)
+	writeResumeMakefile(t)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := pathutil.Normalize(wd)
+	if err != nil {
+		dir = wd
+	}
+	insertJob(t, st, job.Job{
+		ID:     "abc123",
+		Dir:    strings.ToUpper(dir[:1]) + dir[1:],
+		Target: "away-resume",
+		State:  job.StateActive,
+	})
+	stubRemaining(t, func(context.Context, runner.Options) (runner.RunResult, error) {
+		return runner.RunResult{}, nil
+	})
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "away-resume")
+	if code != ExitRejected {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
 	}
 }
 

@@ -280,7 +280,11 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// add never pays the 60 s cap. Same refusal style as the other
 	// admission steps.
 	if a.target == "away-resume" {
-		if cur, conflict := activeResume(st, folder); conflict {
+		cur, conflict, err := activeResume(st, folder)
+		if err != nil {
+			return fail(fmt.Sprintf("cannot check for an existing away-resume job: %v", err), ExitRejected)
+		}
+		if conflict {
 			return fail(fmt.Sprintf("an away-resume job is already %s in this folder (id %s); cancel or wait for it before adding another", cur.State, cur.ID), ExitRejected)
 		}
 	}
@@ -318,18 +322,20 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 
 // activeResume reports whether the store already holds a non-terminal
 // (active, stalled or blocked) away-resume job for the folder, and
-// returns that record.
-func activeResume(st *store.Store, folder string) (job.Job, bool) {
+// returns that record. A store that cannot be loaded is an error, not
+// "no conflict": the one-per-folder guarantee must not silently
+// disappear on a corrupt store.
+func activeResume(st *store.Store, folder string) (job.Job, bool, error) {
 	jobs, err := st.Load()
 	if err != nil {
-		return job.Job{}, false
+		return job.Job{}, false, err
 	}
 	for _, cur := range jobs {
-		if cur.Target == "away-resume" && cur.Dir == folder && !cur.State.Terminal() {
-			return cur, true
+		if cur.Target == "away-resume" && pathutil.EqualFold(cur.Dir, folder) && !cur.State.Terminal() {
+			return cur, true, nil
 		}
 	}
-	return job.Job{}, false
+	return job.Job{}, false, nil
 }
 
 // userVars returns a copy of the parsed VAR=value pairs with DRY (any
@@ -355,8 +361,8 @@ func userVars(vars map[string]string) map[string]string {
 // the run below failing (also count-less).
 func remainingTargetIsLiteral(folder, name string) bool {
 	ruleRe := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `\s*:`)
-	for _, name := range makefile.MakefileNames {
-		data, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // fixed names joined to the job folder
+	for _, mf := range makefile.MakefileNames {
+		data, err := os.ReadFile(filepath.Join(folder, mf)) //nolint:gosec // fixed names joined to the job folder
 		if err != nil {
 			continue
 		}
