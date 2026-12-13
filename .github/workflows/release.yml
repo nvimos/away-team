@@ -1,0 +1,72 @@
+# Release, weekly or by hand, at most one per UTC day: run the tests, build, publish a dated
+# prerelease (vYYYY-MM-DD), like the other nvimos projects.
+name: release
+
+on:
+  schedule:
+    - cron: '15 18 * * 6' # saturday 18:15 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - name: today's release is not out yet
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(date -u +%F)"
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $version already exists; nothing to do"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: [check, test]
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: build
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          NAME: away
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            out="dist/$NAME-$VERSION-windows-$arch"
+            CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION" -o "$out/$NAME.exe" "./cmd/$NAME"
+            zip -j "$out.zip" "$out/$NAME.exe" LICENSE README.md
+          done
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          gh release create "$VERSION" dist/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "away $VERSION" --generate-notes --prerelease
