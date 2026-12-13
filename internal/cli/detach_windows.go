@@ -6,16 +6,17 @@ import (
 )
 
 const (
-	detachedProcess     = 0x00000008
+	createNoWindow      = 0x08000000
 	createNewProcessGrp = 0x00000200
 )
 
-// detach makes cmd survive the parent on Windows: detached process,
-// own process group, no window. Output is discarded; the outcome is
-// visible in the store (away list).
+// detach makes cmd survive the parent on Windows: hidden console of its
+// own, own process group. Not DETACHED_PROCESS: a process with no console
+// makes Windows open a visible one for each console child (make).
+// Output is discarded; the outcome is visible in the store (away list).
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: detachedProcess | createNewProcessGrp,
+		CreationFlags: createNoWindow | createNewProcessGrp,
 		HideWindow:    true,
 	}
 }
