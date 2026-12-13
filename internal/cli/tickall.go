@@ -95,11 +95,16 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	logger.Log("gate_mode", "",
 		job.KV{Key: "idle", Value: idleMode(idleSrc)},
 		job.KV{Key: "power", Value: powerMode(pwSrc)})
+	ver := cfg.Version
+	if ver == "" {
+		ver = VersionFallback
+	}
 	opts := tick.Options{
 		Store: st,
 		Log:   logger,
 		Idle:  idleSrc,
 		Power: pwSrc,
+		Away:  ver,
 	}
 	if err := tick.Run(ctx, opts); err != nil {
 		if errors.Is(err, context.Canceled) {

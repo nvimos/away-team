@@ -236,6 +236,10 @@ func sameDirPrefix(p, root string) bool {
 	return sep == filepath.Separator || sep == '/'
 }
 
+// Rel returns the log path relative to the state dir (the last_run_log
+// value).
+func (w *Writer) Rel() string { return w.rel }
+
 // Write appends body bytes. Past the cap it discards into the retained
 // tail (the last tailBytes of the overflow); it never returns an error,
 // so a logging problem can never fail the run.

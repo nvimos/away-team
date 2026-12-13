@@ -33,7 +33,7 @@ Checking state:
       scheduled = active, waiting for the next idle window; the
       'active' filter shows both groups. -v appends a stats block.
   away status
-  away logs <id>
+  away logs <id>                  show the last run's log (away logs --help)
 
 Controlling runs:
   away run <id>                   run a job now (no idle or battery gate)
@@ -87,6 +87,24 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
+	"logs": `away logs <id>
+away logs --prune --keep N
+
+Every run of a job writes one log file under <state dir>/logs/<job id>/
+(the UTC start of the run), holding make's combined output, capped at
+8 MiB with the last 64 KiB kept after the cut. ` + "`away logs <id>`" + `
+prints the file recorded in the job's last_run_log: a run without a
+footer is still in progress, or its supervisor died; a pruned or
+missing file says so (exit 0); anything else unreadable is an error
+(exit 1).
+
+  --prune --keep N   keep the N newest log files of every job (removed
+                     jobs included) and delete the rest; prints one
+                     line per job that lost files. --keep 0 deletes
+                     all. Pruning a running job's log loses that log,
+                     never the run. Usage errors exit 2 and touch
+                     nothing.
+`,
 	"contract": `away contract
 
 Prints the resume-contract template to stdout in three labelled parts

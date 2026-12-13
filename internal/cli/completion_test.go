@@ -327,8 +327,10 @@ func TestJobIDsReadOnlyPinned(t *testing.T) {
 		t.Fatalf("absent store must yield no ids, got %v", ids)
 	}
 	code, out, errw := runC(t, []string{"__complete", "logs", ""}, cfg)
-	if code != ExitOK || out != "" || errw != "" {
-		t.Fatalf("absent store must complete silently (out=%q errw=%q)", out, errw)
+	// Absent store: no id candidates and no error — but the command's
+	// flags still complete (as `list`'s do).
+	if code != ExitOK || errw != "" || strings.Contains(out, "abc123\n") {
+		t.Fatalf("absent store must complete no ids, silently (out=%q errw=%q)", out, errw)
 	}
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {

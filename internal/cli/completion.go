@@ -54,6 +54,7 @@ var completionFlags = map[string][]string{
 	"remove":     {"--rejected", "--cancelled", "--active", "--running", "--scheduled", "--all"},
 	"prune":      {"--older-than", "--dry-run"},
 	"completion": {"-i", "-y"},
+	"logs":       {"--prune", "--keep"},
 }
 
 // listStates are the filter words `away list` accepts (section 3; the

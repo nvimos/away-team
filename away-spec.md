@@ -72,6 +72,7 @@ away resume <id>
 away prune [--older-than <duration>] [--dry-run]
 away stop
 away logs <id>
+away logs --prune --keep N
 away run <id> [--wait]
 away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
 away list --json
@@ -91,7 +92,7 @@ List output format (owner, 2026-12-13):
   their literal `NAME=value` spelling — and ` ui` when set), then — when
   present — `reason`, `finished`, `last run`, `created` (with `age:`),
   `remaining`, `stall ticks`, `cap-timeouts`, `killed by`, `last error`,
-  `last run duration`, `runs in logs`. Free-text values (`reason`,
+  `last run duration`, `runs in away.log`. Free-text values (`reason`,
   `last error`) never contain escape sequences: they print plain when
   unambiguous, otherwise wrapped in the first quote style that does not
   collide with the value (`«...»`, then `[[...]]`), with `"...")` escaping
@@ -121,6 +122,10 @@ GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
 - A job in any other state is not started (use `away resume` first).
 - Exit code `0` when the run was started (background: when the child was spawned) without an error, `1` otherwise.
 - A make target named `run` is scheduled with `away add run`.
+
+Run logs (owner, 2026-12-13, run-logs proposal): every run of a job — `away run`, `--wait`, scheduled ticks — writes one file under `<state dir>/logs/<job id>/<UTC start, 20261213T114808.455Z>.log`, created exclusively (a `-2` suffix on a same-millisecond collision). The header is written and closed before make starts; only then is the job's `last_run_log` (a path relative to the state dir) set. The body is make's combined output, raw bytes, streamed while the run goes through a 4 KiB buffer, capped at 8 MiB per file: past the cap a `cut` line records the discarded bytes and the last 64 KiB follow it, so the end of a noisy run is never lost. The footer is written after the outcome is decided (battery and idle stops show their real cause): end, duration, exit code, killed_by, remaining, error, bytes cut; a run that could not start records the error. Header and footer are one JSON object each on a `#` comment line, so make variables containing newlines cannot forge a line; the only environment variable recorded is the parent `PATH`. Each job keeps at most 6942 log files (the oldest by name are deleted, never the file just created). A logging error never fails or stops the run and never touches `last_error`: it is noted in `away.log`, and `away run --wait` prints one warning. Non-job commands are not collected.
+
+`away logs <id>` streams the file recorded in `last_run_log`. A file without a footer gets a closing note: the run is in progress, or its supervisor died. No log yet, or a pruned one: says so, exit 0. Another read error, or a stored path outside `<state>/logs`: stderr, exit 1. `away logs --prune --keep N` keeps the N newest files of every job under `logs/` (including removed jobs) and prints one line per job that lost files; `--keep 0` deletes all. Usage errors — `--prune` without `--keep`, `--keep` without `--prune`, N not matching `^[0-9]+$` or overflowing, or an id with `--prune` — exit 2 and touch nothing. Only regular files matching the run-log name pattern, one level under `logs/`, are touched; links and junctions are skipped; a file already gone is ignored. Pruning a running job's log is allowed: that run's log is lost, the run is not affected.
 
 Bare invocation (owner, 2026-12-13; openspec away-bare-invocation): bare `away` lists the schedulable make targets of the current directory as one-liner `away add <target>` commands — the folder is implied, never printed (D46). Each one-liner carries an aligned vars column naming only the `?=` knobs that target actually references (text-only scan of the target's own rule lines/recipe: `$(N)`/`${N}` references plus target-specific assignments; `-` when none). When the store already holds active jobs in this directory, a trailing section lists each with its manual-trigger command (`away run <id>    # <target> <vars>`) — strictly read-only: the store is opened only when jobs.json already exists, so bare `away` never creates state. Without compatible targets it prints the brief help instead.
 

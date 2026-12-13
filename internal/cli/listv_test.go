@@ -83,7 +83,7 @@ func TestListVerboseBlockContent(t *testing.T) {
 		"last run:", "finished:", "created:", "age:",
 		"remaining: 7", "stall ticks: 2", "cap-timeouts: 1",
 		"killed by: cap", "last error: boom", "reason: why",
-		"last run duration: 10m0s", "runs in logs: 1",
+		"last run duration: 10m0s", "runs in away.log: 1",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("block missing %q in:\n%s", want, got)

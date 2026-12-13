@@ -110,7 +110,19 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	}
 	defer func() { _ = lk.Release() }()
 
-	ran, after, err := tick.RunOne(ctx, tick.Options{Store: st, Log: log.New(dir)}, j.ID)
+	ver := cfg.Version
+	if ver == "" {
+		ver = VersionFallback
+	}
+	ran, after, err := tick.RunOne(ctx, tick.Options{
+		Store: st,
+		Log:   log.New(dir),
+		Warn: func(msg string) {
+			// One warning per run-log failure; the same note is in away.log.
+			fmt.Fprintf(errw, "away run: warning: %s\n", msg)
+		},
+		Away: ver,
+	}, j.ID)
 	if interrupted(ctx) {
 		return ExitSignal
 	}

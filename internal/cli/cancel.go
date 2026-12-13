@@ -4,18 +4,22 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"time"
 
 	"away/internal/args"
 	"away/internal/dur"
 	"away/internal/job"
 	"away/internal/pathutil"
+	"away/internal/runlogs"
 	"away/internal/store"
 )
 
@@ -420,8 +424,18 @@ func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
 	return ExitOK
 }
 
+// keepRe is the only spelling of a --keep count: plain digits, no sign,
+// no overflow (checked against int afterwards).
+var keepRe = regexp.MustCompile(`^[0-9]+$`)
+
+// footerMarker identifies the closing footer line of a complete run log
+// (the format is frozen by internal/runlogs' golden test).
+const footerMarker = "--- end ---\n# {\"end\":"
+
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("logs", withHelp(args.Spec{}), argv, "away logs <id>", errw)
+	res := parseSub("logs", withHelp(args.Spec{
+		Longs: map[string]args.Arity{"prune": args.NoArg, "keep": args.RequiredArg},
+	}), argv, "away logs <id> | away logs --prune --keep N", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -429,8 +443,51 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		printHelp(out)
 		return ExitOK
 	}
-	if len(res.Args) != 1 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: away logs <id>")
+	prune := res.Bool("prune")
+	keepStr, haveKeep := res.Value("keep")
+	if prune != haveKeep {
+		if prune {
+			fmt.Fprintln(errw, "away logs: --prune requires --keep N")
+		} else {
+			fmt.Fprintln(errw, "away logs: --keep requires --prune")
+		}
+		return ExitUsage
+	}
+	keep := 0
+	if haveKeep {
+		if !keepRe.MatchString(keepStr) {
+			fmt.Fprintf(errw, "away logs: --keep wants a plain non-negative number, got %q\n", keepStr)
+			return ExitUsage
+		}
+		v, err := strconv.ParseInt(keepStr, 10, strconv.IntSize)
+		if err != nil {
+			fmt.Fprintf(errw, "away logs: --keep overflows: %q\n", keepStr)
+			return ExitUsage
+		}
+		keep = int(v)
+	}
+	dir, err := stateDir(cfg)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return ExitRejected
+	}
+	if prune {
+		if len(res.Args) != 0 {
+			fmt.Fprintln(errw, "away logs: an id cannot be combined with --prune")
+			return ExitUsage
+		}
+		report, err := runlogs.Prune(dir, keep)
+		if err != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", err)
+			return ExitRejected
+		}
+		for _, jp := range report {
+			fmt.Fprintf(out, "pruned %d log(s) for %s\n", jp.Removed, jp.JobID)
+		}
+		return ExitOK
+	}
+	if len(res.Args) != 1 {
+		fmt.Fprintln(errw, "usage: away logs <id> | away logs --prune --keep N")
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -447,11 +504,23 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintln(out, "no run log recorded for "+j.ID)
 		return ExitOK
 	}
-	data, err := os.ReadFile(j.LastRunLog)
+	p, err := runlogs.Resolve(dir, j.LastRunLog)
+	if err != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", err)
+		return ExitRejected
+	}
+	data, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		fmt.Fprintf(out, "run log pruned or missing: %s\n", j.LastRunLog)
+		return ExitOK
+	}
 	if err != nil {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
 	}
 	_, _ = out.Write(data)
+	if !bytes.Contains(data, []byte(footerMarker)) {
+		fmt.Fprintln(out, "\nno footer recorded: the run is still in progress, or its supervisor died")
+	}
 	return ExitOK
 }
