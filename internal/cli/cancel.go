@@ -433,16 +433,94 @@ var keepRe = regexp.MustCompile(`^[0-9]+$`)
 // (the format is frozen by internal/runlogs' golden test).
 const footerLinePrefix = "# {"
 
+// logIndexRe matches an explicit -N log selection token: a dash
+// followed by plain digits (-0 is the newest log, -1 the one before
+// it, and so on). The whole token is one number, so -200 works.
+var logIndexRe = regexp.MustCompile(`^-([0-9]+)$`)
+
+// logIndex is the outcome of scanning argv for a -N selection.
+type logIndex struct {
+	present bool
+	back    int    // digits after the dash; 0 = newest
+	err     string // usage reason, "" when the scan is clean
+}
+
+// scanLogIndex removes explicit -N tokens (anywhere after the job
+// id, before `--`) from argv and reports the selection. A -N before
+// any positional is a usage error, never a job id: job ids are
+// 6-hex, so a leading-dash first argument stays an error, as do
+// multiple indexes and an overflowing one. The value of --keep is
+// skipped, so `--keep -1` reaches the keep validation below instead
+// of being misread as a selection. Tokens that are not exactly
+// -<digits> (e.g. -1x) pass through to the option parser, which
+// rejects them as unknown options.
+func scanLogIndex(argv []string) ([]string, logIndex) {
+	idx := logIndex{}
+	var rest []string
+	seenArg := false
+	afterDashDash := false
+	for i := 0; i < len(argv); i++ {
+		a := argv[i]
+		switch {
+		case afterDashDash:
+			rest = append(rest, a)
+		case a == "--":
+			afterDashDash = true
+			rest = append(rest, a)
+		case a == "--keep":
+			rest = append(rest, a)
+			if i+1 < len(argv) {
+				i++
+				rest = append(rest, argv[i])
+			}
+		default:
+			if m := logIndexRe.FindStringSubmatch(a); m != nil {
+				switch {
+				case idx.err != "":
+					// Keep the first problem; the command
+					// exits 2 either way.
+				case !seenArg:
+					idx.err = fmt.Sprintf("%s needs a job id before it", a)
+				case idx.present:
+					idx.err = "only one -N index may be given"
+				default:
+					n, err := strconv.Atoi(m[1])
+					if err != nil {
+						idx.err = fmt.Sprintf("invalid log index %q", a)
+					} else {
+						idx.present, idx.back = true, n
+					}
+				}
+				continue
+			}
+			if a == "-" || !strings.HasPrefix(a, "-") {
+				seenArg = true
+			}
+			rest = append(rest, a)
+		}
+	}
+	return rest, idx
+}
+
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
+	const usage = "away logs <id> [-N] | away logs -l [<id>] | away logs --prune --keep N"
+	argv, idx := scanLogIndex(argv)
 	res := parseSub("logs", withHelp(args.Spec{
-		Longs: map[string]args.Arity{"prune": args.NoArg, "keep": args.RequiredArg},
-	}), argv, "away logs <id> | away logs --prune --keep N", errw)
+		Shorts:    map[byte]args.Arity{'l': args.NoArg},
+		ShortLong: map[byte]string{'l': "list"},
+		Longs:     map[string]args.Arity{"prune": args.NoArg, "keep": args.RequiredArg, "list": args.NoArg},
+	}), argv, usage, errw)
 	if res == nil {
 		return ExitUsage
 	}
 	if res.Help() {
 		printHelp(out)
 		return ExitOK
+	}
+	if idx.err != "" {
+		fmt.Fprintf(errw, "away logs: %s\n", idx.err)
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
 	}
 	prune := res.Bool("prune")
 	keepStr, haveKeep := res.Value("keep")
@@ -467,6 +545,22 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		keep = int(v)
 	}
+	list := res.Bool("list")
+	if list && prune {
+		fmt.Fprintln(errw, "away logs: -l cannot be combined with --prune")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if idx.present && prune {
+		fmt.Fprintln(errw, "away logs: -N cannot be combined with --prune")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if list && idx.present {
+		fmt.Fprintln(errw, "away logs: -N cannot be combined with -l (the listing shows every file)")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
 	dir, err := stateDir(cfg)
 	if err != nil {
 		fmt.Fprintln(errw, err)
@@ -490,8 +584,46 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	}
+	if list {
+		if len(res.Args) > 1 {
+			fmt.Fprintln(errw, "usage: "+usage)
+			return ExitUsage
+		}
+		if len(res.Args) == 0 {
+			groups, lerr := runlogs.List(dir)
+			if lerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", lerr)
+				return ExitRejected
+			}
+			printRunLogGroups(out, groups)
+			return ExitOK
+		}
+		st, serr := openStore(cfg)
+		if serr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", serr)
+			return ExitRejected
+		}
+		j, ferr := findJob(st, res.Args[0])
+		if ferr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", ferr)
+			return ExitRejected
+		}
+		files, lerr := runlogs.ListJob(dir, j.ID)
+		if lerr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", lerr)
+			return ExitRejected
+		}
+		if len(files) == 0 {
+			printNoLog(cfg, out, j)
+			return ExitOK
+		}
+		for _, f := range files {
+			fmt.Fprintf(out, "%s  %d\n", f.Name, f.Size)
+		}
+		return ExitOK
+	}
 	if len(res.Args) != 1 {
-		fmt.Fprintln(errw, "usage: away logs <id> | away logs --prune --keep N")
+		fmt.Fprintln(errw, "usage: "+usage)
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -504,18 +636,57 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
 	}
-	if j.LastRunLog == "" {
-		printNoLog(cfg, out, j)
-		return ExitOK
-	}
-	p, err := runlogs.Resolve(dir, j.LastRunLog)
+	// Selection is by recency order over the retained files, not by
+	// the stored last_run_log pointer: index 0 (or no index) is the
+	// newest file by name order, -1 the one before it, and so on,
+	// clamping at the oldest.
+	files, err := runlogs.ListJob(dir, j.ID)
 	if err != nil {
 		fmt.Fprintf(errw, "away logs: %v\n", err)
 		return ExitRejected
 	}
-	f, err := os.Open(p)
+	if len(files) == 0 {
+		if idx.present || j.LastRunLog == "" {
+			// An explicit index over no files gets the
+			// no-log message and no showing line.
+			printNoLog(cfg, out, j)
+			return ExitOK
+		}
+		// No index and no files on disk: keep the recorded
+		// pointer's diagnostics (pruned/missing, or a stored
+		// path outside logs/ is an error).
+		p, rerr := runlogs.Resolve(dir, j.LastRunLog)
+		if rerr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", rerr)
+			return ExitRejected
+		}
+		f, oerr := os.Open(p)
+		if os.IsNotExist(oerr) {
+			fmt.Fprintf(out, "run log pruned or missing: %s\n", j.LastRunLog)
+			return ExitOK
+		}
+		if oerr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", oerr)
+			return ExitRejected
+		}
+		defer func() { _ = f.Close() }()
+		if serr := streamLogFile(out, f); serr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", serr)
+			return ExitRejected
+		}
+		return ExitOK
+	}
+	eff := 0
+	if idx.present {
+		eff = idx.back
+		if eff > len(files)-1 {
+			eff = len(files) - 1 // past the oldest: clamp to it
+		}
+	}
+	sel := files[eff]
+	f, err := os.Open(sel.Path)
 	if os.IsNotExist(err) {
-		fmt.Fprintf(out, "run log pruned or missing: %s\n", j.LastRunLog)
+		fmt.Fprintf(out, "run log pruned or missing: logs/%s/%s\n", j.ID, sel.Name)
 		return ExitOK
 	}
 	if err != nil {
@@ -523,18 +694,54 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	defer func() { _ = f.Close() }()
+	if serr := streamLogFile(out, f); serr != nil {
+		fmt.Fprintf(errw, "away logs: %v\n", serr)
+		return ExitRejected
+	}
+	if idx.present {
+		// After the log body: report the effective index
+		// actually used (post-clamp) on stderr.
+		if eff == 0 {
+			fmt.Fprintln(errw, "away logs: showing 0")
+		} else {
+			fmt.Fprintf(errw, "away logs: showing -%d\n", eff)
+		}
+	}
+	return ExitOK
+}
+
+// printRunLogGroups prints the grouped listing shared by
+// `away logs -l` (no id) and `away list --logs`: one bare job-id
+// header per job (ids sorted by runlogs.List), each file line
+// indented two spaces as "<filename>  <bytes>". No groups at all
+// says so.
+func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs) {
+	if len(groups) == 0 {
+		fmt.Fprintln(out, "no run logs found")
+		return
+	}
+	for _, g := range groups {
+		fmt.Fprintln(out, g.JobID)
+		for _, f := range g.Files {
+			fmt.Fprintf(out, "  %s  %d\n", f.Name, f.Size)
+		}
+	}
+}
+
+// streamLogFile streams one run log to out and appends the
+// missing-footer note when the file's final line is not a footer.
+func streamLogFile(out io.Writer, f io.Reader) error {
 	// Stream: the body is bounded only by the cap for legit files, and
 	// the footer check must not be fooled by body text that contains
 	// the footer marker — only the file's final line counts.
 	last, cerr := streamLog(out, f)
 	if cerr != nil {
-		fmt.Fprintf(errw, "away logs: %v\n", cerr)
-		return ExitRejected
+		return cerr
 	}
 	if !hasFooterLine(last) {
 		fmt.Fprintln(out, "\nno footer recorded: the run is still in progress, or its supervisor died")
 	}
-	return ExitOK
+	return nil
 }
 
 // printNoLog explains a job without a recorded log: it never ran, or it

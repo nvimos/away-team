@@ -14,6 +14,7 @@ import (
 	"away/internal/job"
 	"away/internal/log"
 	"away/internal/pathutil"
+	"away/internal/runlogs"
 	"away/internal/store"
 )
 
@@ -49,7 +50,7 @@ var displayGroups = []displayGroup{
 	{name: "rejected", state: job.StateRejected},
 }
 
-const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json]"
+const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json] [--logs]"
 
 // tildeDir renders dir for the listing, with the home folder as ~. Only
 // whole folder names match, ignoring case. Display only: the stored dir
@@ -82,7 +83,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'v': args.NoArg},
 		ShortLong: map[byte]string{'v': "verbose"},
-		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg},
+		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg, "logs": args.NoArg},
 	}), argv, listUsage, errw)
 	if res == nil {
 		return ExitUsage
@@ -105,6 +106,81 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			fmt.Fprintln(errw, "usage: "+listUsage)
 			return ExitUsage
 		}
+	}
+	if res.Bool("logs") {
+		// Text listing only: --json and -v are usage errors here.
+		if jsonOut {
+			fmt.Fprintln(errw, "away list: --logs cannot be combined with --json")
+			fmt.Fprintln(errw, "usage: "+listUsage)
+			return ExitUsage
+		}
+		if verbose {
+			fmt.Fprintln(errw, "away list: --logs cannot be combined with -v")
+			fmt.Fprintln(errw, "usage: "+listUsage)
+			return ExitUsage
+		}
+		if filter != "" && !knownFilter(filter) {
+			fmt.Fprintf(errw, "away list: unknown state %q\n", filter)
+			return ExitUsage
+		}
+		// Unrestricted: every job directory under logs/, orphans
+		// included (nil allowed set). With `.` or a state,
+		// restrict to the matching store jobs; orphans drop out.
+		var allowed map[string]bool
+		if here || filter != "" {
+			st, err := openStore(cfg)
+			if err != nil {
+				fmt.Fprintf(errw, "away list: %v\n", err)
+				return ExitRejected
+			}
+			jobs, err := st.Load()
+			if err != nil {
+				fmt.Fprintf(errw, "away list: %v\n", err)
+				return ExitRejected
+			}
+			if here {
+				wd, err := os.Getwd()
+				if err != nil {
+					fmt.Fprintf(errw, "away list: %v\n", err)
+					return ExitRejected
+				}
+				jobs = jobsInDir(jobs, wd)
+			}
+			if filter != "" {
+				var kept []job.Job
+				for _, j := range jobs {
+					if jobInStateFilter(j, filter) {
+						kept = append(kept, j)
+					}
+				}
+				jobs = kept
+			}
+			allowed = map[string]bool{}
+			for _, j := range jobs {
+				allowed[j.ID] = true
+			}
+		}
+		sd, err := stateDir(cfg)
+		if err != nil {
+			fmt.Fprintf(errw, "away list: %v\n", err)
+			return ExitRejected
+		}
+		groups, err := runlogs.List(sd)
+		if err != nil {
+			fmt.Fprintf(errw, "away list: %v\n", err)
+			return ExitRejected
+		}
+		if allowed != nil {
+			var kept []runlogs.JobLogs
+			for _, g := range groups {
+				if allowed[g.JobID] {
+					kept = append(kept, g)
+				}
+			}
+			groups = kept
+		}
+		printRunLogGroups(out, groups)
+		return ExitOK
 	}
 	st, err := openStore(cfg)
 	if err != nil {
@@ -158,7 +234,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	shown := 0
-	home, _ := os.UserHomeDir() // unknown home = full paths
+	home, _ := os.UserHomeDir()  // unknown home = full paths
 	level := listColorLevel(out) // D41: no color in --json (handled above)
 	// D43: log-derived stats are parsed once, read-only, only for -v.
 	var stats map[string]log.RunStats
@@ -262,6 +338,20 @@ func groupMatches(g displayGroup, j job.Job) bool {
 		return (j.RunningSince != nil) == g.running
 	}
 	return true
+}
+
+// jobInStateFilter reports whether j matches the `list` state
+// filter, using the same display-group split as the plain listing
+// (`active` matches running and scheduled alike).
+func jobInStateFilter(j job.Job, filter string) bool {
+	for _, g := range displayGroups {
+		if (filter == "active" && g.state == job.StateActive) || g.name == filter {
+			if groupMatches(g, j) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // knownFilter accepts every display group name plus `active`, which is
