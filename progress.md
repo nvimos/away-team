@@ -161,6 +161,7 @@ before stage 1. Sonnet's are D25–D28.
 | D50 | Owner (2026-12-13): `away run` must not hold the shell | Background by default: detached self re-exec (`AWAY_RUN_CHILD` marker), exit 0 with child pid; `--wait` keeps blocking. The folder lock is probed before backgrounding so a busy folder refuses synchronously (commit `4153b8a`). Supersedes D44's foreground/tick-lock behaviour |
 | D51 | Owner (2026-12-13): busy messages must name the holder | The LockFileEx-held lock file is unreadable by design, so each acquirer also writes a readable `<name>.lock.pid` sidecar (removed on release); `holderPID` reads it and liveness-checks the pid (crash-stale sidecar → "unknown"). Commit `c411415` |
 | D52 | Owner (2026-12-13): the default per-run cap is 3 hours | `defaultMaxRunSeconds`; initial setting, to be refined. Jobs already added keep their stored cap |
+| D53 | Owner (2026-12-13): help stacks, in three levels | `-h` bare bones, `-hh` all commands except completion, `-hhh` every section with notes and exit codes; `-v` counts as one more `h`. `away <section> -h` / `-hh` expands one section only, one level deeper than the main help. No side-by-side columns, no repeated sections. `internal/cli/help.go`, spec §3 |
 
 Open after D44:
 - `TestRoutingSubcommands/empty` fails on `main`: it expects a bare `away` to exit 2, but `f4ffee4` makes it exit 0.
@@ -350,3 +351,4 @@ the PM's call once single-PM ownership is picked.
 | 2026-12-13 ~19:00 | list-tilde (TASK-323) | built by the PM; review gemini-3-flash; verifier muse-ember (mimo quota) | background shells | **done** — verdict merge, PASS, merged and installed |
 | 2026-12-13 | run-logs lane (TASK-316) | builder vibe; review muse-ember; fixers vibe (budget died), muse-ember; verifiers gemini x2 (quota), Claude Haiku | worktree PR-run-logs | **done** — PASS after one more fix (9dc4ab9), merged 69f4960, installed |
 | 2026-12-13 | 3h default cap (TASK-326) | built by PM; review muse-ember; verifier Claude Haiku | worktree PR-cap-3h | **done** - merged and installed |
+| 2026-12-13 | stacked help (TASK-328, D53) | built by the PM (Claude Code, owner asked for it directly); no review or verifier yet | main checkout, uncommitted | **open** - vet and `go test ./...` pass; left: commit on a PR- branch, review, verifier, merge, install |

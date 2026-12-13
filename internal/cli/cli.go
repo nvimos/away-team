@@ -121,6 +121,11 @@ func Main(cfg Config) int {
 			return runBare(cfg, out, errw)
 		}
 	}
+	// Help flags stack (D53, help.go); the word `help` counts as one h.
+	if asksHelp(cfg.Args[0]) {
+		level, names := splitHelp(cfg.Args)
+		return runHelp(level, names, out, errw)
+	}
 	// Prefix matching at the command position (openspec:
 	// away-prefix-matching): an exact or unique case-insensitive prefix
 	// routes to its subcommand; an ambiguous prefix refuses with the
@@ -128,7 +133,8 @@ func Main(cfg Config) int {
 	// matches nothing falls through to `add` below (bare make target).
 	if resolved, cands, ok := args.ResolveCommand(cfg.Args[0], subcommandOrder); ok {
 		if resolved == "help" {
-			return runHelpCommand(cfg, out, errw)
+			level, names := splitHelp(cfg.Args[1:])
+			return runHelp(level+1, names, out, errw)
 		}
 		cfg.Args = append([]string{resolved}, cfg.Args[1:]...)
 	} else if len(cands) > 1 {
@@ -140,11 +146,16 @@ func Main(cfg Config) int {
 		// version synonyms never fall through to add; a prefix of
 		// either resolves (`away v`, `away -ver`).
 		if syn == "help" {
-			printHelp(out)
-		} else {
-			printVersion(out, cfg.Version)
+			level, names := splitHelp(cfg.Args[1:])
+			return runHelp(level+1, names, out, errw)
 		}
+		printVersion(out, cfg.Version)
 		return ExitOK
+	} else if _, found := findSection(cfg.Args[0]); found && asksHelp(cfg.Args[1:]...) {
+		// `away schedule -h`: a section name only counts together with a
+		// help flag; without one it stays a make target.
+		level, names := splitHelp(cfg.Args)
+		return runHelp(level, names, out, errw)
 	}
 	cmd := cfg.Args[0]
 	rest := cfg.Args[1:]
@@ -159,15 +170,9 @@ func Main(cfg Config) int {
 	// Per-command --help (owner request, 2026-12-13): a general flag on
 	// every subcommand. Commands with detailed help print it; the rest
 	// answer "no more help for <command>".
-	for _, a := range rest {
-		if a == "-h" || a == "--help" {
-			if txt, ok := commandHelp[cmd]; ok {
-				fmt.Fprint(out, txt)
-			} else {
-				fmt.Fprintf(out, "no more help for %q (see away -h for the general help)\n", cmd)
-			}
-			return ExitOK
-		}
+	if asksHelp(rest...) {
+		printCommandHelp(out, cmd)
+		return ExitOK
 	}
 	switch cmd {
 	case "add":

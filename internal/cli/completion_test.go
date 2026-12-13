@@ -414,7 +414,7 @@ func TestRoutingCompletion(t *testing.T) {
 
 // TestCompletionInHelp pins that help mentions the completion command.
 func TestCompletionInHelp(t *testing.T) {
-	_, out, errw := runC(t, []string{"-h"}, Config{})
+	_, out, errw := runC(t, []string{"-hhh"}, Config{})
 	if errw != "" || !strings.Contains(out, "away completion [bash|zsh|pwsh]") {
 		t.Fatal("help must document the completion command")
 	}

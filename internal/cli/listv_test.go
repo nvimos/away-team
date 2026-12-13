@@ -217,7 +217,7 @@ func TestListVerboseWithStateFilter(t *testing.T) {
 }
 
 func TestListVerboseHelpLine(t *testing.T) {
-	_, out, _ := runMain(Config{StateDir: t.TempDir()}, "--help")
+	_, out, _ := runMain(Config{StateDir: t.TempDir()}, "-hh")
 	if !strings.Contains(out.String(), "away list [-v|--verbose]") {
 		t.Errorf("help line not updated:\n%s", out.String())
 	}

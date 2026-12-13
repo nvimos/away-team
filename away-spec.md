@@ -129,7 +129,22 @@ Run logs (owner, 2026-12-13, run-logs proposal): every run of a job — `away ru
 
 Bare invocation (owner, 2026-12-13; openspec away-bare-invocation): bare `away` lists the schedulable make targets of the current directory as one-liner `away add <target>` commands — the folder is implied, never printed (D46). Each one-liner carries an aligned vars column naming only the `?=` knobs that target actually references (text-only scan of the target's own rule lines/recipe: `$(N)`/`${N}` references plus target-specific assignments; `-` when none). When the store already holds active jobs in this directory, a trailing section lists each with its manual-trigger command (`away run <id>    # <target> <vars>`) — strictly read-only: the store is opened only when jobs.json already exists, so bare `away` never creates state. Without compatible targets it prints the brief help instead.
 
-Per-command help (owner, 2026-12-13, D47): `--help`/`-h` is a general flag on every subcommand. A command with detailed help prints it (exit 0); the rest answer `no more help for "<cmd>" (see away -h for the general help)`. The main help keeps sections to single lines and points at the per-command help (currently: `away remove --help`).
+Per-command help (owner, 2026-12-13, D47): `--help`/`-h` is a general flag on every subcommand. A command with detailed help prints it (exit 0); the rest answer `no more help for "<cmd>"` and name the section that documents the command. Commands with detailed help: `logs`, `remove`, `completion`, `contract`.
+
+Stacked help (owner, 2026-12-13, D53): every `h`, every `-v` and the word `help` count as one level, so `-hhh`, `-hvv`, `-h -vv` and `help -vv` are the same. Levels above 3 show level 3; all exit 0. Naming a section prints only that section, one level deeper than the main help.
+
+| Main help | Shows |
+|---|---|
+| `away -h` | bare bones: the essential commands, and that `h` stacks |
+| `away -hh` | all commands of every section except shell completion |
+| `away -hhh` | every section with its notes, and the exit codes |
+
+| Section help | Shows |
+|---|---|
+| `away schedule -h`, `away help schedule` | the section's commands and notes |
+| `away schedule -hh`, `away help schedule -h` | the section's full documentation |
+
+Sections: `schedule`, `state`, `control`, `task`, `contract`, `completion`, `options`; a unique prefix works, and subcommand names and prefixes win (so `away completion -h` and `away contract -h` print the command's help). A section name counts only together with a help flag or `help`; `away schedule` alone still schedules a make target of that name.
 
 ### 3.1 Duration parsing
 Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` (30 days fixed), `y` (365 days). Combined forms allowed (e.g. `1h30m`).
