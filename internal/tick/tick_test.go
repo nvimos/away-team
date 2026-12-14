@@ -76,6 +76,7 @@ func findJob(t *testing.T, st *store.Store, id string) job.Job {
 }
 
 func TestApplyOutcomeTable(t *testing.T) {
+	t.Parallel()
 	base := func() job.Job {
 		j := activeJob(t, "abc123")
 		return j
@@ -282,6 +283,7 @@ func (f fakePower) Status() (job.PowerStatus, error) {
 }
 
 func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "blk001")
 	j.Dir = filepath.Join(t.TempDir(), "gone") // never created
 	st, stored := newTestStore(t, j)
@@ -311,6 +313,7 @@ func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
 // before the detached child acquires it; a stale claim is reaped and
 // the pick proceeds.
 func TestRunSkipsFolderWithFreshClaim(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "clm0001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -352,6 +355,7 @@ func TestRunSkipsFolderWithFreshClaim(t *testing.T) {
 }
 
 func TestRunYesToDoneEndToEnd(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "e2e0001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -382,6 +386,7 @@ func TestRunYesToDoneEndToEnd(t *testing.T) {
 // count-less job both stall after exactly 3 completed runs — the
 // seed removed the free baseline run counted jobs used to get.
 func TestRunSeededCountStallsOnThirdRun(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		seed  *int
@@ -419,6 +424,7 @@ func TestRunSeededCountStallsOnThirdRun(t *testing.T) {
 // initially empty queue the supervisor waits briefly and re-loads
 // before exiting, so a job added during the window still runs.
 func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := &store.Store{Dir: dir}
 	j := activeJob(t, "settle1")
@@ -443,6 +449,7 @@ func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
 // TestRunUnknownStatusDoesNotHangLoop moved to hang_slow_test.go (slow tag).
 
 func TestRunGatesStopThePass(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "gate001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -495,6 +502,7 @@ func (errPower) Status() (job.PowerStatus, error) {
 // opposed to a successful Unknown/255 reading) blocks the run instead
 // of falling through open.
 func TestRunPowerErrorFailsClosed(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "pwerr001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -516,6 +524,7 @@ func TestRunPowerErrorFailsClosed(t *testing.T) {
 }
 
 func TestRunContextCancellationHonoured(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "ctx00001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -534,6 +543,7 @@ func TestRunContextCancellationHonoured(t *testing.T) {
 }
 
 func TestRunUIAndNonUIDoNotMix(t *testing.T) {
+	t.Parallel()
 	ui := activeJob(t, "ui00001")
 	ui.UI = true
 	cpu := activeJob(t, "cpu0001")
@@ -556,6 +566,7 @@ func TestRunUIAndNonUIDoNotMix(t *testing.T) {
 }
 
 func TestReapCrashMarker(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "crash001")
 	old := time.Now().UTC().Add(-time.Hour)
 	j.RunningSince = &old
@@ -578,6 +589,7 @@ func TestReapCrashMarker(t *testing.T) {
 }
 
 func TestFakeIdleSourceAlwaysIdle(t *testing.T) {
+	t.Parallel()
 	var fake FakeIdleSource
 	if fake.LastRealInput().IsZero() {
 		t.Fatal("FakeIdleSource must report a non-zero past timestamp (D32)")
@@ -588,6 +600,7 @@ func TestFakeIdleSourceAlwaysIdle(t *testing.T) {
 }
 
 func TestPickableOrderAndFiltering(t *testing.T) {
+	t.Parallel()
 	jobs := []job.Job{
 		func() job.Job { j := activeJob(t, "b"); j.State = job.StateDone; return j }(),
 		activeJob(t, "c"),
@@ -663,6 +676,7 @@ func (h hookIdle) LastRealInput() time.Time {
 // cancelled between pick and run start is not run from its stale
 // snapshot.
 func TestRunCancelledBeforeStartSkipsRunner(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "f7000001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -689,6 +703,7 @@ func TestRunCancelledBeforeStartSkipsRunner(t *testing.T) {
 // outcome persist merges tick-owned fields into the current record
 // instead of resurrecting the job to the outcome's state.
 func TestRunCancelledDuringRunIsNotClobbered(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "f7000002")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -723,6 +738,7 @@ func TestRunCancelledDuringRunIsNotClobbered(t *testing.T) {
 // parked blocked by a transient outage runs on a later cycle once
 // the folder is back (no manual resume needed).
 func TestRunBlockedRetriedWhenReachableAgain(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "blk002")
 	j.Dir = filepath.Join(t.TempDir(), "gone")
 	st, stored := newTestStore(t, j)
@@ -765,6 +781,7 @@ func TestRunBlockedRetriedWhenReachableAgain(t *testing.T) {
 // TestRunBlockedStillUnreachableDoesNotRelog: a job that stays
 // blocked across cycles logs state_changed exactly once.
 func TestRunBlockedStillUnreachableDoesNotRelog(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "blk003")
 	j.Dir = filepath.Join(t.TempDir(), "gone")
 	st, stored := newTestStore(t, j)
@@ -789,6 +806,7 @@ func TestRunBlockedStillUnreachableDoesNotRelog(t *testing.T) {
 }
 
 func TestInfraErrorsFailAfterThree(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "infra01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -853,6 +871,7 @@ func footerOf(t *testing.T, dir, id string) string {
 // only — never from the job's historic LastError, and never from the
 // clean-run stall-neutral reason.
 func TestFooterCleanRunNoPhantomError(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		lastError string
@@ -884,6 +903,7 @@ func TestFooterCleanRunNoPhantomError(t *testing.T) {
 // TestFooterStallRecordsReason: a stalled run keeps its specific reason in
 // the footer (the stall decisions are legitimate this-run errors).
 func TestFooterStallRecordsReason(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "rlfoot2")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -907,12 +927,13 @@ func TestFooterStallRecordsReason(t *testing.T) {
 // last_run_log must stop the cycle WITH an error (and close the orphan
 // log with the real cause, not a success footer).
 func TestRunLogRecordErrorSurfaces(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "rlerr01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	held := make(chan struct{})
 	release := make(chan struct{})
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: &store.Store{Dir: st.Dir, LockTimeout: 300 * time.Millisecond, RetryDelay: time.Millisecond},
 		Log: gatedLogger{onRunStart: func() {
 			// A concurrent holder grabs jobs.lock for the whole
@@ -950,10 +971,11 @@ func TestRunLogRecordErrorSurfaces(t *testing.T) {
 // the window between the start gate and the last_run_log mutate must skip
 // the run and clear the crash marker.
 func TestRunLogRecordRechecksRunnability(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "rlchk01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: st,
 		Log: gatedLogger{onRunStart: func() {
 			// Concurrent cancel: the job goes terminal while the

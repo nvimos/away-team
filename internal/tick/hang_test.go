@@ -13,6 +13,7 @@ import (
 
 // Without HangAround an empty queue still exits nil (spec 6.2).
 func TestRunExitsOnEmptyWithoutHangAround(t *testing.T) {
+	t.Parallel()
 	st := &store.Store{Dir: t.TempDir()}
 	opts := Options{
 		Store:        st,

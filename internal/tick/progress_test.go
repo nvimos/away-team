@@ -59,6 +59,7 @@ func scriptRunner(t *testing.T, runs *int, script []runner.RunResult) RunFunc {
 // runs, is not picked again, and an owner resume (away resume) re-arms
 // it: the stale streak is discarded and detection restarts from zero.
 func TestRunNoProgressStallsAfterThreeIdenticalRuns(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "d38a001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -120,6 +121,7 @@ func TestRunNoProgressStallsAfterThreeIdenticalRuns(t *testing.T) {
 // count decreases (5 -> 4 -> 3) is never flagged, even though the
 // status lines repeat within each value.
 func TestRunCountDecreaseNeverFlags(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "d38b001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -144,6 +146,7 @@ func TestRunCountDecreaseNeverFlags(t *testing.T) {
 // TestRunEventualNoNeverFlags pins the reset-on-done rule: two identical
 // runs followed by "remaining work = no" end done, never stalled.
 func TestRunEventualNoNeverFlags(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "d38c001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -166,6 +169,7 @@ func TestRunEventualNoNeverFlags(t *testing.T) {
 // only regression is not detection; noisy output defeats the hash, the
 // count check is the primary signal for counted jobs).
 func TestRunNoisyOutputDoesNotFlag(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "d38d001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -198,6 +202,7 @@ func TestRunNoisyOutputDoesNotFlag(t *testing.T) {
 // level with one shared streak because a stall-neutral run ends a
 // supervisor cycle (D35a), so a single Run cannot interleave it.
 func TestUnknownInTheMiddleSkipsStreak(t *testing.T) {
+	t.Parallel()
 	end := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	j := activeJob(t, "d38e001")
 	streak := &progressStreak{}
@@ -226,6 +231,7 @@ func TestUnknownInTheMiddleSkipsStreak(t *testing.T) {
 // no-progress trip carries no-progress, and neither bleeds into the
 // other's counter.
 func TestStallReasonsAreIndependent(t *testing.T) {
+	t.Parallel()
 	end := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 
 	// cap-loop: 3 cap-kills, streak untouched.
@@ -259,6 +265,7 @@ func TestStallReasonsAreIndependent(t *testing.T) {
 // if the hash is identical (a count-bearing line scrolled out of the
 // retained tail can make two different states hash equal).
 func TestUpdateProgressStreakCountDecreaseResetsEvenWhenHashMatches(t *testing.T) {
+	t.Parallel()
 	s := &progressStreak{}
 	out := dryRunOutcome(5)
 	updateProgressStreak(s, out)
@@ -283,6 +290,7 @@ func TestUpdateProgressStreakCountDecreaseResetsEvenWhenHashMatches(t *testing.T
 // differs at all (even whitespace) hashes differently, resetting the
 // hash streak.
 func TestHashTailWhitespaceSensitivity(t *testing.T) {
+	t.Parallel()
 	a := hashTail([]string{"remaining work = yes [count=5]"})
 	b := hashTail([]string{"remaining work = yes [count=5] "})
 	if a == b {

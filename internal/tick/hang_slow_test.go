@@ -17,6 +17,7 @@ import (
 // HangAround keeps the supervisor alive after an empty queue and picks up
 // a job added while it waits instead of exiting.
 func TestRunHangAroundPicksUpLateJob(t *testing.T) {
+	t.Parallel()
 	st := &store.Store{Dir: t.TempDir()}
 	j := activeJob(t, "hang0001")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -51,10 +52,11 @@ func TestRunHangAroundPicksUpLateJob(t *testing.T) {
 	if runs != 1 {
 		t.Fatalf("runs = %d, want 1", runs)
 	}
-}// TestRunUnknownStatusDoesNotHangLoop pins the no-progress exit: an
+} // TestRunUnknownStatusDoesNotHangLoop pins the no-progress exit: an
 // always-unknown job is run once per Run and the supervisor exits
 // instead of spinning on it indefinitely.
 func TestRunUnknownStatusDoesNotHangLoop(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "unk00001")
 	st, stored := newTestStore(t, j)
 	j = stored[0]

@@ -129,6 +129,7 @@ func blockRunner(killed *bool) RunFunc {
 // PARENT context is still alive (the runner's cancel label is replaced
 // by the confirmed monitor cause, spec 9).
 func TestStopMonitorBatteryRelabelsKilledBy(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "battstop1")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -161,6 +162,7 @@ func TestStopMonitorBatteryRelabelsKilledBy(t *testing.T) {
 // TestStopMonitorNotTwoReadingsYetDoesNotKill: one low reading (and a
 // high reading in between) must not kill — the two-consecutive rule.
 func TestStopMonitorNotTwoReadingsYetDoesNotKill(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "battalt01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -198,6 +200,7 @@ func TestStopMonitorNotTwoReadingsYetDoesNotKill(t *testing.T) {
 // — a cap kill keeps cap. A generic parent cancel suppresses the
 // monitor relabel; an abort cause wins outright as "abort".
 func TestRelabelKilledByTable(t *testing.T) {
+	t.Parallel()
 	alive := context.Background()
 	gone, goneCancel := context.WithCancel(context.Background())
 	goneCancel()
@@ -231,6 +234,7 @@ func TestRelabelKilledByTable(t *testing.T) {
 // TestShutdownDeadlineIs33Seconds pins the OP D56 graceful-stop
 // budget so it cannot silently drift.
 func TestShutdownDeadlineIs33Seconds(t *testing.T) {
+	t.Parallel()
 	if ShutdownDeadline != 33*time.Second {
 		t.Fatalf("ShutdownDeadline = %v, want 33s (OP ruling D56)", ShutdownDeadline)
 	}
@@ -263,6 +267,7 @@ func (s *singleLowThenHigh) Status() (job.PowerStatus, error) {
 // above (single-low never kills, two lows kill) are the proof; this
 // catches a constant silently edited away from the spec.
 func TestStopConstantsMatchSpec(t *testing.T) {
+	t.Parallel()
 	if StopPoll != 10*time.Second {
 		t.Fatalf("StopPoll = %v, spec 7.1 says readings 10 s apart", StopPoll)
 	}
@@ -272,6 +277,7 @@ func TestStopConstantsMatchSpec(t *testing.T) {
 }
 
 func TestStopMonitorSingleLowReadingDoesNotKill(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "onebatt01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -307,6 +313,7 @@ func TestStopMonitorSingleLowReadingDoesNotKill(t *testing.T) {
 // supervisor shutdown and killed_by stays "cancel" (spec 9: the
 // parent ctx must not be relabelled by a monitor cause).
 func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "parstop01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -353,6 +360,7 @@ func TestStopMonitorParentShutdownStaysCancel(t *testing.T) {
 // battery/activity (spec 9: killed_by is recorded explicitly, never
 // inferred).
 func TestStopMonitorCapKillPreservesCap(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "capkeep01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -385,6 +393,7 @@ func TestStopMonitorCapKillPreservesCap(t *testing.T) {
 // tracker sees continuous real input (accelerated clock) and after
 // ActivityStopAfter the run is killed with killed_by=activity.
 func TestStopMonitorActivityRelabelsKilledBy(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "actstop01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -419,7 +428,8 @@ func TestStopMonitorActivityRelabelsKilledBy(t *testing.T) {
 // the power seam nor the idle seam wired the monitor never fires and a
 // killed run keeps the runner's own label.
 func TestStopMonitorInertWithoutSeams(t *testing.T) {
-	runCtx, cancelRun, causeCh, monDone := (&Options{SettleDelay: time.Millisecond, }).startStopMonitor(context.Background(), nil)
+	t.Parallel()
+	runCtx, cancelRun, causeCh, monDone := (&Options{SettleDelay: time.Millisecond}).startStopMonitor(context.Background(), nil)
 	if runCtx == nil {
 		t.Fatal("runCtx must be the parent ctx when inert")
 	}

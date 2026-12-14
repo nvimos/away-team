@@ -61,10 +61,11 @@ func echoRunner(line string, out runner.RunResult) RunFunc {
 // fields carry the outcome, and last_run_log stores the state-relative
 // path.
 func TestRunLogWrittenAndFooterRecordsOutcome(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "runlog1")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store:  st,
 		Idle:   FakeIdleSource{},
 		Runner: echoRunner("make says hi\n", res(0, "yes", intp(7), "")),
@@ -101,6 +102,7 @@ func TestRunLogWrittenAndFooterRecordsOutcome(t *testing.T) {
 // resolver miss omits that field instead of failing the run, and no
 // parent PATH is recorded.
 func TestRunLogHeaderRecordsResolvedTools(t *testing.T) {
+	t.Parallel()
 	makePath := filepath.Join("fakebin", "make.exe")
 	shPath := filepath.Join("fakebin", "sh.exe")
 	cases := []struct {
@@ -117,7 +119,7 @@ func TestRunLogHeaderRecordsResolvedTools(t *testing.T) {
 			st, stored := newTestStore(t, j)
 			j = stored[0]
 			var called []string
-			opts := Options{SettleDelay: time.Millisecond, 
+			opts := Options{SettleDelay: time.Millisecond,
 				Store:  st,
 				Idle:   FakeIdleSource{},
 				Runner: echoRunner("tools hi\n", res(0, "no", nil, "")),
@@ -159,6 +161,7 @@ func TestRunLogHeaderRecordsResolvedTools(t *testing.T) {
 // TestRunLogBatteryStopShowsCause pins that the footer is written after
 // the outcome is decided: a battery stop shows killed_by=battery.
 func TestRunLogBatteryStopShowsCause(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "runlogbat")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -183,11 +186,12 @@ func TestRunLogBatteryStopShowsCause(t *testing.T) {
 // TestRunLogBogusMakeLeavesError pins that a run which could not start
 // still records the error in the footer (and away is not misled).
 func TestRunLogBogusMakeLeavesError(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "runlogbad")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	boom := errors.New("runner: run did not start: exec: no make")
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: st,
 		Idle:  FakeIdleSource{},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
@@ -209,6 +213,7 @@ func TestRunLogBogusMakeLeavesError(t *testing.T) {
 // warning fires once, last_error is untouched by logging, and
 // last_run_log stays empty.
 func TestRunLogFailureNeverFailsRun(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "runlogerr")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -218,7 +223,7 @@ func TestRunLogFailureNeverFailsRun(t *testing.T) {
 	}
 	var warned []string
 	var mu sync.Mutex
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: st,
 		Idle:  FakeIdleSource{},
 		Runner: func(_ context.Context, _ job.Job, _ io.Writer) (runner.RunResult, error) {

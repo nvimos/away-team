@@ -51,6 +51,7 @@ func abortedJobRun(t *testing.T, name string, runnerFn func(started chan<- struc
 }
 
 func TestAbortedRunStaysActiveAndCountsAbort(t *testing.T) {
+	t.Parallel()
 	got, log, _ := abortedJobRun(t, "abort001", func(started chan<- struct{}) RunFunc {
 		return func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
 			if sink != nil {
@@ -88,6 +89,7 @@ func TestAbortedRunStaysActiveAndCountsAbort(t *testing.T) {
 }
 
 func TestAbortedKillFailedCannotFailJob(t *testing.T) {
+	t.Parallel()
 	got, log, _ := abortedJobRun(t, "abort002", func(started chan<- struct{}) RunFunc {
 		return func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
 			started <- struct{}{}
@@ -108,6 +110,7 @@ func TestAbortedKillFailedCannotFailJob(t *testing.T) {
 }
 
 func TestAbortedMakeDiedFirstNeverFails(t *testing.T) {
+	t.Parallel()
 	got, _, _ := abortedJobRun(t, "abort003", func(started chan<- struct{}) RunFunc {
 		return func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			started <- struct{}{}
@@ -129,6 +132,7 @@ func TestAbortedMakeDiedFirstNeverFails(t *testing.T) {
 // cancelled (terminal) while its run is in flight keeps the
 // cancelled state, and the abort that lands on it does not count.
 func TestCancelledThenAbortedDoesNotCount(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "abort004")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -179,6 +183,7 @@ func TestCancelledThenAbortedDoesNotCount(t *testing.T) {
 }
 
 func TestBatteryStopCountsPerCauseNotAbort(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "abort005")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
@@ -207,13 +212,14 @@ func TestBatteryStopCountsPerCauseNotAbort(t *testing.T) {
 // TestRunAbortedLogEvent pins the away.log record: one run_aborted
 // event with safe k=v only (cause, pid; the job id is the log id).
 func TestRunAbortedLogEvent(t *testing.T) {
+	t.Parallel()
 	j := activeJob(t, "abort007")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	logger := &recLogger{}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(context.Canceled)
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: st,
 		Log:   logger,
 		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
@@ -244,6 +250,7 @@ func TestRunAbortedLogEvent(t *testing.T) {
 }
 
 func TestRunOneAbortCause(t *testing.T) {
+	t.Parallel()
 	// The --wait/background path (RunOne) gets the same abort
 	// handling as the supervisor through its context.
 	j := activeJob(t, "abort006")
@@ -251,7 +258,7 @@ func TestRunOneAbortCause(t *testing.T) {
 	j = stored[0]
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(context.Canceled)
-	opts := Options{SettleDelay: time.Millisecond, 
+	opts := Options{SettleDelay: time.Millisecond,
 		Store: st,
 		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			cancel(terminate.ErrCtrlC)
