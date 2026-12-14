@@ -681,7 +681,14 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		case res.ExitCode != 0, j2.State == job.StateStalled || j2.State == job.StateFailed:
 			errMsg = ferr
 		}
-		if err := rl.Finish(runlogs.Outcome{
+		finish := rl.Finish
+		if res.FlushAbandoned {
+			// The pre-kill flush exceeded the 33 s budget and may
+			// still hold the writer mutex: a fresh-handle footer is
+			// the only path that keeps shutdown bounded (D56).
+			finish = rl.FinishAbandoned
+		}
+		if err := finish(runlogs.Outcome{
 			End:        end.Format("20060102T150405.000Z"),
 			DurationMs: res.Duration.Milliseconds(),
 			Exit:       res.ExitCode,

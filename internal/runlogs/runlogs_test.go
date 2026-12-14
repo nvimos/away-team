@@ -910,3 +910,56 @@ func TestBufferedWriteFlushAndAbortedFooter(t *testing.T) {
 		t.Fatalf("footer not last / aborted field missing:\n%s", last)
 	}
 }
+
+// TestFinishAbandonedBoundsShutdown (TASK-317, D56): a pre-kill flush
+// wedged on the writer mutex must not block the aborted footer or the
+// process exit. The abandoned path uses a fresh handle and returns
+// promptly while mu is still held.
+func TestFinishAbandonedBoundsShutdown(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The abandoned path leaves the original handle open for the
+	// exiting process; close it here so TempDir cleanup can remove it.
+	defer func() { _ = w.f.Close() }()
+	if _, err := w.Write([]byte("body before abort\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hold mu exactly as a wedged flush goroutine would; the deferred
+	// unlock releases it after the assertions so the test leaks nothing.
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- w.FinishAbandoned(Outcome{
+			End: "20261213T114838.455Z", Exit: 1, KilledBy: "abort",
+			Remaining: "unknown", Aborted: "terminate",
+		})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("FinishAbandoned blocked on the writer mutex")
+	}
+
+	data, err := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	if !strings.Contains(s, "\naborted: terminate\n--- end ---\n") {
+		t.Fatalf("abandoned footer placement wrong:\n%s", s)
+	}
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, `# {"end":`) || !strings.Contains(last, `"aborted":"terminate"`) {
+		t.Fatalf("abandoned footer not last / aborted field missing:\n%s", last)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -262,10 +261,10 @@ func TestSignalNothingRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Signaled != 0 || len(res.StillRunning) != 0 {
+	if res.Signaled != 0 || len(res.StillRunning) != 0 || len(res.PIDs) != 0 {
 		t.Fatalf("res = %+v, want zero", res)
 	}
-	if !strings.Contains("signaled: 0", "signaled: 0") {
-		t.Fatal("unreachable")
-	}
+	// The "signaled: 0" stderr contract is pinned at the CLI layer
+	// (internal/cli/terminate_cli_test.go: TestTerminateNothingRunning);
+	// Signal itself returns data, not rendered text.
 }

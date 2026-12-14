@@ -103,6 +103,10 @@ type RunResult struct {
 	// "ctrl-c", ...) when the caller's context carried an abort
 	// cause at kill/return time; "" otherwise.
 	Aborted string
+	// FlushAbandoned reports that the pre-kill run-log flush exceeded the
+	// 33 s graceful budget (TASK-317). The tick loop then finishes the
+	// log through a fresh handle instead of taking the writer mutex.
+	FlushAbandoned bool
 	// Remaining is "yes" or "no" from the last status line, "unknown" when
 	// no line matched.
 	Remaining string
@@ -247,6 +251,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	processDone := make(chan struct{})
 	killCh := make(chan killOutcome, 1)
 	watchDone := make(chan struct{})
+	var flushAbandoned bool // watcher writes, Run reads only after <-watchDone
 	go func() {
 		defer close(watchDone)
 		select {
@@ -289,6 +294,12 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 			case <-done:
 				timer.Stop()
 			case <-timer.C:
+				// The flush goroutine may still hold the run-log
+				// writer's mutex. Report it so the tick loop can
+				// finish the log through a fresh handle and exit
+				// within the budget instead of blocking on that
+				// mutex (D56).
+				flushAbandoned = true
 			}
 		}
 		// directKill is the last-resort leader kill (the
@@ -363,6 +374,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		res.KilledBy = ko.by
 	}
 	res.Aborted = terminate.AbortCauseString(ctx)
+	res.FlushAbandoned = flushAbandoned
 	res.Duration = time.Since(start)
 
 	// The true exit code comes from ProcessState whenever the leader was

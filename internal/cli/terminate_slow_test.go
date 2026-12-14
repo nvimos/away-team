@@ -407,7 +407,11 @@ func TestSlowTerminateFromUnderSupervisorExcludesAncestors(t *testing.T) {
 	outPath := filepath.Join(folder, "anchor-out.txt")
 	waitFor(t, 45*time.Second, "descendant terminate output", func() bool {
 		data, err := os.ReadFile(outPath)
-		return err == nil && strings.Contains(string(data), "signaled: 0")
+		// Wait for both lines: the script writes "signaled: 0" first
+		// and appends "terminate-exit=0" on the next line, so a
+		// single-line wait races the assertion below.
+		return err == nil && strings.Contains(string(data), "signaled: 0") &&
+			strings.Contains(string(data), "terminate-exit=0")
 	})
 	data, _ := os.ReadFile(outPath)
 	if !hasExactLine(string(data), "signaled: 0") || !strings.Contains(string(data), "terminate-exit=0") {

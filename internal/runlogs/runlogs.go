@@ -114,8 +114,9 @@ func (o StartOpts) maxFiles() int {
 // Writer is the per-run log sink. It implements io.Writer; Write never
 // returns an error (a logging error must never fail the run).
 type Writer struct {
-	f   *os.File
-	rel string
+	f        *os.File
+	rel      string
+	stateDir string // for FinishAbandoned: a fresh handle when mu is wedged
 
 	maxBytes  int64
 	tailBytes int
@@ -171,7 +172,7 @@ func Start(stateDir string, h Header, opts StartOpts) (*Writer, string, error) {
 		_ = os.Remove(f.Name()) // no caller will ever reference this file
 		return nil, "", rerr
 	}
-	w := &Writer{f: f, rel: rel, maxBytes: opts.maxBytes(), tailBytes: opts.tailBytes()}
+	w := &Writer{f: f, rel: rel, stateDir: stateDir, maxBytes: opts.maxBytes(), tailBytes: opts.tailBytes()}
 	if err := enforceRetention(dir, opts.maxFiles(), filepath.Base(f.Name())); err != nil {
 		// Retention is best-effort: a failed deletion must not cost the
 		// run its log, but it must be reported (Finish returns it, so
@@ -417,6 +418,46 @@ func (w *Writer) Finish(o Outcome) error {
 	w.finished = true // late Writes (post-WaitDelay copy goroutine) are dropped
 	w.finishErr = w.finishLocked(o)
 	return w.finishErr
+}
+
+// FinishAbandoned is the bounded-exit variant for a run whose pre-kill
+// flush timed out (TASK-317, D56). The abandoned flush may still hold mu
+// in a wedged goroutine, so this path never takes it: it appends the
+// aborted line, the end marker and the footer through a fresh handle.
+// The buffered body that could not be flushed is lost — the same
+// best-effort trade-off as a hard kill — but shutdown cannot block on a
+// stuck disk. Only call it when the runner reports the flush timed out;
+// the normal Finish path is byte-identical.
+func (w *Writer) FinishAbandoned(o Outcome) error {
+	if w.stateDir == "" {
+		return errors.New("runlogs: abandoned finish: no state dir")
+	}
+	p := filepath.Join(w.stateDir, filepath.FromSlash(w.rel))
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return fmt.Errorf("runlogs: abandoned finish: open: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	var errs []error
+	// The unflushed body may not end with a newline; begin a fresh line.
+	if _, err := fmt.Fprint(f, "\n"); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: abandoned newline: %w", err))
+	}
+	if o.Aborted != "" {
+		if _, err := fmt.Fprintf(f, "aborted: %s\n", o.Aborted); err != nil {
+			errs = append(errs, fmt.Errorf("runlogs: aborted line: %w", err))
+		}
+	}
+	if _, err := fmt.Fprint(f, "--- end ---\n"); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: end marker: %w", err))
+	}
+	fj, err := json.Marshal(o)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	} else if _, err := fmt.Fprintf(f, "# %s\n", fj); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 // finishLocked writes the footer and closes the file. w.mu must be held.
