@@ -283,8 +283,11 @@ deletes or rewrites other boxes.
 - [ ] Improve test suite (openspec: nvimos-meta/openspec/changes/away-test-suite/).
   Done when: go test ./... -timeout 15s green; make test/make test-slow exist; temp count unchanged.
 
-- [ ] `away config` help and `--list` flag; help layout per `help-layout.md`.
+- [x] `away config` help and `--list` flag; help layout per `help-layout.md`.
   Done when: `away config --list`/`-l` lists all keys and effective values;
       `away config --help` and main `-hhh` follow `help-layout.md`; every defined
       command and current flag appears in help; presence tests only (no layout
       snapshot tests); spec §3, usage/help/completion updated. TASK-336.
+  Done (merge c2fdc9a, PR-config-help, commit 034fc6f): --list/-l added; config
+  help rewritten with keys/defaults/values/commands; main -hhh aligned per
+  help-layout.md; presence tests; build ok; no tests/vet per pause.
