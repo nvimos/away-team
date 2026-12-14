@@ -99,6 +99,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | PR-config-help (TASK-336) | merged into main as `c2fdc9a` (was `034fc6f`) | **merged** — `away config --list/-l`, config help + main `-hhh` layout per `help-layout.md`; presence tests; build ok, no tests/vet per pause; worktree/branch removed | paths clean in main |
 | PR-probe-runner (TASK-337) | merged into main as `a53a50a` (was `29e7a10`) | **merged** — `make test-interactive` + `tool/probe/interactive/run.ps1`; CHECKLISTS updated; build ok, no tests/vet per pause; live run by Project Director pending; worktree/branch removed | paths clean in main |
 | PR-hook-tracking (TASK-338) | merged into main as `6d8c3de` (was `695c841`) | **merged** — v1.1 hook input source, injected filter, 300 ms watchdog, fallback, tickall logger, spec; build ok, no tests/vet per pause; live checks pending Project Director; worktree/branch removed | paths clean in main |
+| PR-hidden-tick (TASK-339) | `PR-hidden-tick` (worktree `../nvimos-away-team.ws/hidden-tick`, from `3a064aa`) | **building** — `opencode-go/qwen3.8-flash` subagent `ses_d89c6a08cffeYMqlz5fXfNLZqC`, prompt `.prompts/2026-12-14-2150-builder-qwen-hidden-tick.md` | `internal/sched/**`, `internal/cli/sched.go`, `away-spec.md` — worktree only; main checkout untouched |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.

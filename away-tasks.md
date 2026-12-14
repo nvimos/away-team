@@ -303,6 +303,11 @@ deletes or rewrites other boxes.
   on Windows 11 (process killed, no events recorded); CHECKLISTS updated.
   Project Director runs `make test-interactive` and records results; box open.
 
+- [ ] Scheduled `tick-all` runs hidden: no visible terminal window when the task fires.
+      TASK-339.
+  Done when: task registration uses a hidden launch; `away enable` refreshes the
+      existing task; status stays accurate; generated script tests updated.
+
 - [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
   Done when: hooks implemented in internal/idle, wired on Windows, fallback
