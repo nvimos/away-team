@@ -126,7 +126,10 @@ func Main(cfg Config) int {
 		}
 	}
 	// Help flags stack (D53, help.go); the word `help` counts as one h.
-	if asksHelp(cfg.Args[0]) {
+	// A leading pure -v/--verbose stacks too when a later argument asks
+	// for help (`away -v -h` is level 2, like -vh); `-v` alone still
+	// prints the version via the synonym below.
+	if h, _, ok := helpWeight(cfg.Args[0]); ok && (h > 0 || asksHelp(cfg.Args[1:]...)) {
 		level, names := splitHelp(cfg.Args)
 		return runHelp(level, names, out, errw)
 	}

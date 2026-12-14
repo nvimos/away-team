@@ -226,7 +226,7 @@ deletes or rewrites other boxes.
   and add probe/seeding. Spec section 3 + section 10, task-section help,
   commandHelp and __complete candidates in the same commit; full
   go test ./... green.
-- [ ] Stacked-help edge-form minors from the TASK-328 review
+- [x] Stacked-help edge-form minors from the TASK-328 review
       (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
       gofmt minor already fixed in 6627c41).
   Done when: the four edge inconsistencies are each either fixed or
@@ -237,3 +237,11 @@ deletes or rewrites other boxes.
   (`help help` shows level 1); unknown flags and `--` inside a help
   invocation are swallowed or named as commands (`-h --wat`, `-h -V`,
   `list -- -h`).
+  Done (4a0d316 on PR-help-minors): all four fixed — unique long
+  prefixes count everywhere; leading -v stacks with a later -h; a
+  second `help` word counts; `--` terminates help parsing and other
+  flag-like names in a help invocation exit 2 naming the flag;
+  subcommand help-flag-wins pinned. TestHelpEdgeForms + real-binary
+  probe; spec section 3 wording in the same commit. Re-verified against
+  current main (post TASK-330/332/333) and merged by the 2026-12-14
+  resume session after full go vet/test ./... + binary probe.
