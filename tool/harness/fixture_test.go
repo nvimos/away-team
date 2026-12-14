@@ -101,6 +101,7 @@ func todoCount(t *testing.T, root string) int {
 }
 
 func TestFixtureVariants(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		variant Variant
@@ -150,6 +151,7 @@ func TestFixtureVariants(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := filepath.Join(t.TempDir(), string(tc.variant))
 			if err := Generate(root, tc.variant, tc.todos); err != nil {
 				t.Fatal(err)
@@ -192,6 +194,7 @@ func TestFixtureVariants(t *testing.T) {
 // TestUnknownVariantIsAnError pins H9: a typo'd Variant must fail loudly,
 // not silently generate an ok fixture.
 func TestUnknownVariantIsAnError(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "bogus")
 	if err := Generate(root, Variant("totally-bogus"), 1); err == nil {
 		t.Fatal("Generate with an unknown variant returned nil error")
@@ -201,10 +204,11 @@ func TestUnknownVariantIsAnError(t *testing.T) {
 // TestVariantStatusShapes covers the §12.4 shapes the variant table cannot
 // express: a count-less line, the comma form, and the DRY tripwire.
 func TestVariantStatusShapes(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
 
 	t.Run("nocount line has no count token", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
 		root := filepath.Join(t.TempDir(), "nocount")
 		if err := Generate(root, VariantNoCount, 2); err != nil {
 			t.Fatal(err)
@@ -236,6 +240,9 @@ func TestVariantStatusShapes(t *testing.T) {
 	})
 
 	t.Run("comma form is accepted and parsed", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
 		root := filepath.Join(t.TempDir(), "comma")
 		if err := Generate(root, VariantComma, 2); err != nil {
 			t.Fatal(err)
@@ -262,6 +269,9 @@ func TestVariantStatusShapes(t *testing.T) {
 	})
 
 	t.Run("tripwire dry writes file, real run does not", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
 		root := filepath.Join(t.TempDir(), "tripwire")
 		if err := Generate(root, VariantTripwire, 1); err != nil {
 			t.Fatal(err)
