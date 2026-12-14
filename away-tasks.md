@@ -78,13 +78,6 @@ deletes or rewrites other boxes.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
-  > RULED (OP, 2026-12-14, audible-wizard round): build the spike — the
-  > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
-  > own lane; the live checks stay PC-run, machine-present, per the
-  > CHECKLISTS.md rules. The recorded wave-E deferral does NOT satisfy
-- [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
-      tool/spike, CHECKLISTS.md updated with results.
-  Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
   > RULED (OP, 2026-12-14, audible-wizard round): build the spike - the
   > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
   > own lane; the live checks stay PC-run, machine-present, per the
