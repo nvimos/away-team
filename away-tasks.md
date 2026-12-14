@@ -291,3 +291,14 @@ deletes or rewrites other boxes.
   Done (merge c2fdc9a, PR-config-help, commit 034fc6f): --list/-l added; config
   help rewritten with keys/defaults/values/commands; main -hhh aligned per
   help-layout.md; presence tests; build ok; no tests/vet per pause.
+
+- [ ] Interactive test runner for the input-hook probe (`test-interactive`):
+      prints instructions, runs the hook logger for Q3/Q4/Q5, tests all AHK send
+      modes, runs baseline + installed Q5 comparison. TASK-337.
+  Done when: `make test-interactive` works; CHECKLISTS Q3–Q5 updated; Project
+      Director has run the checks and recorded results.
+
+- [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
+      activity grace behind IdleSource; spec §7.3/§9). TASK-338.
+  Done when: hooks implemented in internal/idle, wired on Windows, fallback
+      kept, spec updated; Project Director runs the live checks.
