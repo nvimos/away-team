@@ -78,12 +78,11 @@ deletes or rewrites other boxes.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
-  > QUESTION FOR OWNER: CHECKLISTS.md already opens with "Q3-Q5 NOT
-  > BUILT ... delegated to wave E" (explicit deferral with reason). Does
-  > that deferral satisfy this task as written, or is the input-hook
-  > spike code (WH_KEYBOARD_LL/WH_MOUSE_LL in tool/spike) still wanted?
-  > Skipped either way to avoid building deferred Windows hook code on
-  > an ambiguity.
+  > RULED (OP, 2026-12-14, audible-wizard round): build the spike — the
+  > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
+  > own lane; the live checks stay PC-run, machine-present, per the
+  > CHECKLISTS.md rules. The recorded wave-E deferral does NOT satisfy
+  > this task. Box open until the lane lands.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
@@ -113,13 +112,17 @@ deletes or rewrites other boxes.
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
       max-runtime single-source-of-truth decided by owner.
-  > QUESTION FOR OWNER: max-runtime needs one source of truth (the
-  > recorded OPEN-DISAGREEMENT). Template passes it through as away's
-  > own timeout at add time (`away add away-resume timeout=45m`, the
-  > bare-invocation one-liner would then carry it), or the template
-  > only documents setting timeout at add time? Also confirm the
-  > variable names (model/effort/max-runtime) before I bake them into
-  > the template bytes that tests pin. Skipped until ruled.
+  > RULED (OP, 2026-12-14, audible-wizard round): per-task timeout at
+  > add time is the single source — stored with the job, used on every
+  > later start, overriding the global default (the pass-through
+  > option: `away add away-resume timeout=45m`, the bare-invocation
+  > one-liner carries it). The global default timeout for regular
+  > tasks is ~20-25 min (OP named 20 or 25; pin one value at
+  > implementation) and is configuration-changeable; agent tasks pass
+  > their own longer timeout at add time. NOTE: this revisits D52's 3h
+  > default cap — a small follow-up change (config key + default) is
+  > needed before the template bytes are baked. Variable names stand
+  > as model/effort/max-runtime unless the OP objects.
 - [x] Template guards from spec review: loud error on unknown `agent=`,
       required away-prompt.md comment, CRLF count fixture test (openspec:
       .../away-agent-tasks/proposal.md, review reconciliation).
