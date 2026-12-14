@@ -74,6 +74,14 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   `git add -A` / `git add .`.
 - Verify on a clean worktree: never stash another session's WIP to get a
   testable tree — use the lane's own worktree or add one from `main`.
+- Worktree location (Project Director, 2026-12-14): new lane worktrees go
+  under `../nvimos-away-team.ws/<lane>` (sibling folder of the main checkout
+  with the `.ws` suffix), not as siblings named `../nvimos-away-team-<lane>`.
+  Existing worktrees stay where they are; apply this to new lanes only.
+- Help output layout (Project Director, 2026-12-14): follow `help-layout.md`
+  (commands in one column, flags ~4 columns right of the first argument,
+  descriptions aligned per section). Every defined command and current flag
+  must appear in help; tests cover presence only, never column positions.
 - `make install` requires a clean tree (`git status --porcelain` empty) and
   green `go vet ./...` + `go test ./...`; a dirty tree makes the stamped git
   hash a lie. Only the PM installs after merges.
@@ -183,6 +191,71 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   documentation goes in the section's `full` text or the per-command `--help`
   (`commandHelp` in internal/cli/usage.go). Update every level a change touches.
 - Free-tier quota failures are retriable after ~24h (record in `roster.md`).
+
+### Timeouts (adapted from nvimos-ops)
+
+- Every run has a timeout at two levels: per package via `go test -timeout 15s`,
+  and per shell command via the tool timeout (a few minutes, never the 10-minute
+  max; file ops get 10 s).
+- Never wait on a hung test: kill it and rerun one package at a time while
+  iterating.
+- Run only the packages/files covering the change, not the whole suite; run
+  `go vet ./...` after every change.
+
+### Cleanup (adapted from nvimos-ops)
+
+- A test cleans up after itself: no temp dir, fixture, or artifact left behind.
+  All temp state goes through `t.TempDir()`; verify the temp-folder count is
+  unchanged before/after a run.
+- A killed or crashed run leaves artifacts behind: remove them (temp folders,
+  headless processes) and do not leave them for the user.
+- Rerun a single package before calling a failure a regression — full-suite
+  runs flake under concurrency (concurrency 4 here); a solo pass may be
+  environmental.
+
+### Seams and determinism
+
+- Tests that need a real resource (process, make, Task Scheduler) use seams/
+  injected probes or mocks, not real I/O in the test body where it can hang.
+- Mock out the Task Scheduler service (and process spawning) where it saves;
+  keep real tests where behaviour depends on the real thing.
+- Real-process/e2e tests that touch the network or the real Task Scheduler
+  belong behind `slow` or a one-off check, not the default suite.
+
+### Test authoring (adapted from gitcrawl, nvimos-ops)
+
+- Two suites: default `go test` is fast (normal cases, high-impact regressions);
+  slow/edge cases go behind the `slow` build tag. Keep `go test ./...` under
+  ~15 s; if new tests push it over, make the slowest faster first.
+- Be pragmatic: few and fast, but shown to catch mistakes. Plant bugs to prove
+  a test catches them; judge by planted bugs caught per second, not case count.
+- Test at the lowest level that shows the mistake (function with bytes in the
+  test, no git/files/process), then one integration test proving the parts work
+  together.
+- First check if a new case fits an existing repo/table/helper — nearly free;
+  a new repo costs. Look in helpers before writing one.
+- Reuse a single repo/table via `t.Run` subtests; make a repo once and copy it.
+- `t.Parallel()` unless the test touches shared state (globals, settings,
+  limits); then run it alone (`alone(t)` style) or via `TestMain`.
+- A test should take <1 s; >5 s means make it faster or ask. Measure
+  (wall vs processor time) before optimizing.
+- Fixed cases with known good/bad states; save golden/expected answers and the
+  tool version that produced them. Use `GITCRAWL_UPDATE`-style env flags to
+  regenerate, only when the new answer matches.
+- Clarity over brevity: one thing per condition with a message stating what
+  should hold; plain Go with full names (compiler-checked), no mini-languages
+  in strings; `expect`/helper structs over pointer conditions; never `%+v` a
+  struct (use `describe`).
+- One file per subject, one test per thing that can go wrong. Move code in one
+  commit and change it in another.
+- Temp location: `GOTMPDIR` wins over `TMPDIR`; set your own temp dir when
+  running `go test` directly and delete it afterwards, including after a kill.
+- Real windows/processes belong to the user: don't start interactive runs
+  unattended; unattended runs go in CI.
+- A killed/crashed run leaves artifacts: remove them and don't leave them for
+  the user. Verify temp-folder count is unchanged before/after.
+- Rerun a single package before calling a failure a regression (concurrency
+  flakes at 4 slots).
 
 ## State files
 

@@ -60,6 +60,31 @@ Rules:
 - All other slots idle. Planning-era agents (brief editor, spec repair, planning
   writer) finished 2026-12-12 and are recorded in `progress.md` §4.
 
+## Capable models for tests and fixing tests (Project Director, 2026-12-14)
+
+Role: write/fix tests and fix the code under test. Must be strong at coding and
+testability, not only review. Picks are from the non-expensive roster only
+(D58); excluded/stronger models noted below need explicit instruction.
+
+Web-verified (2026-12-14): among available models, DeepSeek V4.1 Flash is the
+strongest coding model — SWE-bench 88.7, 25 h runway at default effort, best
+day-long coding pick (codingplans.dev). Excluded models score higher but are
+blocked: DeepSeek V4 Pro 96.2 (SWE-bench), Kimi K3.1 Pro 67.2% Terminal-Bench,
+Grok 4.7, Qwen4 Max, Gemini 4 Argon.
+
+- `opencode-go/deepseek-v4.1-flash` — strongest available coding model (SWE-bench
+  88.7, 25 h runway); fast code generation, refactoring, technical Q&A.
+- `opencode-go/muse-ember-1.1-free` — builder/fixer first; operational risk,
+  recovery, testability proven across build waves (exec/cli F1–F8 fixed with tests).
+- `opencode-go/iceman-contributor-free` — verifier; robust instruction-following
+  and edge-case handling in constrained environments.
+- `opencode-go/subq-savant-1.4-free` — mathematical problem solving, formal logic,
+  academic-level synthesis; good for test invariants.
+- `opencode-go/flint-v1.1-free` — lightweight reasoning, logical deduction,
+  structured data extraction; proven verifier.
+- `opencode-go/beam-contributor` — rotation candidate; current session model, coding
+  capable; strengths not yet recorded.
+
 ## OpenCode Go price list — available models (per 1M tokens, 2026-12-14)
 
 Prices from `~/Notez26/opencode-roster-pricing/opencode-go-pricing-limits.md`.

@@ -215,7 +215,7 @@ func TestRemoveHelpMentionsSplit(t *testing.T) {
 	}
 	var main bytes.Buffer
 	printHelpLevel(&main, helpMore)
-	for _, want := range []string{"away remove [", "details: away remove --help"} {
+	for _, want := range []string{"away remove", "details: away remove --help"} {
 		if !strings.Contains(main.String(), want) {
 			t.Fatalf("main help missing %q", want)
 		}
