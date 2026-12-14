@@ -202,7 +202,9 @@ Every failed delegation attempt gets a row in the same turn — timeout,
 provider protocol error, quota/token limit, model restriction, scope refusal,
 or no output — with `Result` = **FAILED** and the cause, plus whether any
 work was done. This includes subagent-tool delegations as well as CLI spawns;
-model-limit failures also go in `roster-events.tsv`.
+model-limit failures also go in `roster-events.tsv`. On a failed attempt the
+next model in the fallback chain is tried automatically (see CLAUDE.md
+"Model selection and automatic fallback"); each attempt gets its own row.
 
 | When | Role | Model | Session | Result |
 |---|---|---|---|---|

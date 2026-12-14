@@ -77,11 +77,15 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - `make install` requires a clean tree (`git status --porcelain` empty) and
   green `go vet ./...` + `go test ./...`; a dirty tree makes the stamped git
   hash a lie. Only the PM installs after merges.
-- The contributor-only restriction (OP, 2026-12-14): this session spawns only
-  contributor models (`opencode-go/beam-contributor`, `opencode-go/iceman-contributor-free`,
-  `opencode-go/muse-spark-1.3-contributor`). Non-contributor spawns need the
-  Project Director's explicit go-ahead. When every contributor model is quota-limited or
-  protocol-broken, stop and ask rather than silently switching families.
+- **Model selection and automatic fallback (Project Director, 2026-12-14):**
+  pick from `roster.md`; never use a model on the Expensive models list without
+  explicit instruction. When the chosen model fails (token/quota exhaustion,
+  provider protocol error, timeout, no output), automatically fall back to the
+  next capable model in the chain and log each failed attempt in `progress.md`
+  §4 (plus `roster-events.tsv` for model-limit failures). Do not stop to ask
+  unless the whole chain is exhausted. The earlier contributor-only restriction
+  is lifted when contributor models are exhausted or failing; prefer the
+  strongest available non-expensive model for each role.
 - In-flight work that is broken or split across stashes must be recorded in a
   `fix-seshion.<agent>-<ymd>-<hhmm>.md` handoff file in `doc-wip/` (template:
   `doc-wip/fix-seshion.template.md`; `doc-wip/` is gitignored), listing the

@@ -29,6 +29,13 @@ Rules:
   Slots are role-agnostic - any mix of builders, reviewers, and spike agents; the
   PM does not occupy a slot. Vibe headless runs are retired (Vibe budget exhausted).
 - Prefer deep seek during off-peak, be careful about the pro model, use it only when specifically requested
+- **Automatic fallback rule (Project Director, 2026-12-14):** a model failing
+  from token/quota exhaustion, protocol error, timeout, or no output is not a
+  reason to stop: move to the next capable model on the roster (never the
+  Expensive models list without explicit instruction) and record every failed
+  attempt in `progress.md` §4; model-limit failures also go in
+  `roster-events.tsv`. Contributor models are preferred while they work, but
+  exhausted/failing ones do not block the lane.
 - **Failure logging rule (Project Director, 2026-12-14):** every failed
   delegation is recorded the same turn in `progress.md` §4 — timeout, protocol
   error, quota/token limit, model restriction, scope refusal, or no output —
