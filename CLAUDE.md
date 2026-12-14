@@ -190,7 +190,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   (at most 24 lines), `-hh` one line per command, `-hhh` adds short notes; full
   documentation goes in the section's `full` text or the per-command `--help`
   (`commandHelp` in internal/cli/usage.go). Update every level a change touches.
-- Free-tier quota failures are retriable after ~24h (record in `roster.md`).
+- Default fast suite: `make test` (`go test ./... -timeout 15s`). Extended:
+  `make test-slow` (`go test -tags slow ./... -timeout 300s`).
 
 ### Timeouts (adapted from nvimos-ops)
 

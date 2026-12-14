@@ -11,7 +11,7 @@ BINARY   := $(BIN_DIR)/away$(GOEXE)
 HASH     := $(shell git rev-parse --short HEAD 2>/dev/null)
 VERSION  ?= v1.0.0-dev$(if $(HASH),-g$(HASH),)
 
-.PHONY: build install test vet clean
+.PHONY: build install test test-slow vet clean
 build: vet
 	@go build -ldflags "-X main.version=$(VERSION)" -o away$(GOEXE) ./cmd/away
 	@echo ">> built away$(GOEXE) ($(VERSION))"
@@ -48,7 +48,12 @@ install: build
 	echo ">> installed $(BINARY)"
 
 test:
-	@go test ./... -timeout 300s
+	@go test ./... -timeout 15s
+
+# Extended suite: slow-tagged real-process/edge tests (opt-in).
+.PHONY: test-slow
+test-slow:
+	@go test -tags slow ./... -timeout 300s
 
 vet:
 	@go vet ./...
