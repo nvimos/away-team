@@ -862,3 +862,51 @@ func TestListAbsentAndGuards(t *testing.T) {
 		}
 	}
 }
+
+// TestBufferedWriteFlushAndAbortedFooter (TASK-317): body bytes under
+// the 4 KiB buffer stay unwritten until Flush, Flush lands them (the
+// pre-kill hook), and an aborted outcome writes the plain
+// `aborted: <cause>` body line before `--- end ---` with the footer
+// JSON (still the last line) carrying "aborted".
+func TestBufferedWriteFlushAndAbortedFooter(t *testing.T) {
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(state, filepath.FromSlash(rel))
+	if _, err := w.Write([]byte("before the abort\n")); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), "before the abort") {
+		t.Fatalf("buffered body landed before Flush:\n%s", data)
+	}
+	w.Flush()
+	data, _ = os.ReadFile(path)
+	if !strings.Contains(string(data), "before the abort\n") {
+		t.Fatalf("Flush did not land buffered body:\n%s", data)
+	}
+	// A tail without newline, then Finish: the aborted line still
+	// starts on its own line.
+	if _, err := w.Write([]byte("tail-no-newline")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(Outcome{
+		End: "20261213T114838.455Z", Exit: -1, KilledBy: "abort",
+		Remaining: "unknown", Aborted: "terminate",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	s := string(data)
+	if !strings.Contains(s, "tail-no-newline\naborted: terminate\n--- end ---\n") {
+		t.Fatalf("aborted line placement wrong:\n%s", s)
+	}
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, `# {"end":`) || !strings.Contains(last, `"killed_by":"abort"`) ||
+		!strings.Contains(last, `"aborted":"terminate"`) {
+		t.Fatalf("footer not last / aborted field missing:\n%s", last)
+	}
+}
