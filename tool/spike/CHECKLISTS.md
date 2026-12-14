@@ -1,8 +1,9 @@
 # W0 spike — owner-gated live checklists
 
-> **Q3-Q5 NOT BUILT:** The injected-flag (keyboard, mouse), hook-interaction,
-> and activity-grace checks from spec section 12 items 1-3 and 6 remain open
-> and are delegated to wave E.
+> **Q3-Q6 BUILT, NOT RUN:** The keyboard/mouse injected-flag, hook-interaction,
+> and activity-grace checks (spec section 12 items 1-3 and 6) now have buildable
+> probe code under `tool/spike/hooks/`. They remain owner-gated: built, NOT run.
+> Live checks are PC-run only.
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
@@ -92,3 +93,199 @@ keeping the display on, and does `Release` restore normal sleep?
 - That another away component called Hold on the right thread; only the spike
   holder's own thread is locked here.
 - Behaviour across a user logoff or task kill; Release is best-effort then.
+
+---
+
+## Q3 - Keyboard injected flag (spec section 12 item 1)
+
+**Question:** which AHK SendInput / SendEvent / SendPlay modes set
+`LLKHF_INJECTED` (0x10) (and `LLKHF_LOWER_IL_INJECTED`, 0x02) on a
+keystroke? This gates the v1.1 hook work: only events with neither injection
+bit are treated as real user input.
+
+**Code built (not run):** `tool/spike/hooks/decode.go` (pure decoders,
+unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
+`WH_KEYBOARD_LL` logger, `cmd/hooks`).
+
+### Preconditions and setup
+
+1. Owner at the machine; save work; no away job running.
+2. Build the logger:
+   ```powershell
+   go build -o "$env:TEMP\away-spike-hooks.exe" ./tool/spike/hooks/cmd/hooks
+   ```
+3. Have AutoHotkey installed and an AHK script that sends one key per mode:
+   ```ahk
+   SendInput {a}
+   SendEvent {b}
+   SendPlay {c}
+   ```
+4. Pick an output file path, e.g. `$env:TEMP\hooks-q3.log`.
+
+### Run
+
+5. Start the logger:
+   ```powershell
+   & "$env:TEMP\away-spike-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q3.log"
+   ```
+   Expected first line: the tab-separated header
+   `ts kind event injected vk scan button x y flags`.
+6. While it runs, trigger the AHK script (each mode once). Do not type on
+   the real keyboard during the run if you want a clean record, or do, to
+   contrast hardware vs injected lines.
+7. Wait for the logger to exit (or press Ctrl-C). Inspect the log:
+   ```powershell
+   Get-Content "$env:TEMP\hooks-q3.log"
+   ```
+8. For each AHK mode, find the corresponding `WM_KEYDOWN` line and read its
+   `flags` column and `injected` column.
+
+### Pass / fail
+
+- PASS: the log shows one line per injected keystroke with `injected=true`
+  where the flag carries 0x10 (and possibly 0x02), and hardware keystrokes
+  show `injected=false` with neither bit. The exact set of modes that set
+  0x10 is recorded in `progress.md`.
+- FAIL: the logger exits early, drops events, does not call
+  `CallNextHookEx` (system input stalls), or the flags column is missing the
+  0x10 bit for modes the owner expected to be injected.
+
+### What this does NOT prove
+
+- Does not prove the v1.1 hook survives a locked/idle desktop or a
+  300 ms watchdog reinstall; that is a separate check.
+- Does not prove injected input is excluded from activity accounting; that
+  needs Q6 and the v1.1 integration.
+- Does not run on a machine without an interactive desktop and AHK.
+
+---
+
+## Q4 - Mouse injected flag (spec section 12 item 2)
+
+**Question:** does an AHK-injected click set `LLMHF_INJECTED` (0x01) (and
+`LLMHF_LOWER_IL_INJECTED`, 0x02)?
+
+**Code built (not run):** same as Q3.
+
+### Preconditions and setup
+
+1. Owner at the machine; save work; no away job running.
+2. Build the logger (see Q3 step 2).
+3. AHK script that clicks once:
+   ```ahk
+   Click
+   ```
+4. Output file, e.g. `$env:TEMP\hooks-q4.log`.
+
+### Run
+
+5. Start the logger:
+   ```powershell
+   & "$env:TEMP\away-spike-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q4.log"
+   ```
+6. Trigger the AHK click while it runs.
+7. Let it exit; inspect the log for `WM_LBUTTONDOWN` / `WM_LBUTTONUP` lines.
+
+### Pass / fail
+
+- PASS: the injected click's lines show `injected=true` with 0x01 (and
+  possibly 0x02) in `flags`; a real mouse click shows `injected=false`.
+- FAIL: no event recorded, `injected=false` for the AHK click, or the
+  logger stalls input.
+
+### What this does NOT prove
+
+- Does not prove multi-button, wheel, or move injection; only one click
+  path is exercised.
+- Does not prove the decoder's lower-IL handling matches a real lower-IL
+  injector; that bit is observed, not synthesized here.
+
+---
+
+## Q5 - Hook interaction (spec section 12 item 3)
+
+**Question:** does an AHK SendInput sequence complete and in order while the
+low-level hook is installed, versus uninstalled?
+
+**Code built (not run):** same as Q3.
+
+### Preconditions and setup
+
+1. Owner at the machine; save work; no away job running.
+2. Build the logger (see Q3 step 2).
+3. An AHK script sending a known sequence, e.g.
+   ```ahk
+   SendInput abc123{Enter}
+   ```
+4. Two output files, one per run.
+
+### Run
+
+5. **Uninstalled baseline:** run the AHK script with no logger running;
+   note whether the full sequence arrives in the target window.
+6. **Installed:** start the logger, then run the same AHK script; capture
+   the log.
+7. Compare the logged `WM_KEYDOWN`/`WM_KEYUP` sequence (vk + order) against
+   the uninstalled baseline and against the characters AHK intended.
+
+### Pass / fail
+
+- PASS: installed and uninstalled runs deliver the same complete, in-order
+  sequence; the log contains every key with no drops or reordering.
+- FAIL: missing keys, reordering, doubled events, or the target application
+  receiving a different sequence with the hook installed.
+
+### What this does NOT prove
+
+- Does not prove behaviour on a locked desktop (the hook callback still
+  fires, but the target window may not receive input).
+- Does not prove the 300 ms watchdog or reinstall path.
+
+---
+
+## Q6 - Activity grace (spec section 12 item 6)
+
+**Question:** with real hardware input, under 5 minutes of input followed by
+leaving does not stop a job; over 5 minutes does. In v1 the detector is
+`GetLastInputInfo` plus a 5-minute grace; once hooks land, injected input
+must not count as activity.
+
+**Code built (not run):** the decoder in `tool/spike/hooks/decode.go` (so
+injected events can be excluded), plus the existing `GetLastInputInfo` path in
+the frozen `internal/*` (not touched by this spike).
+
+### Preconditions and setup
+
+1. Owner at the machine on AC; save work; no away job running.
+2. A real away job running with a known idle/cap policy, or the equivalent
+   manual reproduction the owner uses.
+3. A way to produce real hardware input (keyboard/mouse) for a measured
+   duration, then stop.
+4. A timer.
+
+### Run
+
+5. Start a job that would be stopped by activity.
+6. Produce real hardware input for **under 5 minutes**, then leave the machine
+   idle. Record wall-clock times.
+7. Observe: the job must NOT be stopped.
+8. Repeat with real hardware input for **over 5 minutes**, then leave idle.
+9. Observe: the job IS stopped (activity detected).
+10. (Hooks variant, once v1.1 lands) repeat steps 6-9 but with an injected
+    input stream instead of hardware: injected input must NOT count as
+    activity at any duration.
+
+### Pass / fail
+
+- PASS: under 5 minutes of real input does not stop the job; over 5 minutes
+  does; injected input (per the decoder) never counts as activity.
+- FAIL: either threshold behaves backwards, or injected input stops a job.
+
+### What this does NOT prove
+
+- Does not prove the exact policy for a sustained non-away injected stream
+  (open design point, W5); only that injected bits are decodable.
+- Does not prove behaviour across RDP / pen / touch / on-screen keyboard,
+  which set the injected bit (D23 caveat); those are documented, not tested
+  here.
+- Does not modify or exercise `internal/*` (frozen for this spike).
