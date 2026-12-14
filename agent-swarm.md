@@ -70,7 +70,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | Lane | Branch / HEAD | State | Owned paths that must be clean in main |
 |---|---|---|---|
 | TASK-317 terminate | merged as `af910f2` (from `10f278f`) | **merged** by another session; review deepseek-v4-pro VERDICT merge, verifier glm-5.4 PASS 5/5, both minors fixed; `go vet ./...` + `go test ./...` green on main. Install + ledger + task ticks are PM follow-ups. | `internal/cli/*`, `internal/tick/tick.go`, `internal/runlogs/*`, `internal/runner/*`, `internal/terminate/*`, `Makefile` |
-| Unclaimed main WIP | — (working tree) | **uncommitted**, owner unknown (probes: `HangAround`/`RestartEvery` in tick.go, config/sched edits). Holds the merge above | `go.mod`, `internal/cli/sched.go`, `internal/cli/tickall.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/sched/sched.go`, `internal/sched/sched_test.go`, `internal/tick/tick.go`, `roster.md` |
+| config-toml (main WIP) | `d0295ae` | **committed** 2026-12-14 by the owner-config session: TOML config + idle_only/hang_around/task.restart_every_minutes. `go vet ./...` + `go test ./...` green on main. Paths released. | `go.mod`, `go.sum`, `away-spec.md`, `internal/config/*`, `internal/cli/{config,config_test,help,sched,tickall,usage}.go`, `internal/sched/*`, `internal/tick/{tick,hang_test}.go` (all clean in main) |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
@@ -81,3 +81,10 @@ not claimed here — see `progress.md` §4 before touching them.
   Install is deliberately deferred until that WIP is committed — installing a binary
   built from uncommitted work is not allowed. PM follow-ups: ledger row, task box,
   then `make install` once main's tree is clean.
+- 2026-12-14 config-toml — WIP in `go.mod`, `go.sum`, `away-spec.md`,
+  `internal/config/*`, `internal/cli/{config,config_test,help,sched,tickall,usage}.go`,
+  `internal/sched/*`, `internal/tick/{tick,hang_test}.go` committed as `d0295ae` /
+  released; `go vet ./...` + `go test ./...` green. `roster.md` still carries another
+  session's uncommitted diff (Expensive models list + Beam Contributor cross-ref row) —
+  not mine, left untouched. PM may install once those files are clean; config-toml
+  lane is done.
