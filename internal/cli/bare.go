@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"away/internal/dur"
 	"away/internal/job"
 	"away/internal/makefile"
 	"away/internal/store"
@@ -74,65 +75,57 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		if len(parts) == 0 {
 			parts = []string{"-"}
 		}
-		// away-resume carries max-runtime as its per-task timeout even
-		// though the target reaches it through $(prompt); surface it in
-		// the vars column so the knob is visible.
+		// away-resume reaches model, effort and max-runtime through
+		// $(prompt) rather than direct $(...) refs, so TargetKnobs
+		// cannot see them. Surface any of the three contract knobs that
+		// are defined with `?=` so they stay visible in the vars column.
 		if t == "away-resume" {
-			if mr, ok := knobs["max-runtime"]; ok {
-				if len(parts) == 1 && parts[0] == "-" {
-					parts = []string{}
+			if len(parts) == 1 && parts[0] == "-" {
+				parts = []string{}
+			}
+			for _, name := range []string{"model", "effort", "max-runtime"} {
+				v, ok := knobs[name]
+				if !ok {
+					continue
 				}
+				prefix := name + "="
 				found := false
 				for _, p := range parts {
-					if strings.HasPrefix(p, "max-runtime=") {
+					if strings.HasPrefix(p, prefix) {
 						found = true
 						break
 					}
 				}
-				if !found {
-					val := mr.Value
-					if len(val) > 20 {
-						val = val[:20] + "..."
-					}
-					parts = append(parts, "max-runtime="+val)
+				if found {
+					continue
 				}
-				if len(parts) == 0 {
-					parts = []string{"-"}
+				val := v.Value
+				if len(val) > 20 {
+					val = val[:20] + "..."
 				}
+				parts = append(parts, name+"="+val)
+			}
+			if len(parts) == 0 {
+				parts = []string{"-"}
 			}
 		}
 		cols[i] = "    vars: " + strings.Join(parts, " ")
-		// Carry a per-task timeout on the one-liner when the Makefile
-		// defines max-runtime (the away-resume contract's knob), so the
-		// scheduled job stores it and uses it on every start. Flags may
-		// appear after the target, so the trailing form is runnable.
-		// Flags may now appear anywhere in `away add` argv, so the
-		// natural trailing form stays runnable.
 		cmd := "  away add " + t
+		// Only `away-resume` carries max-runtime as --timeout, and only
+		// when it is defined with `?=` (the contract spelling). Values
+		// defined with `=` or `:=` are not honoured here, so the knob
+		// must use `?=` to take effect. An invalid duration is omitted
+		// rather than printed, so the suggested command stays runnable.
 		timeoutVal := ""
-		usesMaxRuntime := (t == "away-resume")
-		if !usesMaxRuntime {
-			for _, name := range makefile.TargetKnobs(wd, t) {
-				if name == "max-runtime" {
-					usesMaxRuntime = true
-					break
-				}
-			}
-		}
-		if usesMaxRuntime {
+		if t == "away-resume" {
 			if mr, ok := knobs["max-runtime"]; ok {
 				timeoutVal = mr.Value
-			} else {
-				for _, v := range makefile.FileVars(wd) {
-					if v.Name == "max-runtime" && v.Op == "?=" {
-						timeoutVal = v.Value
-						break
-					}
-				}
 			}
 		}
 		if timeoutVal != "" {
-			cmd += " --timeout " + timeoutVal
+			if _, err := dur.Parse(timeoutVal); err == nil {
+				cmd += " --timeout " + timeoutVal
+			}
 		}
 		cmds[i] = cmd
 		if n := len(cmd); n > width {

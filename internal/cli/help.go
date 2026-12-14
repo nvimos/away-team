@@ -72,7 +72,7 @@ var helpSections = []helpSection{
       stopped job active again, prune forgets old finished jobs.
 `,
 		full: `
-  add      flags go before the target. Prints the job id. The same
+  add      flags may go before or after the target. Prints the job id. The same
            folder, target and variables are one job: adding it again
            revives it.
     --timeout  time cap of one run, default 45m; 0 = no cap

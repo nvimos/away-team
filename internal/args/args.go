@@ -20,8 +20,8 @@
 //
 // By default options may appear anywhere before `--` (GNU permute-style
 // scanning of the argv slice). Spec.StopAtFirstArg switches to
-// scan-until-first-positional, used by `add`, whose target and
-// VAR=value positionals must be taken verbatim.
+// scan-until-first-positional, for commands whose target and trailing
+// positionals must be taken verbatim.
 package args
 
 import (

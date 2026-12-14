@@ -172,7 +172,7 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 	}
 }
 
-func TestBareAwayResumeCarriesTimeoutFlagBeforeTarget(t *testing.T) {
+func TestBareAwayResumeCarriesTimeoutFlagTrailing(t *testing.T) {
 	dir := t.TempDir()
 	mk := "max-runtime ?= 45m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -189,5 +189,84 @@ func TestBareAwayResumeCarriesTimeoutFlagBeforeTarget(t *testing.T) {
 	}
 	if strings.Contains(got, "away add --timeout 45m away-resume") {
 		t.Fatalf("one-liner uses stale flag-before-target form:\n%s", got)
+	}
+}
+
+func TestBareAwayResumeVarsColumnShowsContractKnobs(t *testing.T) {
+	dir := t.TempDir()
+	mk := "model ?= default\neffort ?= default\nmax-runtime ?= 45m\naway-resume:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	for _, want := range []string{"model=default", "effort=default", "max-runtime=45m"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("vars column lacks %q in:\n%s", want, got)
+		}
+	}
+}
+
+func TestBareTargetWithoutMaxRuntimeHasNoTimeout(t *testing.T) {
+	dir := t.TempDir()
+	mk := "away-resume:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "away add away-resume") {
+		t.Fatalf("missing one-liner in:\n%s", got)
+	}
+	if strings.Contains(got, "--timeout") {
+		t.Fatalf("one-liner carries --timeout without max-runtime:\n%s", got)
+	}
+}
+
+func TestBareAwayResumeNonDefaultMaxRuntime(t *testing.T) {
+	dir := t.TempDir()
+	mk := "max-runtime ?= 90m\naway-resume:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "away add away-resume --timeout 90m") {
+		t.Fatalf("one-liner lacks non-default timeout form:\n%s", got)
+	}
+	if !strings.Contains(got, "max-runtime=90m") {
+		t.Fatalf("vars column lacks non-default max-runtime:\n%s", got)
+	}
+}
+
+func TestBareAwayResumeInvalidMaxRuntimeOmitsTimeout(t *testing.T) {
+	dir := t.TempDir()
+	mk := "max-runtime ?= 45 m\naway-resume:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	if strings.Contains(got, "--timeout") {
+		t.Fatalf("one-liner carries --timeout for invalid max-runtime:\n%s", got)
+	}
+	if !strings.Contains(got, "max-runtime=45 m") {
+		t.Fatalf("vars column lacks raw max-runtime value:\n%s", got)
 	}
 }
