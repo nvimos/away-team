@@ -3,20 +3,23 @@
 Rules for any agent session working in this repo. Read `progress.md` (§3 decision
 ledger is the single source of truth) and `away-spec.md` before doing anything.
 
-## Reply style (OP, 2026-12-14)
+## Reply style (Project Director, 2026-12-14)
 
 - Reply terse: short, brief, to the point. No elaboration, no preamble,
   no restating the question. Bullets and commands over prose.
 - Keep bullet sentences to 88 columns. Do not let a line wrap: split a long
   sentence into sub-items instead.
 - Front-load each sentence: the most important information comes first.
+- Use direct, plain language: no metaphors, imagery, or decorative jargon.
+  State exactly what is meant; advanced vocabulary is fine when it stays clear.
+  Do not simplify content — explain real details in plain terms.
 
-## Naming the user (OP, 2026-12-14)
+## Naming the user (Project Director, 2026-12-14)
 
-- Never call the user "owner" in replies or new text; call the user "OP"
-  (original poster) or "PC" (player character).
-- Existing recorded decisions that already say "(owner, <date>)" stay as
-  written; new decisions are recorded as "(OP, <date>)".
+- Call the user "Project Director" in replies and new text. Do not use
+  "owner", "OP", or "PC".
+- Existing recorded decisions and lines that say "(owner, <date>)" or
+  "(OP, <date>)" stay as written; new decisions use "(Project Director, <date>)".
 
 ## Roles
 
@@ -49,7 +52,7 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   every delegation, done without asking the owner and without mentioning it —
   the owner never needs to request it or approve it.
 
-## Coordination across sessions (OP, 2026-12-14)
+## Coordination across sessions (Project Director, 2026-12-14)
 
 - The claim/merge/handoff protocol lives in `agent-swarm.md` (§3 handoff
   protocol, §5 active lanes); this section is the short list of hard rules.
@@ -70,7 +73,7 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - The contributor-only restriction (OP, 2026-12-14): this session spawns only
   contributor models (`opencode-go/beam-contributor`, `opencode-go/iceman-contributor-free`,
   `opencode-go/muse-spark-1.3-contributor`). Non-contributor spawns need the
-  owner's explicit go-ahead. When every contributor model is quota-limited or
+  Project Director's explicit go-ahead. When every contributor model is quota-limited or
   protocol-broken, stop and ask rather than silently switching families.
 - In-flight work that is broken or split across stashes must be recorded in a
   `fix-seshion.<agent>-<ymd>-<hhmm>.md` handoff file in `doc-wip/` (template:

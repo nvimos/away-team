@@ -78,16 +78,16 @@ deletes or rewrites other boxes.
 - [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
       tool/spike, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
-  > RULED (OP, 2026-12-14, audible-wizard round): build the spike - the
-  > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
-  > own lane; the live checks stay PC-run, machine-present, per the
-  > CHECKLISTS.md rules. The recorded wave-E deferral does NOT satisfy
-  > this task. Box open until the lane lands.
+  > RULED (Project Director, 2026-12-14, audible-wizard round): build the
+  > spike - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted
+  > as its own lane; the live checks are run by the Project Director on the
+  > machine, per the CHECKLISTS.md rules. The recorded wave-E deferral does
+  > NOT satisfy this task. Box open until the lane lands.
   > Build landed 2026-12-14 (beam-contributor, PR-hooks-spike, merged
   > 3648792): tool/spike/hooks (decode.go, hooks_windows.go, cmd/hooks/main.go,
   > decode_test.go) + CHECKLISTS Q3-Q6. go build/vet/test green. Live checks
-  > (Q3-Q6) remain PC-run, machine-present; box stays open until an owner
-  > runs them and stamps the results.
+  > (Q3-Q6) are run by the Project Director on the machine; the box stays
+  > open until the Project Director runs them and records the results.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
@@ -116,16 +116,19 @@ deletes or rewrites other boxes.
 - [ ] Resumable-agent parameters: model/effort/max-runtime in the template
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
-      max-runtime single-source-of-truth decided by owner.
-  > RULED (OP, 2026-12-14, audible-wizard round): per-task timeout at
-  > add time is the single source — stored with the job, used on every
-  > later start, overriding the global default (the pass-through
-  > option: `away add away-resume timeout=45m`, the bare-invocation
-  > one-liner carries it). The global default timeout is 45 minutes
-  > (OP, 2026-12-14, D57 — D52's 3h was temporary) and is
-  > configuration-changeable; agent tasks pass their own timeout at
-  > add time when they need more. Variable names stand as
-  > model/effort/max-runtime unless the OP objects.
+      max-runtime single-source-of-truth decided by the Project Director.
+  Work remaining: add `model`, `effort` and `max-runtime` variables to the
+  away-resume Makefile target and prompt with defaults, and pass the job's
+  `timeout` through; implement and test.
+  > RULED (Project Director, 2026-12-14, audible-wizard round): per-task
+  > timeout at add time is the single source — stored with the job, used on
+  > every later start, overriding the global default (the pass-through
+  > option: `away add away-resume timeout=45m`, the bare-invocation one-liner
+  > carries it). The global default timeout is 45 minutes (Project Director,
+  > 2026-12-14, D57 — D52's 3h was temporary) and is configuration-changeable;
+  > agent tasks pass their own timeout at add time when they need more.
+  > Variable names stand as model/effort/max-runtime unless the Project
+  > Director objects.
 - [x] Template guards from spec review: loud error on unknown `agent=`,
       required away-prompt.md comment, CRLF count fixture test (openspec:
       .../away-agent-tasks/proposal.md, review reconciliation).
