@@ -10,6 +10,7 @@ import (
 
 	"away/internal/job"
 	"away/internal/runner"
+	"away/internal/terminate"
 )
 
 // lowAfterStart allows the FIRST Status call (the tick's start gate:
@@ -191,29 +192,47 @@ func TestStopMonitorNotTwoReadingsYetDoesNotKill(t *testing.T) {
 	}
 }
 
-// TestRelabelKilledByTable pins the whole relabel decision (spec 9):
-// only a confirmed monitor cause, only while the parent is alive, and
-// only over the runner's cancel label — a cap kill keeps cap.
+// TestRelabelKilledByTable pins the whole relabel decision (spec 9;
+// TASK-317 abort precedence): only a confirmed monitor cause, only
+// while the parent is alive, and only over the runner's cancel label
+// — a cap kill keeps cap. A generic parent cancel suppresses the
+// monitor relabel; an abort cause wins outright as "abort".
 func TestRelabelKilledByTable(t *testing.T) {
+	alive := context.Background()
+	gone, goneCancel := context.WithCancel(context.Background())
+	goneCancel()
+	aborted, abortCancel := context.WithCancelCause(context.Background())
+	abortCancel(terminate.ErrTerminate)
 	cases := []struct {
 		name          string
 		runner, cause string
-		parentAlive   bool
+		parent        context.Context
 		want          string
 	}{
-		{"battery cause, parent alive, cancel", runner.KilledByCancel, KilledByBattery, true, KilledByBattery},
-		{"activity cause, parent alive, cancel", runner.KilledByCancel, KilledByActivity, true, KilledByActivity},
-		{"no cause, parent alive", runner.KilledByCancel, "", true, runner.KilledByCancel},
-		{"cause but parent dead (shutdown)", runner.KilledByCancel, KilledByBattery, false, runner.KilledByCancel},
-		{"cap kill is never relabelled", runner.KilledByCap, KilledByBattery, true, runner.KilledByCap},
-		{"cap kill, parent dead", runner.KilledByCap, KilledByBattery, false, runner.KilledByCap},
+		{"battery cause, parent alive, cancel", runner.KilledByCancel, KilledByBattery, alive, KilledByBattery},
+		{"activity cause, parent alive, cancel", runner.KilledByCancel, KilledByActivity, alive, KilledByActivity},
+		{"no cause, parent alive", runner.KilledByCancel, "", alive, runner.KilledByCancel},
+		{"cause but generic parent dead (shutdown)", runner.KilledByCancel, KilledByBattery, gone, runner.KilledByCancel},
+		{"cap kill is never relabelled", runner.KilledByCap, KilledByBattery, alive, runner.KilledByCap},
+		{"cap kill, generic parent dead", runner.KilledByCap, KilledByBattery, gone, runner.KilledByCap},
+		{"abort cause wins over battery monitor", runner.KilledByCancel, KilledByBattery, aborted, runner.KilledByAbort},
+		{"abort cause wins over cap label", runner.KilledByCap, "", aborted, runner.KilledByAbort},
+		{"abort cause, no monitor cause", runner.KilledByCancel, "", aborted, runner.KilledByAbort},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := relabelKilledBy(tc.runner, tc.cause, tc.parentAlive); got != tc.want {
-				t.Fatalf("relabelKilledBy(%q, %q, %v) = %q, want %q", tc.runner, tc.cause, tc.parentAlive, got, tc.want)
+			if got := relabelKilledBy(tc.runner, tc.cause, tc.parent); got != tc.want {
+				t.Fatalf("relabelKilledBy(%q, %q, parent) = %q, want %q", tc.runner, tc.cause, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestShutdownDeadlineIs33Seconds pins the OP D56 graceful-stop
+// budget so it cannot silently drift.
+func TestShutdownDeadlineIs33Seconds(t *testing.T) {
+	if ShutdownDeadline != 33*time.Second {
+		t.Fatalf("ShutdownDeadline = %v, want 33s (OP ruling D56)", ShutdownDeadline)
 	}
 }
 

@@ -76,6 +76,7 @@ import (
 	"away/internal/runlogs"
 	"away/internal/runner"
 	"away/internal/store"
+	"away/internal/terminate"
 	"away/internal/toolpaths"
 )
 
@@ -99,6 +100,12 @@ const (
 	// before the supervisor exits, so a job added during the settle
 	// window is still seen in this session (D35a).
 	DefaultSettleDelay = 200 * time.Millisecond
+	// ShutdownDeadline is the one graceful-stop budget (OP ruling
+	// D56, TASK-317): on an abort signal the graceful steps — the
+	// runner's pre-kill run-log flush, the Job Object tree kill, the
+	// footer write and the outcome persist in runOne — complete
+	// inside it. It mirrors terminate.GracefulDeadline.
+	ShutdownDeadline = 33 * time.Second
 )
 
 // RunFunc executes one real run of j (without DRY) and reports the raw
@@ -178,14 +185,21 @@ func RealRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, 
 // realRun is RealRun with the tier-1 tool lists threaded through to the
 // runner (TASK-333).
 func realRun(ctx context.Context, j job.Job, sink io.Writer, toolConfig map[string][]string) (runner.RunResult, error) {
-	return runner.Run(ctx, runner.Options{
+	ro := runner.Options{
 		Dir:        j.Dir,
 		Target:     j.Target,
 		Vars:       runner.SortedVars(j.Vars),
 		Cap:        j.MaxRun.Std(),
 		Sink:       sink,
 		ToolConfig: toolConfig,
-	})
+	}
+	// Pre-kill flush hook (TASK-317): the run-log writer owned by
+	// runOne flushes its 4 KiB buffer before the tree kill on a stop
+	// signal, so output produced before the abort reaches the log.
+	if f, ok := sink.(interface{ Flush() }); ok && f != nil {
+		ro.PreKillFlush = f.Flush
+	}
+	return runner.Run(ctx, ro)
 }
 
 // Options carries the injected seams for one tick session. Store is
@@ -246,6 +260,12 @@ type Options struct {
 	// Tests inject a fake so header assertions need no real tools.
 	// A miss ("") records an omitted field, never a failed run.
 	ToolLookup func(tool string) string
+	// OnRunJob, when non-nil, is called with the job id just before
+	// its run starts and with "" when the run's outcome is persisted
+	// (TASK-317): the CLI wires it to the process registry entry so
+	// `away stop <id>` can find the process running that job (the
+	// supervisor while it runs the job, or a run/--wait process).
+	OnRunJob func(jobID string)
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -527,6 +547,10 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	}
 	j = cur
 	opts.logf("run_start", j.ID, job.KV{Key: "target", Value: j.Target})
+	if opts.OnRunJob != nil {
+		opts.OnRunJob(j.ID)
+		defer opts.OnRunJob("")
+	}
 
 	// Run log (run-logs proposal): the header is written and on disk
 	// before make starts; only then is last_run_log set. A logging
@@ -579,8 +603,29 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	if monDone != nil {
 		<-monDone
 	}
-	res.KilledBy = relabelKilledBy(res.KilledBy, stopCause(causeCh), ctx.Err() == nil)
+	// Abort precedence (TASK-317): a deliberate-stop cause on the
+	// parent context (or reported by the runner) wins over every
+	// other label — killed_by=abort, never battery/activity/cap, and
+	// the run can never fail the job (below). A generic parent
+	// cancel suppresses the monitor relabel instead (relabelKilledBy).
+	abortCause := terminate.AbortCauseString(ctx)
+	if abortCause == "" {
+		abortCause = res.Aborted
+	}
+	if abortCause != "" {
+		res.Aborted = abortCause
+		res.KilledBy = runner.KilledByAbort
+		res.Killed = true
+	} else {
+		res.KilledBy = relabelKilledBy(res.KilledBy, stopCause(causeCh), ctx)
+	}
 	end := opts.now()
+	if abortCause != "" {
+		// Safe k=v only (id is the log id): no free command text.
+		opts.logf("run_aborted", j.ID,
+			job.KV{Key: "cause", Value: abortCause},
+			job.KV{Key: "pid", Value: fmt.Sprint(os.Getpid())})
+	}
 	opts.logf("run_end", j.ID,
 		job.KV{Key: "exit", Value: fmt.Sprint(res.ExitCode)},
 		job.KV{Key: "killed_by", Value: res.KilledBy},
@@ -591,8 +636,20 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		streak = &progressStreak{}
 		streaks[j.ID] = streak
 	}
-	j2, _, ferr := applyOutcome(j, res, rerr, end, streak)
-	if rerr == nil {
+	// "Aborted never fails" (TASK-317): with an abort cause the
+	// outcome is classified as the killed run it is, whatever the
+	// runner returned — ErrKillFailed on the abort path is not an
+	// infra error and cannot stall/fail the job, and a nonzero exit
+	// (make died first) does not fail it either. Only clearing
+	// running_since is real work (run_pid is always written 0).
+	outcomeErr := rerr
+	if abortCause != "" {
+		outcomeErr = nil
+	}
+	j2, _, ferr := applyOutcome(j, res, outcomeErr, end, streak)
+	if abortCause != "" {
+		delete(infra, j.ID)
+	} else if rerr == nil {
 		delete(infra, j.ID)
 	} else {
 		// Every runner error (start failure, unconfirmed kill, wait
@@ -616,6 +673,8 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		// finished run ("remaining work = no") carries no error.
 		errMsg := ""
 		switch {
+		case abortCause != "":
+			errMsg = "" // the abort is the recorded cause, not an error
 		case rerr != nil:
 			errMsg = rerr.Error()
 		case res.ExitCode != 0, j2.State == job.StateStalled || j2.State == job.StateFailed:
@@ -628,6 +687,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			KilledBy:   res.KilledBy,
 			Remaining:  res.Remaining,
 			Error:      errMsg,
+			Aborted:    abortCause,
 		}); err != nil {
 			opts.warnf(fmt.Sprintf("run log for %s could not be finished: %v", j.ID, err))
 		}
@@ -739,7 +799,9 @@ func recordRunLog(opts Options, id, rel string) (proceed bool, err error) {
 func outcomeChanged(a, b job.Job) bool {
 	if a.State != b.State || a.Reason != b.Reason || a.StallTicks != b.StallTicks ||
 		a.ConsecutiveTimeouts != b.ConsecutiveTimeouts || a.LastError != b.LastError ||
-		a.KilledBy != b.KilledBy {
+		a.KilledBy != b.KilledBy || a.Aborts != b.Aborts ||
+		a.BatteryStops != b.BatteryStops || a.ActivityStops != b.ActivityStops ||
+		a.CapKills != b.CapKills || a.LastAbortCause != b.LastAbortCause {
 		return true
 	}
 	if (a.LastCount == nil) != (b.LastCount == nil) {
@@ -766,6 +828,30 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 	if rerr != nil {
 		j2.LastError = rerr.Error()
 		return j2, false, ""
+	}
+
+	// Per-cause stop counters (TASK-317, OP D56 definitions): a
+	// deliberate abort counts on Aborts (with last-abort stamp/cause);
+	// battery/activity stops and cap kills are routine suspensions
+	// counted per-cause, never as aborts. The snapshot j already
+	// carries the prior counters; revive/cancel reset them (add.go /
+	// cancel.go), and persistOutcome keeps a terminal record's
+	// counters untouched (a cancelled state wins and does not count).
+	switch res.KilledBy {
+	case runner.KilledByAbort:
+		j2.Aborts++
+		t := end
+		j2.LastAbort = &t
+		j2.LastAbortCause = res.Aborted
+		if j2.LastAbortCause == "" {
+			j2.LastAbortCause = "terminate"
+		}
+	case KilledByBattery:
+		j2.BatteryStops++
+	case KilledByActivity:
+		j2.ActivityStops++
+	case runner.KilledByCap:
+		j2.CapKills++
 	}
 
 	// Killed runs print no status line and are stall-neutral (D1).
@@ -1031,8 +1117,17 @@ func persistOutcome(opts Options, o job.Job, end time.Time) (job.Job, error) {
 		cur.RunningSince = nil
 		cur.RunPID = 0
 		if cur.State.Terminal() {
+			// A terminal (cancelled) record wins: the run's stop
+			// counters do not count onto it (TASK-317 precedence).
 			return true
 		}
+		// Merge all six deliberate/routine stop counters (D59).
+		cur.Aborts = o.Aborts
+		cur.LastAbort = o.LastAbort
+		cur.LastAbortCause = o.LastAbortCause
+		cur.BatteryStops = o.BatteryStops
+		cur.ActivityStops = o.ActivityStops
+		cur.CapKills = o.CapKills
 		cur.State = o.State
 		cur.Reason = o.Reason
 		store.ApplyState(cur, end)
