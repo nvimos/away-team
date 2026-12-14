@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"away/internal/job"
 	"away/internal/runner"
@@ -26,26 +27,20 @@ func fakeMakePath(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// fakeBin builds the fakemake stand-in once per test run; TestMain removes it.
+// fakeBin builds (or reuses a cached) fakemake stand-in. The build happens
+// once per package run; the result is cached on disk so subsequent runs
+// (and other packages) reuse it when the source is unchanged. make clean
+// removes the cache. FAKEMAKE_BIN overrides everything.
 var fakeBin struct {
 	sync.Once
-	dir, path string
-	err       error
+	path string
+	err  error
 }
 
 func buildFake(t *testing.T, name, pkg string) string {
 	t.Helper()
 	fakeBin.Do(func() {
-		if fakeBin.dir, fakeBin.err = os.MkdirTemp("", "fakemake"); fakeBin.err != nil {
-			return
-		}
-		fakeBin.path = filepath.Join(fakeBin.dir, name)
-		if runtime.GOOS == "windows" {
-			fakeBin.path += ".exe"
-		}
-		if out, err := exec.Command("go", "build", "-o", fakeBin.path, pkg).CombinedOutput(); err != nil {
-			fakeBin.err = fmt.Errorf("%v\n%s", err, out)
-		}
+		fakeBin.path, fakeBin.err = cachedFakemake(name, pkg, fakemakeSrcDir(name, pkg))
 	})
 	if fakeBin.err != nil {
 		t.Fatalf("build fakemake: %v", fakeBin.err)
@@ -53,11 +48,113 @@ func buildFake(t *testing.T, name, pkg string) string {
 	return fakeBin.path
 }
 
+// fakemakeSrcDir resolves the source directory for a fakemake package.
+func fakemakeSrcDir(name, pkg string) string {
+	if name == "make" {
+		return filepath.Join("..", "runner", "testdata", "fakemake")
+	}
+	return filepath.Join("testdata", "fakemake")
+}
+
+// cachedFakemake returns a path to a fakemake binary, building only when the
+// cache is missing or stale. Keeps at most 4 cached versions.
+func cachedFakemake(name, pkg, srcDir string) (string, error) {
+	if v := os.Getenv("FAKEMAKE_BIN"); v != "" {
+		if _, err := os.Stat(v); err == nil {
+			return v, nil
+		}
+	}
+	root := filepath.Join(os.TempDir(), "nvimos-fakemake-cache")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	hash, err := hashDir(srcDir)
+	if err != nil {
+		return "", err
+	}
+	key := name + "-" + hash
+	dir := filepath.Join(root, key)
+	bin := filepath.Join(dir, name)
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if _, err := os.Stat(bin); err == nil {
+		// touch for LRU
+		now := time.Now()
+		_ = os.Chtimes(dir, now, now)
+		pruneFakemakeCache(root, 4)
+		return bin, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	out, err := exec.Command("go", "build", "-o", bin, pkg).CombinedOutput()
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", fmt.Errorf("%v\n%s", err, out)
+	}
+	pruneFakemakeCache(root, 4)
+	return bin, nil
+}
+
+func hashDir(dir string) (string, error) {
+	h := 0
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		h = h*31 + int(info.Size())
+		h = h*31 + int(info.ModTime().UnixNano())
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h), nil
+}
+
+func pruneFakemakeCache(root string, keep int) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	type item struct {
+		name string
+		time time.Time
+	}
+	var items []item
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		items = append(items, item{e.Name(), info.ModTime()})
+	}
+	if len(items) <= keep {
+		return
+	}
+	// sort oldest first
+	// simple sort
+	for i := 0; i < len(items); i++ {
+		for j := i + 1; j < len(items); j++ {
+			if items[j].time.Before(items[i].time) {
+				items[i], items[j] = items[j], items[i]
+			}
+		}
+	}
+	for i := 0; i < len(items)-keep; i++ {
+		_ = os.RemoveAll(filepath.Join(root, items[i].name))
+	}
+}
+
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if fakeBin.dir != "" {
-		_ = os.RemoveAll(fakeBin.dir)
-	}
 	os.Exit(code)
 }
 

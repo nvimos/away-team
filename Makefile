@@ -60,6 +60,7 @@ vet:
 
 clean:
 	@rm -f away$(GOEXE)
+	@rm -rf "$(TMPDIR)/nvimos-fakemake-cache" "$(TEMP)/nvimos-fakemake-cache"
 
 # Interactive input-hook probe runner (TASK-337). Project Director-gated.
 .PHONY: test-interactive
