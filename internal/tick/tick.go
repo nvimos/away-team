@@ -383,16 +383,39 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		pick := pickable(jobs)
 		if len(pick) == 0 {
-			// Queue empty: settle briefly and re-check once so a job
-			// added during the window is seen before exiting (§6.2).
-			if err := waitCtx(ctx, opts.settleDelay()); err != nil {
-				return err
+			// Queue empty: settle briefly and re-check so a job added
+			// during the window is seen before exiting (§6.2). Poll
+			// within the settle window instead of one fixed wait so an
+			// add that lands mid-window is noticed promptly (and the
+			// supervisor stays responsive under scheduling delays).
+			delay := opts.settleDelay()
+			if delay <= 0 {
+				jobs, err = opts.Store.Load()
+				if err != nil {
+					return fmt.Errorf("tick: load store: %w", err)
+				}
+				pick = pickable(jobs)
+			} else {
+				poll := 10 * time.Millisecond
+				if poll > delay {
+					poll = delay
+				}
+				deadline := time.Now().Add(delay)
+				for len(pick) == 0 && time.Until(deadline) > 0 {
+					wait := poll
+					if rem := time.Until(deadline); wait > rem {
+						wait = rem
+					}
+					if err := waitCtx(ctx, wait); err != nil {
+						return err
+					}
+					jobs, err = opts.Store.Load()
+					if err != nil {
+						return fmt.Errorf("tick: load store: %w", err)
+					}
+					pick = pickable(jobs)
+				}
 			}
-			jobs, err = opts.Store.Load()
-			if err != nil {
-				return fmt.Errorf("tick: load store: %w", err)
-			}
-			pick = pickable(jobs)
 			if len(pick) == 0 {
 				if opts.HangAround && opts.RestartEvery > 0 {
 					// Hang around: stay alive and re-check after the
