@@ -163,9 +163,10 @@ func (s *Store) jobsPath() string { return filepath.Join(s.Dir, "jobs.json") }
 
 // readFileRetry reads path, retrying briefly on a Windows sharing violation
 // (another process mid-rename). Load is lock-free by design, so a concurrent
-// Add's atomic rename can momentarily block the read.
+// Add's atomic rename can momentarily block the read. Add's rename can take
+// up to a few seconds under contention, so retry generously.
 func readFileRetry(path string) ([]byte, error) {
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 200; i++ {
 		data, err := os.ReadFile(path)
 		if err == nil {
 			return data, nil
@@ -174,7 +175,7 @@ func readFileRetry(path string) ([]byte, error) {
 			return nil, err
 		}
 		if pe, ok := err.(*os.PathError); ok && pe.Err == syscall.Errno(32) {
-			time.Sleep(time.Millisecond)
+			time.Sleep(5 * time.Millisecond)
 			continue
 		}
 		return nil, err
