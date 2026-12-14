@@ -439,7 +439,7 @@ func TestAddRemainingVariableDefinedRuleIsNotSeeded(t *testing.T) {
 }
 
 // TestAddMaxRunStoredValue pins the three --timeout sentinels at the
-// stored level (spec section 5): unset = 3h default, explicit 0/0s =
+// stored level (spec section 5): unset = 45m default, explicit 0/0s =
 // no cap (stored 0), --timeout=<dur> = that duration. The storage field
 // stays MaxRun — the frozen internal/job contract owns the name.
 func TestAddMaxRunStoredValue(t *testing.T) {
@@ -448,7 +448,7 @@ func TestAddMaxRunStoredValue(t *testing.T) {
 		args        []string
 		wantSeconds int64
 	}{
-		{"unset defaults to 3h", []string{"all"}, 3 * 60 * 60},
+		{"unset defaults to 45m", []string{"all"}, 2700},
 		{"explicit space form", []string{"--timeout", "30m", "all"}, 30 * 60},
 		{"equals form", []string{"--timeout=1h", "all"}, 60 * 60},
 		{"explicit 0 is no cap", []string{"--timeout", "0", "all"}, 0},

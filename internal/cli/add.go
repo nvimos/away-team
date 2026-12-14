@@ -47,9 +47,9 @@ var remainingCap = 60 * time.Second
 var remainingRun = runner.Run
 
 // defaultMaxRunSeconds is the spec section 5 per-run cap default
-// (3 hours, D52). An explicit --timeout 0 stores 0 = no cap; unset must
+// (45 minutes, D57). An explicit --timeout 0 stores 0 = no cap; unset must
 // never be stored as 0.
-const defaultMaxRunSeconds = 3 * 60 * 60
+const defaultMaxRunSeconds = 45 * 60
 
 // addArgs is the parsed `away add` invocation.
 type addArgs struct {
@@ -206,7 +206,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 
 	// --timeout must parse before anything expensive runs (usage error,
 	// not a rejection: it is not a property of the job folder). Unset
-	// stores the 3h spec default; an explicit 0/0s stores 0 = no cap;
+	// stores the 45m spec default; an explicit 0/0s stores 0 = no cap;
 	// an explicit empty or unparseable value is a usage error.
 	maxRun := dur.Duration{Seconds: defaultMaxRunSeconds}
 	if a.maxRunSet {
