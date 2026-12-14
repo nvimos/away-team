@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -57,7 +58,7 @@ func TestRunCompletionVsKillRace(t *testing.T) {
 			t.Fatalf("iter %d: killer fired after Run returned (%d -> %d calls)", i, calls, n)
 		}
 	}
-}// TestRunKillFailureNotFabricated is the F4 regression test: when the
+} // TestRunKillFailureNotFabricated is the F4 regression test: when the
 // killer fails, Run must not invent killed_by=cap from the expired
 // deadline. It surfaces ErrKillFailed, leaves Killed false, and still
 // returns promptly because the watcher direct-kills the leader to
@@ -84,5 +85,40 @@ func TestRunKillFailureNotFabricated(t *testing.T) {
 	}
 	if elapsed > 10*time.Second {
 		t.Fatalf("run took %v; failed kill must not hang Wait", elapsed)
+	}
+}
+
+// TestRunCapKillsSpawnedChildHeartbeat is the real-process tree-death
+// check moved out of the default suite (slow tag): the child heartbeat
+// ticks every 50 ms while it lives, and after a cap kill the file must
+// stop growing.
+func TestRunCapKillsSpawnedChildHeartbeat(t *testing.T) {
+	bin := fakeMake(t)
+	hb := filepath.Join(t.TempDir(), "hb.txt")
+	o := Options{Dir: ".", MakeBin: bin, Target: "all",
+		Env: append(os.Environ(), "FAKE_SLEEP=30", "FAKE_SPAWN=1", "FAKE_HEARTBEAT="+hb),
+		Cap: 600 * time.Millisecond}
+	res, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.Killed || res.KilledBy != KilledByCap {
+		t.Fatalf("Killed/KilledBy = %v/%q, want true/cap", res.Killed, res.KilledBy)
+	}
+	childSize := func() int64 {
+		fi, err := os.Stat(hb)
+		if err != nil {
+			t.Fatalf("heartbeat file: %v (child never ticked?)", err)
+		}
+		return fi.Size()
+	}
+	time.Sleep(400 * time.Millisecond)
+	before := childSize()
+	if before == 0 {
+		t.Fatal("heartbeat empty: spawned child never ran")
+	}
+	time.Sleep(700 * time.Millisecond)
+	if after := childSize(); after != before {
+		t.Fatalf("grandchild survived the cap kill: heartbeat grew %d -> %d bytes", before, after)
 	}
 }
