@@ -104,8 +104,9 @@ const (
 	// D56, TASK-317): on an abort signal the graceful steps — the
 	// runner's pre-kill run-log flush, the Job Object tree kill, the
 	// footer write and the outcome persist in runOne — complete
-	// inside it. It mirrors terminate.GracefulDeadline.
-	ShutdownDeadline = 33 * time.Second
+	// inside it. The runner bounds its pre-kill flush by the same
+	// value (terminate.GracefulDeadline).
+	ShutdownDeadline = terminate.GracefulDeadline
 )
 
 // RunFunc executes one real run of j (without DRY) and reports the raw

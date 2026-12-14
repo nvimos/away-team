@@ -275,7 +275,21 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		// the slow taskkill fallback is not waited out (TASK-317).
 		abort := terminate.IsAbortCause(context.Cause(ctx))
 		if opts.PreKillFlush != nil {
-			opts.PreKillFlush()
+			// Bounded by the one graceful deadline (OP D56, 33 s):
+			// the flush is the graceful step before the tree kill,
+			// and a flush wedged on a stuck disk must not delay the
+			// kill past the budget.
+			done := make(chan struct{})
+			go func() {
+				opts.PreKillFlush()
+				close(done)
+			}()
+			timer := time.NewTimer(terminate.GracefulDeadline)
+			select {
+			case <-done:
+				timer.Stop()
+			case <-timer.C:
+			}
 		}
 		// directKill is the last-resort leader kill (the
 		// exec.CommandContext pattern): it only unblocks Wait when the
