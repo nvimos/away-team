@@ -3,6 +3,15 @@
 Owner-visible leftover work. `make away-remaining` counts the unchecked
 boxes; `make away-resume` (agent=vibe) works through them one at a time.
 
+## Active milestone: away core stable (m-5, due 2026-12-31)
+
+Finish the milestone items below before new feature work. No new features until the
+milestone is complete and a stable tag/version exists; further features are
+restricted/deferred to 2027 Q1 (milestone Q1 2027 / m-3) or later unless the Project
+Director explicitly approves. Milestone items: Improve test suite (TASK-335),
+input-hook probe runner/live checks (TASK-337/TASK-338), v1.1 hook tracking
+(TASK-338), one GUI-subsystem away.exe (TASK-342).
+
 Who updates this file: the owner or the PM adds tasks; the resume agent is
 the only one who ticks a box off, after the task is tested and committed —
 the tick is what makes `away-remaining` report progress. The agent never
@@ -327,7 +336,7 @@ deletes or rewrites other boxes.
 
 - [x] Redo hidden scheduled tick without VBScript: use PowerShell hidden launch or
       direct Go/Win32 syscalls (`CreateProcess` CREATE_NO_WINDOW / GUI-subsystem
-      launcher); remove `away-tick-hidden.vbs`/wscript. TASK-341.
+      launcher); remove `away-tick-hidden.vbs`/wscript. TASK-343.
   Done when: task launches tick-all hidden with zero window flash; no VBS; enable/status
       work; spec/tests updated; PD runs `away enable` + install.
   Done (merge 04c0fc8, PR-hidden-tick-go, 234a898): GUI-subsystem Go launcher
@@ -356,3 +365,10 @@ deletes or rewrites other boxes.
   filter, 300 ms watchdog best-effort (zero-handle reinstall), GetLastInputInfo
   fallback, tickall logger seam, spec updated; build ok, no tests/vet per pause.
   Live checks remain Project Director-run; box stays open until they pass.
+
+## After core stable: Q1 2027 (m-3)
+
+- [ ] Rewrite git history to remove committed binaries (TASK-344, Q1 2027):
+      after the stable tag/version, drop historical `away.exe`/binaries from history;
+      `*.exe` is already gitignored (2026-12-15). Coordinate clones/worktrees; no
+      force-push without Project Director approval.

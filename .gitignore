@@ -1,8 +1,7 @@
 .archive/
 doc-wip/
-# Build artifacts of `make build`: away is committed historically, but
-# the hidden launcher binary (TASK-341) stays out of git so a rebuild
-# never dirties the tree (make install needs a clean tree).
+# Ignore all Windows build binaries (Project Director, 2026-12-15);
+# history rewrite to remove previously committed binaries is TASK-344.
+*.exe
 /away-tick-hidden
-/away-tick-hidden.exe
 /away.exe

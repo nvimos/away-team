@@ -14,6 +14,18 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   State exactly what is meant; advanced vocabulary is fine when it stays clear.
   Do not simplify content — explain real details in plain terms.
 
+## Milestone and feature freeze (Project Director, 2026-12-15)
+
+- Active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
+  Finish its open tasks first: test suite (TASK-335), input-hook probe runner and
+  live checks (TASK-337/TASK-338), one GUI-subsystem `away.exe` (TASK-342).
+- Resume agents work the milestone tasks first and stop when they are complete.
+- No new feature work until the milestone is complete and a stable tag/version exists.
+  Further features are restricted/deferred to 2027 Q1 (milestone Q1 2027 / m-3) or
+  later unless the Project Director explicitly approves.
+- `*.exe` is gitignored from 2026-12-15. Removing previously committed binaries from
+  git history is TASK-344, to be done only after the stable tag (Q1 2027).
+
 ## Naming the user (Project Director, 2026-12-14)
 
 - Call the user "Project Director" in replies and new text. Do not use
