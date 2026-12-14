@@ -82,7 +82,19 @@ deletes or rewrites other boxes.
   > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
   > own lane; the live checks stay PC-run, machine-present, per the
   > CHECKLISTS.md rules. The recorded wave-E deferral does NOT satisfy
+- [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
+      tool/spike, CHECKLISTS.md updated with results.
+  Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
+  > RULED (OP, 2026-12-14, audible-wizard round): build the spike - the
+  > WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted as its
+  > own lane; the live checks stay PC-run, machine-present, per the
+  > CHECKLISTS.md rules. The recorded wave-E deferral does NOT satisfy
   > this task. Box open until the lane lands.
+  > Build landed 2026-12-14 (beam-contributor, PR-hooks-spike, merged
+  > 3648792): tool/spike/hooks (decode.go, hooks_windows.go, cmd/hooks/main.go,
+  > decode_test.go) + CHECKLISTS Q3-Q6. go build/vet/test green. Live checks
+  > (Q3-Q6) remain PC-run, machine-present; box stays open until an owner
+  > runs them and stamps the results.
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
