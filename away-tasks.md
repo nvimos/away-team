@@ -168,7 +168,7 @@ deletes or rewrites other boxes.
   section 10 wording updated in the same commit; tests pin the offset format
   and the mixed-format parsing. `jobs.json` storage stays UTC (D14);
   per-run log filenames are out of scope.
-- [ ] List the available run logs: `away logs -l [<id>]` and
+- [x] List the available run logs: `away logs -l [<id>]` and
       `away list --logs` (TASK-330, priority high).
   Done when: both forms list retained files under
   `<state dir>/logs/<job id>/` newest-first as `<filename>  <bytes>`,
@@ -183,13 +183,18 @@ deletes or rewrites other boxes.
   no index = latest, `-1` = one before it), clamping to the oldest log
   past the end and printing the effective index (`away logs: showing
   -<k>`) to stderr after the log output whenever an index was given.
-- [ ] Run-log header: resolved `make`/`sh` provenance instead of the
+  Done (merge bed69a5): review subq VERDICT merge (minors fixed
+  2ecaa95), verifier iceman PASS 6/6, installed v1.0.0-dev-gbed69a5.
+- [x] Run-log header: resolved `make`/`sh` provenance instead of the
       full PATH (TASK-331, priority high).
+  Done (merge 9745900): review subq VERDICT merge (git-relative
+  provenance tier fixed a9829ee), verifier iceman PASS 4/4, installed
+  v1.0.0-dev-g9745900; PM smoke header 285 bytes (was ~6.6 KB).
   Done when: new headers record the resolved make/sh paths actually used
   and no `path` field (header line < 1 KB regardless of inherited PATH);
   old logs still stream unchanged; spec section 3 updated in the same
   commit. Owner decision 2026-12-13: replace, do not merely delete.
-- [ ] Find tools in known locations when PATH misses them (TASK-332,
+- [x] Find tools in known locations when PATH misses them (TASK-332,
       priority high).
   Done when: one resolver locates sh/make/pwsh/powershell/cmd via
   config list (TASK-333) → PATH → built-in known locations (Git-for-Windows
@@ -197,7 +202,15 @@ deletes or rewrites other boxes.
   PowerShell 7/5.1, System32\cmd.exe; %VAR% expanded at lookup time), first
   hit wins; a registry-PATH scheduled run finds sh without PATH help;
   `sh` stays the recipe shell (Makefile `SHELL :=` still respected).
-- [ ] `away config` sub-command (TASK-333; proposal:
+  Done: internal/toolpaths.Resolver (config → PATH → built-ins, %VAR%
+  expanded at lookup, injected probes in tests); wired into runner
+  (default make + withPOSIXShell sh tier after the git.exe-relative
+  locations), tick reachability, and makefile discovery/add probe.
+  Config tier is empty until TASK-333's CLI lands behind the same
+  Resolver.Config. E2E proof (System32-only PATH, ProgramFiles vars
+  removed): add accepted and run done via A:\bin make + Shuttlecraft
+  sh; unit tests pin tier order/expiry incl. per-user Git.
+- [x] `away config` sub-command (TASK-333; proposal:
       nvimos-meta/openspec/changes/away-config/proposal.md).
   Done when: proposal freshly reviewed and reconciled (OPEN-DISAGREEMENTs
   marked), then implemented — no-arg dumps effective config and writes
@@ -205,6 +218,14 @@ deletes or rewrites other boxes.
   tool-location lists, unknown keys exit 2, corrupt config exits 1 for
   `config` itself but only logs `config_unusable` elsewhere; spec/help/
   completion updated in the same commit.
+  Done: fresh-context review archived (2026-12-13-2226, meta dd0911a, no
+  OPEN-DISAGREEMENT; pins 1-9 in the proposal's Reconciliation). Built:
+  internal/config (strict schema, canonical bytes, once-per-process
+  config_unusable), cli config get/set/dump, tier-1 wired into runner
+  (default make + config-first sh in withPOSIXShell), tick reachability
+  and add probe/seeding. Spec section 3 + section 10, task-section help,
+  commandHelp and __complete candidates in the same commit; full
+  go test ./... green.
 - [x] Stacked-help edge-form minors from the TASK-328 review
       (.prompts/2026-12-13-2034-review-muse-stacked-help.md, VERDICT merge;
       gofmt minor already fixed in 6627c41).
@@ -221,5 +242,6 @@ deletes or rewrites other boxes.
   second `help` word counts; `--` terminates help parsing and other
   flag-like names in a help invocation exit 2 naming the flag;
   subcommand help-flag-wins pinned. TestHelpEdgeForms + real-binary
-  probe; spec section 3 wording in the same commit. Branch awaiting
-  PM cross-model review/merge (main tree had PM edits in flight).
+  probe; spec section 3 wording in the same commit. Re-verified against
+  current main (post TASK-330/332/333) and merged by the 2026-12-14
+  resume session after full go vet/test ./... + binary probe.

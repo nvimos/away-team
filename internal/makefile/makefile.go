@@ -51,7 +51,23 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"away/internal/toolpaths"
 )
+
+// defaultMake resolves an empty makeExe through the shared tool
+// resolver (TASK-332: PATH, then built-in known locations; the config
+// tier lands with TASK-333), falling back to the bare name so the
+// spawn failure reports exactly as before when nothing hits.
+func defaultMake(makeExe string) string {
+	if makeExe != "" {
+		return makeExe
+	}
+	if p := toolpaths.Lookup("make", nil, nil); p != "" {
+		return p
+	}
+	return "make"
+}
 
 // Discovery sources.
 const (
@@ -208,9 +224,9 @@ func discoveryEnv() []string {
 }
 
 // Discover runs `make -pq` in dir via the real runner, falling back
-// to the regex file scan only when make fails. An empty makeExe means
-// "make" (resolved on PATH by exec). Caller duties: tripwire (see
-// package notes) and a live context.
+// to the regex file scan only when make fails. An empty makeExe is
+// resolved by the tool resolver (TASK-332). Caller duties: tripwire
+// (see package notes) and a live context.
 func Discover(ctx context.Context, dir, makeExe string) (Discovery, error) {
 	return DiscoverWithRunner(ctx, dir, makeExe, execRunner{})
 }
@@ -223,9 +239,7 @@ func DiscoverWithRunner(ctx context.Context, dir, makeExe string, r Runner) (Dis
 	if r == nil {
 		r = execRunner{}
 	}
-	if makeExe == "" {
-		makeExe = "make"
-	}
+	makeExe = defaultMake(makeExe)
 	stdout, stderr, code, rerr := r.Run(ctx, dir, makeExe, "-pq")
 	disc := Discovery{MakeExit: code, Stderr: truncate(stderr, 4096)}
 	if ctx.Err() != nil {
@@ -466,9 +480,7 @@ func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r R
 	if r == nil {
 		r = execRunner{}
 	}
-	if makeExe == "" {
-		makeExe = "make"
-	}
+	makeExe = defaultMake(makeExe)
 	_, stderr, code, rerr := r.Run(ctx, dir, makeExe, "-pn", target)
 	if ctx.Err() != nil {
 		return false, fmt.Errorf("makefile: target check interrupted: %w", ctx.Err())

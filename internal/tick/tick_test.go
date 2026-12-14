@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"away/internal/job"
+	"away/internal/runlock"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -301,6 +302,52 @@ func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
 	}
 	if got.StallTicks != 0 {
 		t.Fatalf("blocked consumed a stall tick: %d", got.StallTicks)
+	}
+}
+
+// TestRunSkipsFolderWithFreshClaim: a background `away run` parent's
+// single-flight claim (runlock.Claim) makes the supervisor skip the
+// folder for this cycle instead of taking the lock in the window
+// before the detached child acquires it; a stale claim is reaped and
+// the pick proceeds.
+func TestRunSkipsFolderWithFreshClaim(t *testing.T) {
+	j := activeJob(t, "clm0001")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	lockName := runlock.Name(j.Dir)
+	if err := runlock.Create(st.Dir, lockName, runlock.NewClaim("starting-child")); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	opts := Options{Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+		runs++
+		return res(0, "no", intp(0), ""), nil
+	}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 0 {
+		t.Fatalf("runner called %d times under a fresh claim, want 0", runs)
+	}
+	if got := findJob(t, st, j.ID); got.State != job.StateActive {
+		t.Fatalf("state = %s, want still active", got.State)
+	}
+	// Stale claim: reaped, and the same pick runs.
+	stale := runlock.Claim{PID: 1, Token: "dead", Started: time.Now().Add(-time.Hour)}
+	if err := os.Remove(runlock.Path(st.Dir, lockName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := runlock.Create(st.Dir, lockName, stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 1 {
+		t.Fatalf("runner called %d times after stale claim, want 1", runs)
+	}
+	if _, err := os.Stat(runlock.Path(st.Dir, lockName)); !os.IsNotExist(err) {
+		t.Fatalf("stale claim not reaped (stat err %v)", err)
 	}
 }
 

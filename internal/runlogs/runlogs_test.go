@@ -1,7 +1,9 @@
 package runlogs
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +35,8 @@ func testHeader() Header {
 		Argv:   []string{"make", "build", "wet=1"},
 		PID:    4242,
 		Away:   "v1.0.0-dev",
-		Path:   `C:\bin;C:\make`,
+		Make:   `C:\tools\make.exe`,
+		Sh:     `C:\tools\sh.exe`,
 	}
 }
 
@@ -66,13 +69,102 @@ func TestGolden(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	want := "# away run log v1\n" +
-		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
+		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","make":"C:/tools/make.exe","sh":"C:/tools/sh.exe"}` + "\n" +
 		"--- output ---\n" +
 		"hello make\ncompiling\r\nx\n" + // newline added before the marker
 		"--- end ---\n" +
 		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":2,"remaining":"yes","error":"make exited 2","bytes_cut":0}` + "\n"
 	if string(data) != want {
 		t.Fatalf("golden mismatch\n got: %q\nwant: %q", string(data), want)
+	}
+}
+
+// TestHeaderHugePathStaysSmall pins TASK-331: Start no longer copies
+// the parent PATH into the header, so even a huge inherited PATH
+// leaves the header line under 1 KiB, carrying the resolved tools.
+func TestHeaderHugePathStaysSmall(t *testing.T) {
+	t.Setenv("PATH", strings.Repeat(`C:\a\very\long\directory\name;`, 500))
+	state := t.TempDir()
+	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114808.455Z", Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	header := strings.SplitN(string(data), "\n", 3)[1]
+	if len(header) >= 1024 {
+		t.Fatalf("header line is %d bytes with a huge PATH env:\n%s", len(header), header)
+	}
+	if strings.Contains(header, `"path"`) {
+		t.Fatalf("header still records the parent PATH:\n%s", header)
+	}
+	if !strings.Contains(header, `"make":"C:/tools/make.exe"`) || !strings.Contains(header, `"sh":"C:/tools/sh.exe"`) {
+		t.Fatalf("header missing resolved tools:\n%s", header)
+	}
+}
+
+// TestHeaderOmitsUnresolvedTools: empty provenance stays absent
+// (omitempty) — Start never backfills from the environment.
+func TestHeaderOmitsUnresolvedTools(t *testing.T) {
+	t.Setenv("PATH", strings.Repeat(`C:\a\very\long\directory\name;`, 500))
+	state := t.TempDir()
+	h := testHeader()
+	h.Make, h.Sh = "", ""
+	w, rel, err := Start(state, h, StartOpts{Now: func() time.Time { return testStart }})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := w.Finish(Outcome{End: "20261213T114808.455Z", Exit: 0, Remaining: "no"}); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(state, filepath.FromSlash(rel)))
+	header := strings.SplitN(string(data), "\n", 3)[1]
+	for _, banned := range []string{`"path":`, `"make":`, `"sh":`} {
+		if strings.Contains(header, banned) {
+			t.Fatalf("header carries %s despite empty provenance and huge PATH:\n%s", banned, header)
+		}
+	}
+}
+
+// TestOldFormatLogStillStreams pins backward compatibility: a log
+// written with the old "path" field resolves via the logs path and
+// streams byte-for-byte unchanged (nothing parses the field back).
+func TestOldFormatLogStillStreams(t *testing.T) {
+	state := t.TempDir()
+	rel := "logs/98abb4/20261213T114808.455Z.log"
+	abs := filepath.Join(state, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := "# away run log v1\n" +
+		`# {"job":"98abb4","target":"build","vars":{"wet":"1"},"dir":"C:\\proj","argv":["make","build","wet=1"],"start":"20261213T114808.455Z","pid":4242,"away":"v1.0.0-dev","path":"C:\\bin;C:\\make"}` + "\n" +
+		"--- output ---\n" +
+		"hello from an old log\n" +
+		"--- end ---\n" +
+		`# {"end":"20261213T114838.455Z","duration_ms":30000,"exit":0,"remaining":"no","bytes_cut":0}` + "\n"
+	if err := os.WriteFile(abs, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolve(state, rel)
+	if err != nil {
+		t.Fatalf("resolve old log: %v", err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	var streamed bytes.Buffer
+	if _, err := io.Copy(&streamed, f); err != nil {
+		t.Fatalf("stream old log: %v", err)
+	}
+	if streamed.String() != old {
+		t.Fatalf("old log changed in streaming:\n got: %q\nwant: %q", streamed.String(), old)
+	}
+	if !strings.Contains(streamed.String(), `"path":"C:\\bin;C:\\make"`) {
+		t.Fatalf("old path field lost:\n%s", streamed.String())
 	}
 }
 
@@ -638,6 +730,135 @@ func TestStartRetentionFailureSurfacesAtFinish(t *testing.T) {
 		// POSIX unlinks the held file: retention succeeds silently.
 		if ferr != nil {
 			t.Fatalf("finish: %v", ferr)
+		}
+	}
+}
+
+// TestListJobNewestFirst pins ListJob's order and bytes: newest-first
+// with the collision suffix numeric (-10 newer than -2, both newer
+// than the unsuffixed file of the same millisecond), sizes from
+// disk, and foreign/link entries skipped.
+func TestListJobNewestFirst(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, "logs", "98abb4")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("20261213T000001.000Z.log", "x")
+	write("20261213T114808.455Z.log", "xx")
+	write("20261213T114808.455Z-2.log", "xxx")
+	write("20261213T114808.455Z-10.log", "xxxx")
+	write("notes.txt", "foreign")
+	write("20261213T000002.000Z.bak", "foreign")
+	// A directory named like a log is not a log file.
+	if err := os.Mkdir(filepath.Join(dir, "20261213T000003.000Z.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A link named like a log is skipped (where links can be made).
+	target := filepath.Join(dir, "20261213T000001.000Z.log")
+	if err := os.Symlink(target, filepath.Join(dir, "20261213T000004.000Z.log")); err != nil {
+		t.Logf("symlink unavailable (%v): link-skip case not covered", err)
+	}
+	files, err := ListJob(state, "98abb4")
+	if err != nil {
+		t.Fatalf("ListJob: %v", err)
+	}
+	want := []File{
+		{Name: "20261213T114808.455Z-10.log", Size: 4},
+		{Name: "20261213T114808.455Z-2.log", Size: 3},
+		{Name: "20261213T114808.455Z.log", Size: 2},
+		{Name: "20261213T000001.000Z.log", Size: 1},
+	}
+	if len(files) != len(want) {
+		t.Fatalf("files: %+v, want %d entries", files, len(want))
+	}
+	for i, w := range want {
+		if files[i].Name != w.Name || files[i].Size != w.Size {
+			t.Fatalf("files[%d] = %s (%d bytes), want %s (%d bytes)", i, files[i].Name, files[i].Size, w.Name, w.Size)
+		}
+		if wantPath := filepath.Join(dir, w.Name); files[i].Path != wantPath {
+			t.Fatalf("files[%d].Path = %q, want %q", i, files[i].Path, wantPath)
+		}
+	}
+}
+
+// TestListAll pins the grouped listing API: job ids sorted (orphan
+// directories with no store job included), each job's files
+// newest-first, loose files under logs/ and foreign-only or empty
+// job dirs omitted.
+func TestListAll(t *testing.T) {
+	state := t.TempDir()
+	write := func(job, name, body string) {
+		t.Helper()
+		dir := filepath.Join(state, "logs", job)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bbbbbbb", "20261213T000001.000Z.log", "x")
+	write("bbbbbbb", "20261213T000002.000Z.log", "xx")
+	write("aaaaaaa", "20261213T000001.000Z.log", "xxx")
+	write("orphan0", "20261213T000001.000Z.log", "xxxx") // no store job
+	write("foreign", "notes.txt", "x")                   // no matching files: omitted
+	if err := os.MkdirAll(filepath.Join(state, "logs", "emptydir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A loose log-named file directly under logs/ is ignored.
+	if err := os.WriteFile(filepath.Join(state, "logs", "20261213T000009.000Z.log"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := List(state)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	wantIDs := []string{"aaaaaaa", "bbbbbbb", "orphan0"}
+	if len(groups) != len(wantIDs) {
+		t.Fatalf("groups: %+v", groups)
+	}
+	for i, id := range wantIDs {
+		if groups[i].JobID != id {
+			t.Fatalf("groups[%d].JobID = %q, want %q (all: %+v)", i, groups[i].JobID, id, groups)
+		}
+	}
+	if len(groups[1].Files) != 2 || groups[1].Files[0].Name != "20261213T000002.000Z.log" ||
+		groups[1].Files[0].Size != 2 || groups[1].Files[1].Name != "20261213T000001.000Z.log" {
+		t.Fatalf("bbbbbbb files not newest-first: %+v", groups[1].Files)
+	}
+}
+
+// TestListAbsentAndGuards: an absent logs dir lists empty and
+// creates nothing; the guards mirror Prune's.
+func TestListAbsentAndGuards(t *testing.T) {
+	state := t.TempDir()
+	groups, err := List(state)
+	if err != nil || len(groups) != 0 {
+		t.Fatalf("List on fresh state: %v %+v", err, groups)
+	}
+	files, err := ListJob(state, "98abb4")
+	if err != nil || len(files) != 0 {
+		t.Fatalf("ListJob on missing dir: %v %+v", err, files)
+	}
+	if _, err := os.Stat(filepath.Join(state, "logs")); !os.IsNotExist(err) {
+		t.Fatal("listing must not create logs/")
+	}
+	if _, err := List(""); err == nil {
+		t.Fatal("empty state dir must error")
+	}
+	if _, err := ListJob("", "98abb4"); err == nil {
+		t.Fatal("empty state dir must error")
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "../outside", ".. ", "...", ". ", "abc.", "abc "} {
+		if _, err := ListJob(state, bad); err == nil {
+			t.Fatalf("job id %q must error", bad)
 		}
 	}
 }

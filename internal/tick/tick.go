@@ -65,7 +65,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"time"
@@ -77,6 +76,7 @@ import (
 	"away/internal/runlogs"
 	"away/internal/runner"
 	"away/internal/store"
+	"away/internal/toolpaths"
 )
 
 // Tunables (spec §6.2, §7.3).
@@ -172,12 +172,19 @@ func updateProgressStreak(s *progressStreak, res runner.RunResult) bool {
 // job's normalized vars, its MaxRun cap and, when the caller opened one,
 // the run-log sink.
 func RealRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
+	return realRun(ctx, j, sink, nil)
+}
+
+// realRun is RealRun with the tier-1 tool lists threaded through to the
+// runner (TASK-333).
+func realRun(ctx context.Context, j job.Job, sink io.Writer, toolConfig map[string][]string) (runner.RunResult, error) {
 	return runner.Run(ctx, runner.Options{
-		Dir:    j.Dir,
-		Target: j.Target,
-		Vars:   runner.SortedVars(j.Vars),
-		Cap:    j.MaxRun.Std(),
-		Sink:   sink,
+		Dir:        j.Dir,
+		Target:     j.Target,
+		Vars:       runner.SortedVars(j.Vars),
+		Cap:        j.MaxRun.Std(),
+		Sink:       sink,
+		ToolConfig: toolConfig,
 	})
 }
 
@@ -227,6 +234,18 @@ type Options struct {
 	Warn func(msg string)
 	// Away is the version string recorded in every run log header.
 	Away string
+	// ToolConfig is the tier-1 config search lists (TASK-333;
+	// internal/config contents, loaded by the CLI). It feeds the
+	// reachability make check and the production runner's tool
+	// resolution. Nil = no config tier.
+	ToolConfig map[string][]string
+	// ToolLookup resolves a tool ("make", "sh") to an executable path
+	// for run-log header provenance only (TASK-331); nil means
+	// toolpaths.Lookup against ToolConfig and the process
+	// environment — the same resolution the runner uses for make.
+	// Tests inject a fake so header assertions need no real tools.
+	// A miss ("") records an omitted field, never a failed run.
+	ToolLookup func(tool string) string
 }
 
 func (o *Options) settleDelay() time.Duration {
@@ -302,7 +321,10 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	run := opts.Runner
 	if run == nil {
-		run = RealRun
+		tc := opts.ToolConfig
+		run = func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
+			return realRun(ctx, j, sink, tc)
+		}
 	}
 	opts.logf("tick_start", "", job.KV{Key: "pid", Value: fmt.Sprint(os.Getpid())})
 	defer opts.logf("tick_end", "")
@@ -395,7 +417,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// outage (drive not yet mounted at logon) recovers on a later
 	// cycle. Still unreachable with the same reason: no persist, no
 	// repeated state_changed log, no progress.
-	if reason := unreachable(j); reason != "" {
+	if reason := unreachable(j, opts.ToolConfig); reason != "" {
 		// Merge into the CURRENT record inside jobs.lock (F7): a
 		// concurrent cancel is never clobbered by this snapshot.
 		cur, changed, err := persistBlockedTransition(opts, j.ID, reason, now)
@@ -651,6 +673,18 @@ func shortHash(h string) string {
 	return h
 }
 
+// lookupTool resolves tool for run-log header provenance: the
+// injected ToolLookup seam when given, else the shared toolpaths
+// resolution (ToolConfig tier 1, then PATH, then built-ins) against
+// the process environment the run itself uses. Best-effort: a miss
+// returns "" and the header simply omits the field.
+func (o Options) lookupTool(tool string) string {
+	if o.ToolLookup != nil {
+		return o.ToolLookup(tool)
+	}
+	return toolpaths.Lookup(tool, o.ToolConfig, nil)
+}
+
 // startRunLog opens the run's log file (header on disk before make
 // starts) under the store's state dir. The writer receives the combined
 // output through the runner's sink; the log path stored in last_run_log
@@ -658,6 +692,11 @@ func shortHash(h string) string {
 func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, error) {
 	argv := []string{"make", j.Target}
 	argv = append(argv, runner.SortedVars(j.Vars)...)
+	// Resolved tool provenance actually used for this run (TASK-331),
+	// slash-separated like the other rendered paths. The job record
+	// carries no make path (EnvRef is an unpopulated sidecar
+	// reference, not a path), so both tools come from the same
+	// resolution the runner applies; a miss omits the field.
 	h := runlogs.Header{
 		Job:    j.ID,
 		Target: j.Target,
@@ -666,7 +705,8 @@ func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, err
 		Argv:   argv,
 		PID:    os.Getpid(),
 		Away:   opts.Away,
-		Path:   os.Getenv("PATH"),
+		Make:   filepath.ToSlash(opts.lookupTool("make")),
+		Sh:     filepath.ToSlash(opts.lookupTool("sh")),
 	}
 	w, _, err := runlogs.Start(opts.Store.Dir, h, runlogs.StartOpts{Now: func() time.Time { return start }})
 	return w, err
@@ -810,7 +850,9 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 }
 
 // unreachable reports why j cannot run right now, or "" when it can (D12).
-func unreachable(j job.Job) string {
+// toolConfig is the tier-1 config list (TASK-333): a make found there
+// counts as reachable exactly like one on PATH.
+func unreachable(j job.Job, toolConfig map[string][]string) string {
 	if _, err := os.Stat(j.Dir); err != nil {
 		return "folder unreachable: " + err.Error()
 	}
@@ -827,8 +869,8 @@ func unreachable(j job.Job) string {
 			return "no Makefile in folder"
 		}
 	}
-	if _, err := exec.LookPath("make"); err != nil {
-		return "make not on PATH: " + err.Error()
+	if toolpaths.Lookup("make", toolConfig, nil) == "" {
+		return "make not on PATH or in a known location"
 	}
 	return ""
 }

@@ -29,6 +29,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"away/internal/toolpaths"
 )
 
 // KilledBy values, matching the job record's killed_by vocabulary
@@ -68,6 +70,11 @@ type Options struct {
 	// (run-logs proposal). A Sink write failure is the sink's business —
 	// the runlog writer never returns one — and never fails the run.
 	Sink io.Writer
+	// ToolConfig is the tier-1 config search lists (TASK-333 file
+	// contents, keyed by tool), consulted ahead of PATH when the
+	// default make is resolved and when the config-resolved sh
+	// directory is put first on the child's PATH. Nil = no tier 1.
+	ToolConfig map[string][]string
 }
 
 // RunResult reports the outcome of one run.
@@ -135,7 +142,16 @@ type killOutcome struct {
 func Run(ctx context.Context, opts Options) (RunResult, error) {
 	bin := opts.MakeBin
 	if bin == "" {
-		bin = "make"
+		// Default make: resolved against the environment the child
+		// runs with (config tier lands with TASK-333), so a make that
+		// only lives in a known location is found too (TASK-332). No
+		// hit anywhere keeps the bare name, and the start failure
+		// reports as before.
+		if p := toolpaths.Lookup("make", opts.ToolConfig, opts.Env); p != "" {
+			bin = p
+		} else {
+			bin = "make"
+		}
 	}
 	args := []string{opts.Target}
 	args = append(args, opts.Vars...)
@@ -145,7 +161,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = opts.Dir
-	cmd.Env = scrubEnv(opts.Env)
+	cmd.Env = scrubEnv(opts.Env, opts.ToolConfig)
 	cmd.Stdin = nil // no real input injection: make reads nothing from away
 	// Combined capture into a bounded sink: os/exec copies both streams
 	// on its own goroutines, which WaitDelay bounds even when a hung
@@ -355,8 +371,9 @@ func captureIdentity(pid int) (procIdentity, bool) {
 }
 
 // scrubEnv strips the make variables away must not leak into a run (D7) and
-// appends extra entries last so they win.
-func scrubEnv(env []string) []string {
+// appends extra entries last so they win. toolConfig is the tier-1
+// config lists (TASK-333), consulted by withPOSIXShell.
+func scrubEnv(env []string, toolConfig map[string][]string) []string {
 	if env == nil {
 		env = os.Environ()
 	}
@@ -373,7 +390,7 @@ func scrubEnv(env []string) []string {
 		// A Windows child without SystemRoot/SystemDrive hangs at startup.
 		stripped = ensureEnv(stripped, "SystemRoot")
 		stripped = ensureEnv(stripped, "SystemDrive")
-		stripped = withPOSIXShell(stripped)
+		stripped = withPOSIXShell(stripped, toolConfig)
 	}
 	return stripped
 }

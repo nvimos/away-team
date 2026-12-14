@@ -80,8 +80,11 @@ func TestRunLogWrittenAndFooterRecordsOutcome(t *testing.T) {
 	if !strings.HasPrefix(log, "# away run log v1\n# {\"job\":\"") {
 		t.Fatalf("header wrong:\n%s", log)
 	}
-	if !strings.Contains(log, `"target":"all"`) || !strings.Contains(log, `"dir":`) || !strings.Contains(log, `"path":`) {
+	if !strings.Contains(log, `"target":"all"`) || !strings.Contains(log, `"dir":`) {
 		t.Fatalf("header fields missing:\n%s", log)
+	}
+	if strings.Contains(log, `"path":`) {
+		t.Fatalf("header still records the parent PATH:\n%s", log)
 	}
 	if !strings.Contains(log, `"exit":0`) || !strings.Contains(log, `"remaining":"yes"`) || !strings.Contains(log, `"bytes_cut":0`) {
 		t.Fatalf("footer fields missing:\n%s", log)
@@ -89,6 +92,67 @@ func TestRunLogWrittenAndFooterRecordsOutcome(t *testing.T) {
 	got := findJob(t, st, j.ID)
 	if got.LastRunLog == "" || !strings.HasPrefix(filepath.ToSlash(got.LastRunLog), "logs/"+j.ID+"/") {
 		t.Fatalf("last_run_log = %q, want a state-relative logs/<id>/ path", got.LastRunLog)
+	}
+}
+
+// TestRunLogHeaderRecordsResolvedTools pins TASK-331 at the tick seam:
+// the header carries the slash-separated resolved make/sh paths the
+// injected resolver was given (fake paths, no real filesystem), a
+// resolver miss omits that field instead of failing the run, and no
+// parent PATH is recorded.
+func TestRunLogHeaderRecordsResolvedTools(t *testing.T) {
+	makePath := filepath.Join("fakebin", "make.exe")
+	shPath := filepath.Join("fakebin", "sh.exe")
+	cases := []struct {
+		name   string
+		sh     string
+		wantSh bool
+	}{
+		{name: "both resolved", sh: shPath, wantSh: true},
+		{name: "sh miss omitted", sh: "", wantSh: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j := activeJob(t, "runlogtools")
+			st, stored := newTestStore(t, j)
+			j = stored[0]
+			var called []string
+			opts := Options{
+				Store:  st,
+				Idle:   FakeIdleSource{},
+				Runner: echoRunner("tools hi\n", res(0, "no", nil, "")),
+				Infra:  map[string]int{},
+				ToolLookup: func(tool string) string {
+					called = append(called, tool)
+					switch tool {
+					case "make":
+						return makePath
+					case "sh":
+						return tc.sh
+					}
+					return ""
+				},
+			}
+			if err := Run(context.Background(), opts); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if got := strings.Join(called, ","); got != "make,sh" {
+				t.Fatalf("resolver asked for %q, want make,sh", got)
+			}
+			log := readLog(t, st.Dir, j.ID)
+			if !strings.Contains(log, `"make":"`+filepath.ToSlash(makePath)+`"`) {
+				t.Fatalf("header must carry the resolved make path:\n%s", log)
+			}
+			if tc.wantSh && !strings.Contains(log, `"sh":"`+filepath.ToSlash(shPath)+`"`) {
+				t.Fatalf("header must carry the resolved sh path:\n%s", log)
+			}
+			if !tc.wantSh && strings.Contains(log, `"sh":`) {
+				t.Fatalf("unresolved sh must be omitted:\n%s", log)
+			}
+			if strings.Contains(log, `"path":`) {
+				t.Fatalf("header still records the parent PATH:\n%s", log)
+			}
+		})
 	}
 }
 

@@ -29,6 +29,25 @@ func TestWithPOSIXShell(t *testing.T) {
 	usr := touch(t, root, "Git", "usr", "bin", "sh.exe")
 	wsl := touch(t, root, "WindowsApps", "bash.exe")
 	bare := touch(t, root, "other", "cmd", "git.exe")
+	perUser := touch(t, root, "Programs", "Git", "usr", "bin", "sh.exe")
+	x86Git := touch(t, root, "GitX86", "Git", "usr", "bin", "sh.exe")
+	// The built-in tier ends in the owner's absolute locations
+	// (C:\tools\Shuttlecraft\usr\bin, A:\bin): on a machine that has
+	// one, a PATH with no other sh resolves there instead of staying
+	// unchanged. Compute that expectation rather than assuming.
+	absBuiltin := ""
+	for _, d := range []string{`C:\tools\Shuttlecraft\usr\bin`, `A:\bin`} {
+		if isFile(filepath.Join(d, "sh.exe")) {
+			absBuiltin = filepath.Clean(d)
+			break
+		}
+	}
+	wantNoGit := "PATH=" + wsl
+	wantBare := "PATH=" + bare
+	if absBuiltin != "" {
+		wantNoGit = "PATH=" + absBuiltin + ";" + wsl
+		wantBare = "PATH=" + absBuiltin + ";" + bare
+	}
 	for _, tc := range []struct {
 		name string
 		env  []string
@@ -37,19 +56,41 @@ func TestWithPOSIXShell(t *testing.T) {
 		{"git cmd on PATH", []string{"Path=" + wsl + ";" + cmdDir}, "Path=" + usr + ";" + wsl + ";" + cmdDir},
 		{"git mingw64 on PATH", []string{"PATH=" + mingw}, "PATH=" + usr + ";" + mingw},
 		{"sh already there", []string{"PATH=" + wsl + ";" + usr}, "PATH=" + wsl + ";" + usr},
-		{"git without sh", []string{"PATH=" + bare}, "PATH=" + bare},
+		{"git without sh", []string{"PATH=" + bare}, wantBare},
 		{"default install", []string{"PATH=" + wsl, "ProgramFiles=" + root}, "PATH=" + usr + ";" + wsl},
-		{"no git", []string{"PATH=" + wsl}, "PATH=" + wsl},
+		{"no git", []string{"PATH=" + wsl}, wantNoGit},
+		// TASK-332 built-in tiers: per-user Git via %LOCALAPPDATA% and
+		// %ProgramFiles(x86)% expanded from the run's own environment.
+		{"per-user git builtin", []string{"PATH=" + wsl, "LOCALAPPDATA=" + root}, "PATH=" + perUser + ";" + wsl},
+		{"programfiles x86 builtin", []string{"PATH=" + wsl, "ProgramFiles(x86)=" + filepath.Join(root, "GitX86")}, "PATH=" + x86Git + ";" + wsl},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.env[0]
-			if got := withPOSIXShell(tc.env)[0]; got != tc.want {
+			if got := withPOSIXShell(tc.env, nil)[0]; got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 			if tc.env[0] != before {
 				t.Fatal("the caller's slice was changed")
 			}
 		})
+	}
+}
+
+// TestWithPOSIXShellConfigBeatsPATH pins review pin 3: a config-list sh
+// goes first on the child's PATH even when PATH already holds an sh.
+func TestWithPOSIXShellConfigBeatsPATH(t *testing.T) {
+	root := t.TempDir()
+	cfgBin := touch(t, root, "cfg", "sh.exe")
+	pathBin := touch(t, root, "onpath", "sh.exe")
+	env := []string{"PATH=" + pathBin}
+	got := withPOSIXShell(env, map[string][]string{"sh": {cfgBin}})
+	if want := "PATH=" + cfgBin + ";" + pathBin; got[0] != want {
+		t.Fatalf("config sh: got %q, want %q", got[0], want)
+	}
+	// A stale config entry never shadows a working PATH sh.
+	got = withPOSIXShell(env, map[string][]string{"sh": {filepath.Join(root, "gone")}})
+	if want := "PATH=" + pathBin; got[0] != want {
+		t.Fatalf("stale config entry: got %q, want unchanged %q", got[0], want)
 	}
 }
 

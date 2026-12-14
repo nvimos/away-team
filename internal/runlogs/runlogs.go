@@ -40,6 +40,10 @@ const (
 var nameRe = regexp.MustCompile(`^\d{8}T\d{6}\.\d{3}Z(-\d+)?\.log$`)
 
 // Header is the fixed header record (one JSON object, frozen field order).
+// Make and Sh are the resolved tool paths actually used for the run
+// (slash-separated, omitted when unresolved); nothing from the
+// environment is recorded. Old logs' "path" field is never read back:
+// the logs command streams the file unchanged.
 type Header struct {
 	Job    string            `json:"job"`
 	Target string            `json:"target"`
@@ -49,7 +53,8 @@ type Header struct {
 	Start  string            `json:"start"`
 	PID    int               `json:"pid"`
 	Away   string            `json:"away"`
-	Path   string            `json:"path"` // the parent PATH; nothing else from the environment
+	Make   string            `json:"make,omitempty"` // resolved make executable used; empty = unresolved
+	Sh     string            `json:"sh,omitempty"`   // resolved sh executable used; empty = unresolved
 }
 
 // Outcome is the fixed footer record (one JSON object, frozen field order).
@@ -140,9 +145,10 @@ func Start(stateDir string, h Header, opts StartOpts) (*Writer, string, error) {
 	}
 	start := opts.now()
 	h.Start = start.Format("20060102T150405.000Z")
-	if h.Path == "" {
-		h.Path = os.Getenv("PATH")
-	}
+	// Tool provenance renders slash-separated; an empty Make/Sh simply
+	// stays absent (omitempty) — never filled from the environment.
+	h.Make = filepath.ToSlash(h.Make)
+	h.Sh = filepath.ToSlash(h.Sh)
 
 	dir := filepath.Join(stateDir, "logs", h.Job)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -542,4 +548,134 @@ func Prune(stateDir string, keep int) ([]JobPrune, error) {
 		}
 	}
 	return report, nil
+}
+
+// File is one retained run-log file listed by List and ListJob: the
+// base name under logs/<job id>/, its size in bytes, and the full
+// path to open.
+type File struct {
+	Name string
+	Size int64
+	Path string
+}
+
+// JobLogs groups one job directory's retained log files.
+type JobLogs struct {
+	JobID string
+	Files []File // newest-first
+}
+
+// List returns every job directory under <stateDir>/logs holding at
+// least one retained run log (including jobs no longer in the
+// store), job ids sorted, each job's files newest-first. It reuses
+// Prune's traversal rules: only regular files matching the log name
+// pattern one level under logs/<job id>/ count; links, junctions,
+// loose files under logs/ and foreign files are skipped. An absent
+// logs dir is an empty listing, not an error, and nothing is
+// created.
+func List(stateDir string) ([]JobLogs, error) {
+	if stateDir == "" {
+		return nil, fmt.Errorf("runlogs: empty state dir")
+	}
+	root := filepath.Join(stateDir, "logs")
+	jobDirs, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []JobLogs
+	for _, jd := range jobDirs {
+		if !jd.IsDir() {
+			continue // loose files and link entries under logs/
+		}
+		dir := filepath.Join(root, jd.Name())
+		files, err := listJobDir(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue // a vanished job dir is not an error
+			}
+			return out, fmt.Errorf("runlogs: list %s: %w", filepath.ToSlash(dir), err)
+		}
+		if len(files) > 0 {
+			out = append(out, JobLogs{JobID: jd.Name(), Files: files})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].JobID < out[j].JobID })
+	return out, nil
+}
+
+// ListJob returns jobID's retained run logs under
+// <stateDir>/logs/<jobID>/, newest-first (collision suffixes
+// numeric, so -10 is newer than -2). A missing job directory, a
+// link planted there, or a directory without matching files yields
+// an empty listing, not an error.
+func ListJob(stateDir, jobID string) ([]File, error) {
+	if stateDir == "" {
+		return nil, fmt.Errorf("runlogs: empty state dir")
+	}
+	// Trailing dots/spaces are rejected too: Windows normalizes them
+	// away (".. " and "..." resolve to the logs dir itself), which
+	// would otherwise list loose files under logs/ as a job's logs.
+	if jobID == "" || jobID == "." || jobID == ".." ||
+		strings.ContainsAny(jobID, `/\`) ||
+		strings.TrimRight(jobID, ". ") != jobID {
+		return nil, fmt.Errorf("runlogs: invalid job id %q", jobID)
+	}
+	dir := filepath.Join(stateDir, "logs", jobID)
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("runlogs: list %s: %w", filepath.ToSlash(dir), err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil, nil // links and junctions are skipped, as in Prune
+	}
+	files, err := listJobDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("runlogs: list %s: %w", filepath.ToSlash(dir), err)
+	}
+	return files, nil
+}
+
+// listJobDir lists dir's retained log files newest-first: regular
+// files matching the name pattern only, ordered by sortLogNames
+// reversed. A file that vanished underfoot is skipped.
+func listJobDir(dir string) ([]File, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]File{}
+	var names []string
+	for _, e := range entries {
+		if !nameRe.MatchString(e.Name()) {
+			continue // foreign files are left alone and unlisted
+		}
+		p := filepath.Join(dir, e.Name())
+		fi, err := os.Lstat(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() {
+			continue // links, junctions and directories named like logs
+		}
+		byName[e.Name()] = File{Name: e.Name(), Size: fi.Size(), Path: p}
+		names = append(names, e.Name())
+	}
+	sortLogNames(names)
+	files := make([]File, 0, len(names))
+	for i := len(names) - 1; i >= 0; i-- {
+		files = append(files, byName[names[i]])
+	}
+	return files, nil
 }

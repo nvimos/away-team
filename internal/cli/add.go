@@ -34,6 +34,7 @@ import (
 	"away/internal/pathutil"
 	"away/internal/runner"
 	"away/internal/store"
+	"away/internal/toolpaths"
 )
 
 // remainingCap bounds the count-seeding run of the `remaining` polling
@@ -264,7 +265,11 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// Step 2 (owner order): target existence via make -pn, classified by
 	// exit code only. Reject only when the target does not exist (D37
 	// step 1); the job's own target is never run here (D37 step 3).
-	exists, err := makefile.CheckTarget(ctx, folder, "", a.target)
+	// Make resolution (TASK-332/333): the tier-1 config list wins,
+	// then PATH, then built-in known locations. "" keeps the makefile
+	// package's own default resolution when nothing hits.
+	makeExe := toolpaths.Lookup("make", cfg.toolConfig, nil)
+	exists, err := makefile.CheckTarget(ctx, folder, makeExe, a.target)
 	if err != nil {
 		return fail(fmt.Sprintf("target check failed: %v", err), ExitRejected)
 	}
@@ -308,7 +313,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		}
 		seed = "away-remaining"
 	}
-	if c, ok := remainingCount(ctx, folder, seed); ok {
+	if c, ok := remainingCount(ctx, folder, seed, cfg.toolConfig); ok {
 		j.LastCount = &c
 	}
 	if interrupted(ctx) {
@@ -386,14 +391,15 @@ func remainingTargetIsLiteral(folder, name string) bool {
 // count. Any failure — make could not start, the run failed, it was
 // killed by the ~60 s cap, or no status line printed — is count-less
 // (ok=false), never an error and never a rejection (D37 step 2).
-func remainingCount(ctx context.Context, folder, seed string) (int, bool) {
+func remainingCount(ctx context.Context, folder, seed string, toolConfig map[string][]string) (int, bool) {
 	if !remainingTargetIsLiteral(folder, seed) {
 		return 0, false
 	}
 	res, err := remainingRun(ctx, runner.Options{
-		Dir:    folder,
-		Target: seed,
-		Cap:    remainingCap,
+		Dir:        folder,
+		Target:     seed,
+		Cap:        remainingCap,
+		ToolConfig: toolConfig,
 	})
 	if err != nil {
 		return 0, false

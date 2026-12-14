@@ -49,12 +49,12 @@ var completeNames = map[string]bool{"bash": true, "zsh": true, "pwsh": true}
 // and must stay in sync with the specs in the other files of this package.
 var completionFlags = map[string][]string{
 	"add":        {"--ui", "--timeout"},
-	"list":       {"--verbose", "--json"},
+	"list":       {"--verbose", "--json", "--logs"},
 	"cancel":     {"-i", "-t"},
 	"remove":     {"--rejected", "--cancelled", "--active", "--running", "--scheduled", "--all"},
 	"prune":      {"--older-than", "--dry-run"},
 	"completion": {"-i", "-y"},
-	"logs":       {"--prune", "--keep"},
+	"logs":       {"-l", "--list", "--prune", "--keep"},
 }
 
 // listStates are the filter words `away list` accepts (section 3; the
@@ -368,6 +368,9 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 			cands = append(cands, jobIDs(cfg)...)
 		case "completion":
 			cands = append(cands, "bash", "zsh", "pwsh")
+		case "config":
+			cands = append(cands, "get", "set")
+			cands = append(cands, configKeys...)
 		}
 	}
 	for _, c := range cands {

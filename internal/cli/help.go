@@ -87,9 +87,9 @@ var helpSections = []helpSection{
 	{
 		name: "state", title: "Checking state", from: helpBasic,
 		basic: `  away list                           all jobs, grouped by state
-  away logs <id>                      the last run's log
+  away logs <id>                      the newest run log
 `,
-		cmds: `  away list [-v|--verbose] [.] [<state>] [--json]
+		cmds: `  away list [-v|--verbose] [.] [<state>] [--json] [--logs]
   away status
   away logs <id>                  (details: away logs --help)
 `,
@@ -103,6 +103,7 @@ var helpSections = []helpSection{
     scheduled  active, waiting for the next idle window
     -v         adds a stats block to each job
     --json     machine-readable, with full paths
+    --logs     list the available run logs instead of the jobs
   status       job counts and the state of the scheduled task
 
 `,
@@ -135,9 +136,11 @@ var helpSections = []helpSection{
 		cmds: `  away enable
   away disable
   away tick-all
+  away config [get|set] ...     (details: away config --help)
 `,
 		notes: `      enable registers the Windows task that runs the jobs, disable
       turns it off. The task calls tick-all; you never need to.
+      config manages where away finds sh/make and friends.
 `,
 		full: `
   enable    the task starts at logon and every 15 minutes. Registering
@@ -145,6 +148,8 @@ var helpSections = []helpSection{
             is set the first time and kept as you left it after that.
   disable   the task stays registered; enable turns it on again
   tick-all  works through the queue, then exits
+  config    tool locations in <state dir>/config.json; bare dumps the
+            effective config, get/set manage the per-tool lists
 `,
 	},
 	{
