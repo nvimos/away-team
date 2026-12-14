@@ -313,11 +313,18 @@ deletes or rewrites other boxes.
   rewritten, tests added; go build ok, tests/vet not run per pause. Follow-up:
   mirror §152 wording into nvimos-meta proposal; help.go mention optional.
 
-- [ ] Redo hidden scheduled tick without VBScript: use PowerShell hidden launch or
+- [x] Redo hidden scheduled tick without VBScript: use PowerShell hidden launch or
       direct Go/Win32 syscalls (`CreateProcess` CREATE_NO_WINDOW / GUI-subsystem
       launcher); remove `away-tick-hidden.vbs`/wscript. TASK-341.
   Done when: task launches tick-all hidden with zero window flash; no VBS; enable/status
       work; spec/tests updated; PD runs `away enable` + install.
+  Done (merge 04c0fc8, PR-hidden-tick-go, 234a898): GUI-subsystem Go launcher
+  cmd/away-tick-hidden built beside away.exe (-H=windowsgui); CreateProcess
+  CREATE_NO_WINDOW/SW_HIDE, waits and propagates exit code; Makefile build/install/
+  clean updated; away enable verifies launcher and rewrites action; status unwraps
+  launcher args; legacy wscript actions report unknown; spec §8 rewritten; tests
+  added (go build/gofmt/gopls run; tests/vet paused). PD runs make install +
+  away enable to activate.
 
 - [x] Scheduled `tick-all` runs hidden: no visible terminal window when the task fires.
       TASK-339.
