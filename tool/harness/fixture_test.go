@@ -11,9 +11,21 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+var (
+	makeOnce sync.Once
+	makeBin  string
+	makeErr  error
+)
+
+func resolvedMake() (string, error) {
+	makeOnce.Do(func() { makeBin, makeErr = exec.LookPath("make") })
+	return makeBin, makeErr
+}
 
 // statusRe mirrors away-spec §4.4's status-line regex.
 var statusRe = regexp.MustCompile(`(?im)^\s*remaining work\s*=\s*(yes|no)\s*(?:,?\s*\[?\s*count\s*=\s*(\d+)\s*\]?)?\s*$`)
@@ -34,7 +46,11 @@ func runMake(t *testing.T, dir string, dry bool, ctx context.Context) runResult 
 	if dry {
 		args = append(args, "DRY=1")
 	}
-	cmd := exec.Command("make", args...)
+	exe, mErr := resolvedMake()
+	if mErr != nil {
+		t.Fatalf("make not on PATH: %v", mErr)
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	// D5 strip list: inherited make state must not alter fixture runs (a
 	// stray -n in MAKEFLAGS would turn a "real" run into a no-op). The
