@@ -4,8 +4,8 @@ Claims, lanes and handoffs only. Decisions live in `progress.md` (the ledger), a
 availability and track record in `roster.md`, the binding brief in `initial-prompt.md`,
 the binding spec in `away-spec.md`. Where this board disagrees with any of those, they win.
 
-**Status:** planning frozen — spec v2 synced, brief v3, all owner decisions recorded.
-Waiting on the owner's final go for W0 + wave A.
+**Status (2026-12-14):** active lanes are listed in §5 below. A lane merges only when its
+owned paths are free of uncommitted work in `main` — see the handoff protocol in §3.
 
 **Source-of-truth order:** `away-spec.md` → `initial-prompt.md` → `progress.md` (ledger) →
 `roster.md` → this board → review files (advice).
@@ -44,10 +44,38 @@ PM only. Tag `pre-join-<lane>` before any rebase. A merged tip must build and pa
   recovery, `Finished` timestamp, HIBERNATEIDLE/255 battery, RDP caveat, hook watchdog,
   portability D30, D29 PowerShell scheduling). Owner decisions D1, D2, D8, D11, D29, D30
   recorded in the ledger.
-- 2026-12-12 PM — the owner's standing rule: every task is delegated (opencode when local
+- 2026-12-12 PM - the owner's standing rule: every task is delegated (opencode when local
   spawning is unavailable), max 4 concurrent, every spawn logged with date and PID, files
   carry their author. See `roster.md` for the track record and the 24 h free-quota retry rule.
+
+### Merge handoff protocol (PM, 2026-12-14)
+
+- One file per coordination event: a lane writes its state here when it becomes
+  merge-ready or when it releases a path; the PM reads this file, not a person,
+  before merging. Lanes are computed from owned paths; overlapping claims are
+  refused, never resolved by overwriting working-tree files.
+- A merge-ready lane records: branch + HEAD, review verdict, verifier verdict,
+  and the exact owned paths that must be clean in `main`.
+- The owner of uncommitted work in an overlapping path writes one dated line
+  here when it is committed or released: `<date> <lane> — WIP in <paths>
+  committed as <hash> / released; <lane> may merge`. The PM re-checks this file
+  and merges only then. No question to the OP is needed for this handoff.
 
 ## 4. Delegation log
 
 Moved to `progress.md` §4 (single ledger). This section intentionally left empty.
+
+## 5. Active lanes (2026-12-14)
+
+| Lane | Branch / HEAD | State | Owned paths that must be clean in main |
+|---|---|---|---|
+| TASK-317 terminate | `PR-terminate` @ `10f278f` | **merge-ready**: review deepseek-v4-pro VERDICT merge, verifier glm-5.4 PASS 5/5, both minors fixed (`10f278f`), `go vet ./...` + full + slow suites green; spec amendments already on main (`c42cc7c`) | `internal/cli/*`, `internal/tick/tick.go`, `internal/runlogs/*`, `internal/runner/*`, `internal/terminate/*`, `Makefile` |
+| Unclaimed main WIP | — (working tree) | **uncommitted**, owner unknown (probes: `HangAround`/`RestartEvery` in tick.go, config/sched edits). Holds the merge above | `go.mod`, `internal/cli/sched.go`, `internal/cli/tickall.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/sched/sched.go`, `internal/sched/sched_test.go`, `internal/tick/tick.go`, `roster.md` |
+
+Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
+not claimed here — see `progress.md` §4 before touching them.
+
+- 2026-12-14 PM — `PR-terminate` is ready but **blocked** by the uncommitted WIP above
+  (`internal/tick/tick.go` overlaps). Nothing was overwritten; the branch is intact at
+  `10f278f`. Per the protocol, the next PM step is to re-read this file: merge only after
+  a dated release line appears for the WIP, or when the working tree is clean.
