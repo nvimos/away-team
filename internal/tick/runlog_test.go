@@ -64,7 +64,7 @@ func TestRunLogWrittenAndFooterRecordsOutcome(t *testing.T) {
 	j := activeJob(t, "runlog1")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store:  st,
 		Idle:   FakeIdleSource{},
 		Runner: echoRunner("make says hi\n", res(0, "yes", intp(7), "")),
@@ -117,7 +117,7 @@ func TestRunLogHeaderRecordsResolvedTools(t *testing.T) {
 			st, stored := newTestStore(t, j)
 			j = stored[0]
 			var called []string
-			opts := Options{
+			opts := Options{SettleDelay: time.Millisecond, 
 				Store:  st,
 				Idle:   FakeIdleSource{},
 				Runner: echoRunner("tools hi\n", res(0, "no", nil, "")),
@@ -187,7 +187,7 @@ func TestRunLogBogusMakeLeavesError(t *testing.T) {
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	boom := errors.New("runner: run did not start: exec: no make")
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: st,
 		Idle:  FakeIdleSource{},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
@@ -218,7 +218,7 @@ func TestRunLogFailureNeverFailsRun(t *testing.T) {
 	}
 	var warned []string
 	var mu sync.Mutex
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: st,
 		Idle:  FakeIdleSource{},
 		Runner: func(_ context.Context, _ job.Job, _ io.Writer) (runner.RunResult, error) {

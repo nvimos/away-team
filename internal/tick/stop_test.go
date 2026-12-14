@@ -419,7 +419,7 @@ func TestStopMonitorActivityRelabelsKilledBy(t *testing.T) {
 // the power seam nor the idle seam wired the monitor never fires and a
 // killed run keeps the runner's own label.
 func TestStopMonitorInertWithoutSeams(t *testing.T) {
-	runCtx, cancelRun, causeCh, monDone := (&Options{}).startStopMonitor(context.Background(), nil)
+	runCtx, cancelRun, causeCh, monDone := (&Options{SettleDelay: time.Millisecond, }).startStopMonitor(context.Background(), nil)
 	if runCtx == nil {
 		t.Fatal("runCtx must be the parent ctx when inert")
 	}
