@@ -90,6 +90,8 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	defer func() { _ = lk.Release() }()
 
 	logger := log.New(dir)
+	// Wire the hook watchdog's logger to away.log (v1.1 hook source).
+	idle.SetHookLogger(logger)
 	// Config knobs (idle-only mode, hang-around, restart interval).
 	// A missing/unusable config falls back to the built-in defaults.
 	cfgFile, _ := awayconfig.Load(dir)

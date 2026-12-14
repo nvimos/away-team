@@ -10,25 +10,54 @@
 // the run's first event, with the run still current (last event within
 // ActivityGap). Tracker below implements it with an injectable clock.
 //
-// INJECTED INPUT (v1 limitation, documented): GetLastInputInfo counts
-// injected input — RDP sessions, pen/touch, the on-screen keyboard and
-// some touchpad drivers all count as user activity. V1 accepts this and
-// treats a sustained injected stream as activity. The injected-filter
-// work (low-level WH_KEYBOARD_LL / WH_MOUSE_LL hooks reading
-// LLKHF_INJECTED / LLMHF_INJECTED, plus the 300 ms hook watchdog) is
-// v1.1, probe-gated, NOT in this wave:
-//
-//	TODO(v1.1, probe-gated): filter injected input once
-//	tool/probe CHECKLISTS Q3-Q5 (injected flag keyboard, injected flag
-//	mouse, hook interaction) are owner-gated and pass. The seam is
-//	here: IdleSource.LastRealInput is the single choke point, and
-//	Tracker only ever learns of input through it, so a v1.1
-//	HookIdleSource can replace the GetLastInputInfo source without
-//	touching the tick gates or the activity-run logic.
+// INJECTED INPUT (v1.1, now implemented): the production Windows source
+// is a low-level hook source (WH_KEYBOARD_LL / WH_MOUSE_LL) that counts
+// only events without LLKHF_INJECTED/LLKHF_LOWER_IL_INJECTED or
+// LLMHF_INJECTED/LLMHF_LOWER_IL_INJECTED as real user input, with a
+// 300 ms watchdog that reinstalls a silently unhooked hook and logs it.
+// GetLastInputInfo remains the fallback when hook installation fails;
+// non-Windows stays always-idle (D30). The seam is here:
+// IdleSource.LastRealInput is the single choke point, and Tracker only
+// ever learns of input through it, so the hook source replaced the
+// GetLastInputInfo source without touching the tick gates or the
+// activity-run logic.
 package idle
+
+import (
+	"sync"
+
+	"away/internal/job"
+)
 
 // SourceMode names the implementation Source() wires on this host, for
 // the CLI's gate_mode log line (away.log must never be ambivalent
 // about gating). Reported by the constructor's platform file, never
 // derived from GOOS/env at the call site.
 func SourceMode() string { return sourceMode() }
+
+// HookLogger is the optional job.Logger the hook watchdog reports
+// reinstall events to (away.log via the existing log seam). Nil means
+// no logging. Set by the CLI when it wires the real source.
+var (
+	hookLoggerMu sync.Mutex
+	hookLogger   job.Logger
+)
+
+// SetHookLogger installs l as the hook watchdog's logger. Safe to call
+// before or after Source(); a nil l disables logging.
+func SetHookLogger(l job.Logger) {
+	hookLoggerMu.Lock()
+	defer hookLoggerMu.Unlock()
+	hookLogger = l
+}
+
+// hookLog reports a watchdog/install event through the configured
+// logger, if any. Best effort: never panics.
+func hookLog(event string, kv ...job.KV) {
+	hookLoggerMu.Lock()
+	l := hookLogger
+	hookLoggerMu.Unlock()
+	if l != nil {
+		l.Log(event, "", kv...)
+	}
+}
