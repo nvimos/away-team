@@ -389,3 +389,5 @@ the PM's call once single-PM ownership is picked.
 | 2026-12-14 ~14:40 | verify (TASK-334), spawn | `opencode-go/iceman-contributor-free` | PID 4524 | **failed** — provider protocol error `messages[2].reasoning_details` (exit 1); no verdict file. |
 | 2026-12-14 ~14:55 | review (TASK-334), spawn | `opencode-go/muse-spark-1.3-contributor` | PID 27460 | **failed at start** — 5-hour usage limit reached; no verdict. |
 | 2026-12-14 ~14:55 | verify (TASK-334), spawn | `opencode-go/iceman-contributor-free` | PID 4524 | **failed again** — same protocol error; no verdict. Replacement decision pending (OP question). |
+| 2026-12-14 ~14:45 | review (TASK-334), spawn | `opencode-go/beam-contributor` | PID 10832 | running (same family as the PM; weaker independence) on `PR-logs-dot`. Archive: `.prompts/2026-12-14-1445-review-beam-logs-dot.md`. |
+| 2026-12-14 ~14:45 | verify (TASK-334), spawn | `opencode-go/beam-contributor` | PID 26632 | running on `PR-logs-dot`. Archive: `.prompts/2026-12-14-1445-verify-beam-logs-dot.md`. |
