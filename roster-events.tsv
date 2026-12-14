@@ -98,3 +98,4 @@ time	agent	event	window	retry_at	detail
 2026-12-14 19:01	opencode-go/claude-haiku-5-5	ok			test call
 2026-12-14 19:01	opencode-go/muse-spark-1.3-contributor	ok			test call
 2026-12-14 19:01	claude/haiku	ok			test call
+2026-12-14	opencode-go/deepseek-v4.1-flash	ok			planning run for nvimos-ops (separate project), completed with output
