@@ -297,6 +297,11 @@ deletes or rewrites other boxes.
       modes, runs baseline + installed Q5 comparison. TASK-337.
   Done when: `make test-interactive` works; CHECKLISTS Q3–Q5 updated; Project
       Director has run the checks and recorded results.
+  Runner merged a53a50a (PR-probe-runner, 29e7a10): Makefile target +
+  tool/probe/interactive/run.ps1; Q3 all six send modes + real keys, Q4 click
+  modes + real click, Q5 baseline vs installed Notepad capture; SendPlay hangs
+  on Windows 11 (process killed, no events recorded); CHECKLISTS updated.
+  Project Director runs `make test-interactive` and records results; box open.
 
 - [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
