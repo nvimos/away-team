@@ -184,10 +184,10 @@ func TestBareAwayResumeCarriesTimeoutFlagBeforeTarget(t *testing.T) {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
 	got := out.String()
-	if !strings.Contains(got, "away add --timeout 45m away-resume") {
-		t.Fatalf("one-liner lacks flag-before-target timeout form:\n%s", got)
+	if !strings.Contains(got, "away add away-resume --timeout 45m") {
+		t.Fatalf("one-liner lacks trailing timeout form:\n%s", got)
 	}
-	if strings.Contains(got, "away add away-resume --timeout") {
-		t.Fatalf("one-liner still uses invalid append form:\n%s", got)
+	if strings.Contains(got, "away add --timeout 45m away-resume") {
+		t.Fatalf("one-liner uses stale flag-before-target form:\n%s", got)
 	}
 }

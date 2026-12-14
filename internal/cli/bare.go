@@ -104,10 +104,11 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		cols[i] = "    vars: " + strings.Join(parts, " ")
 		// Carry a per-task timeout on the one-liner when the Makefile
 		// defines max-runtime (the away-resume contract's knob), so the
-		// scheduled job stores it and uses it on every start.
-		// away add requires flags before the target (StopAtFirstArg), so
-		// the per-task timeout must precede <target> to be runnable.
-		cmd := "  away add "
+		// scheduled job stores it and uses it on every start. Flags may
+		// appear after the target, so the trailing form is runnable.
+		// Flags may now appear anywhere in `away add` argv, so the
+		// natural trailing form stays runnable.
+		cmd := "  away add " + t
 		timeoutVal := ""
 		usesMaxRuntime := (t == "away-resume")
 		if !usesMaxRuntime {
@@ -131,9 +132,8 @@ func runBare(cfg Config, out, errw io.Writer) int {
 			}
 		}
 		if timeoutVal != "" {
-			cmd += "--timeout " + timeoutVal + " "
+			cmd += " --timeout " + timeoutVal
 		}
-		cmd += t
 		cmds[i] = cmd
 		if n := len(cmd); n > width {
 			width = n

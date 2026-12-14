@@ -350,7 +350,7 @@ Every question from v1 is decided. The decision column is the contract; the numb
 | 3 | Activity-run gap: 60 seconds? | Yes, 60 seconds, as a named constant |
 | 4 | Mouse injected flag: `LLMHF_INJECTED` and its bit | `LLMHF_INJECTED` (0x01); the decoder is unit-tested, the live flag confirmed in the spike (section 12, items 1–3) |
 | 5 | Output-modification check in the probe: include? | Include, as a snapshot tripwire (directory mtimes and file count, `.git` included, OS and sync artefacts excluded); a tripwire, not a guarantee |
-| 6 | `--max-run` flag in `add`? | Include it: flags before the target, default 45m (D57), `0` = no cap |
+| 6 | `--max-run` flag in `add`? | Include it: flags may appear anywhere in argv, default 45m (D57), `0` = no cap |
 | 7 | Prune default age | 30 days, terminal states only, age measured from `Finished` (the terminal-state time), falling back to `Created` for records without it, with `--dry-run` |
 | 8 | Long-path check: reject or warn? | Warn, do not reject |
 | 9 | Should `ui` also block non-UI jobs from running concurrently? | No: one run at a time in v1; `ui.lock` serializes UI jobs only |

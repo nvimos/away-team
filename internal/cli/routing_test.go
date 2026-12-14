@@ -73,7 +73,7 @@ func TestParseAddArgs(t *testing.T) {
 		{name: "timeout= form", args: []string{"--timeout=0", "all"}, target: "all", maxRun: "0", maxRunSet: true},
 		{name: "timeout= empty is set", args: []string{"--timeout=", "all"}, target: "all", maxRun: "", maxRunSet: true},
 		{name: "timeout empty arg is set", args: []string{"--timeout", "", "all"}, target: "all", maxRun: "", maxRunSet: true},
-		{name: "flag after target is a var error", args: []string{"all", "--ui"}, wantNil: true},
+		{name: "flag after target is recognized", args: []string{"all", "--ui"}, target: "all", ui: true},
 		{name: "var without = is usage", args: []string{"all", "JOBS"}, wantNil: true},
 		{name: "no target", args: []string{"--ui"}, wantNil: true},
 		{name: "dangling --timeout", args: []string{"--timeout"}, wantNil: true},
