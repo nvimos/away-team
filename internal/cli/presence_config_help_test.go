@@ -10,6 +10,7 @@ import (
 )
 
 func TestPresenceSubcommandsInHelp(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	code, out, errw := logsCall(t, state, "-hhh")
 	if code != ExitOK {
@@ -26,6 +27,7 @@ func TestPresenceSubcommandsInHelp(t *testing.T) {
 }
 
 func TestPresenceFlagsInHelp(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	code, out, errw := logsCall(t, state, "-hhh")
 	if code != ExitOK {
@@ -54,6 +56,7 @@ func TestPresenceFlagsInHelp(t *testing.T) {
 }
 
 func TestPresenceConfigList(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	for _, form := range [][]string{{"--list"}, {"-l"}} {
 		code, out, errw := configCall(t, state, form...)
@@ -74,6 +77,7 @@ func TestPresenceConfigList(t *testing.T) {
 }
 
 func TestPresenceConfigListConflicts(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	cases := [][]string{
 		{"--list", "get", "tools.sh"},
@@ -90,6 +94,7 @@ func TestPresenceConfigListConflicts(t *testing.T) {
 }
 
 func TestPresenceConfigCompletionCandidates(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	_, out, _ := logsCall(t, state, "__complete", "config", "")
 	for _, want := range []string{"--list", "-l", "get", "set"} {

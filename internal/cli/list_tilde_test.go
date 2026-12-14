@@ -3,6 +3,7 @@ package cli
 import "testing"
 
 func TestTildeDir(t *testing.T) {
+	t.Parallel()
 	const home = `C:\Users\me`
 	for _, c := range []struct{ dir, want string }{
 		{`C:\Users\me\ws\x`, "~/ws/x"},

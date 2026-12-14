@@ -36,6 +36,7 @@ func seedJobs(t *testing.T) (*store.Store, string, string, string) {
 }
 
 func TestCancelByID(t *testing.T) {
+	t.Parallel()
 	st, idActive, _, _ := seedJobs(t)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "cancel", idActive[:6])
 	if code != ExitOK {
@@ -55,6 +56,7 @@ func TestCancelByID(t *testing.T) {
 }
 
 func TestCancelByIDPrefix(t *testing.T) {
+	t.Parallel()
 	st, idActive, _, _ := seedJobs(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", idActive[:4])
 	if code != ExitOK {
@@ -69,6 +71,7 @@ func TestCancelByIDPrefix(t *testing.T) {
 }
 
 func TestCancelUnknownID(t *testing.T) {
+	t.Parallel()
 	st, _, _, _ := seedJobs(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", "ffffff")
 	if code != ExitRejected {
@@ -77,6 +80,7 @@ func TestCancelUnknownID(t *testing.T) {
 }
 
 func TestCancelTerminalJobIsRejected(t *testing.T) {
+	t.Parallel()
 	st, _, _, idC := seedJobs(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", idC)
 	if code != ExitRejected {
@@ -112,6 +116,7 @@ func TestCancelByDirTarget(t *testing.T) {
 }
 
 func TestCancelByDirTargetNoMatch(t *testing.T) {
+	t.Parallel()
 	st, _, _, _ := seedJobs(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", st.Dir, "nosuch")
 	if code != ExitRejected {
@@ -120,6 +125,7 @@ func TestCancelByDirTargetNoMatch(t *testing.T) {
 }
 
 func TestCancelInteractiveNonTTY(t *testing.T) {
+	t.Parallel()
 	st, _, _, _ := seedJobs(t)
 	cfg := Config{StateDir: st.Dir, Stdin: strings.NewReader("1\n")}
 	code, _, errw := runMain(cfg, "cancel", "-i", "-t", "5s")
@@ -151,6 +157,7 @@ func applySelection(t *testing.T, st *store.Store, line string, listIDs []string
 }
 
 func TestCancelInteractiveSelectionApplies(t *testing.T) {
+	t.Parallel()
 	st, idA, idF, idC := seedJobs(t)
 	// The cancelled job is not in the cancellable list; ranges over the
 	// two cancellable entries, with a reversed range and separators.
@@ -170,6 +177,7 @@ func TestCancelInteractiveSelectionApplies(t *testing.T) {
 }
 
 func TestCancelInteractiveSelectionBad(t *testing.T) {
+	t.Parallel()
 	st, idA, idF, _ := seedJobs(t)
 	code, _, errw := applySelection(t, st, "abc", []string{idA, idF})
 	if code != ExitUsage {
@@ -299,6 +307,7 @@ func TestMainDefaultsStdinToOsStdin(t *testing.T) {
 // cancel NOTHING — the whole selection is validated before the first
 // cancellation is applied.
 func TestCancelInteractiveMixedSelectionCancelsNothing(t *testing.T) {
+	t.Parallel()
 	st, idA, idF, _ := seedJobs(t)
 	code, out, errw := applySelection(t, st, "1 99", []string{idA, idF})
 	if code != ExitRejected {
@@ -365,6 +374,7 @@ func TestCancelInteractiveContextCancelIs130(t *testing.T) {
 }
 
 func TestReadLineWithTimeout(t *testing.T) {
+	t.Parallel()
 	// A pipe with no data: the read blocks until the timeout fires.
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -389,6 +399,7 @@ func TestReadLineWithTimeout(t *testing.T) {
 }
 
 func TestCancelInteractiveListsOnlyCancellable(t *testing.T) {
+	t.Parallel()
 	st, _, _, idC := seedJobs(t)
 	var out, errw bytes.Buffer
 	cfg := Config{StateDir: st.Dir, Stdout: &out, Stderr: &errw,
@@ -412,6 +423,7 @@ func TestCancelInteractiveListsOnlyCancellable(t *testing.T) {
 }
 
 func TestResume(t *testing.T) {
+	t.Parallel()
 	st, _, idF, _ := seedJobs(t)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "resume", idF)
 	if code != ExitOK {
@@ -433,6 +445,7 @@ func TestResume(t *testing.T) {
 }
 
 func TestPruneAgesFromFinished(t *testing.T) {
+	t.Parallel()
 	st, _, _, idC := seedJobs(t)
 	old := time.Now().UTC().Add(-40 * 24 * time.Hour)
 	// A terminal job finished 40 days ago is pruned at the default 30d;
@@ -474,6 +487,7 @@ func TestPruneAgesFromFinished(t *testing.T) {
 }
 
 func TestPruneNothingTodo(t *testing.T) {
+	t.Parallel()
 	st, _, _, _ := seedJobs(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "prune", "--older-than", "1w")
 	if code != ExitOK || !strings.Contains(out.String(), "nothing to prune") {
@@ -482,6 +496,7 @@ func TestPruneNothingTodo(t *testing.T) {
 }
 
 func TestListGroupsAndJSON(t *testing.T) {
+	t.Parallel()
 	st, idA, _, idC := seedJobs(t)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "list")
 	if code != ExitOK {
@@ -540,6 +555,7 @@ func seedListSplit(t *testing.T) (*store.Store, string, string) {
 // RunningSince marker lists under running, without it under scheduled;
 // `active` is never a header, only a filter matching both groups.
 func TestListGroupSplitsActive(t *testing.T) {
+	t.Parallel()
 	st, idR, idS := seedListSplit(t)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "list")
 	if code != ExitOK {
@@ -568,6 +584,7 @@ func TestListGroupSplitsActive(t *testing.T) {
 // TestListFilters pins the filter names: new (running, scheduled),
 // active (both groups), and the untouched old states.
 func TestListFilters(t *testing.T) {
+	t.Parallel()
 	st, idR, idS := seedListSplit(t)
 	// running filter: only the marker-set job.
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "running")
@@ -598,6 +615,7 @@ func TestListFilters(t *testing.T) {
 }
 
 func TestStatusShowsSeamsNotFakeData(t *testing.T) {
+	t.Parallel()
 	st, _, _, _ := seedJobs(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir, Scheduler: stubScheduler{}}, "status")
 	if code != ExitOK {

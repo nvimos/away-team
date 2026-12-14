@@ -7,6 +7,7 @@ import (
 )
 
 func TestRoutingSubcommands(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args []string
@@ -38,6 +39,7 @@ func TestRoutingSubcommands(t *testing.T) {
 }
 
 func TestStopUsageErrors(t *testing.T) {
+	t.Parallel()
 	// TASK-317: stop without an id and terminate with one are usage
 	// errors (exit 2); the implemented stop prints its usage.
 	for _, args := range [][]string{{"stop"}, {"stop", "a", "b"}, {"terminate", "abc123"}} {
@@ -56,6 +58,7 @@ func TestStopUsageErrors(t *testing.T) {
 }
 
 func TestParseAddArgs(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		args      []string
@@ -110,6 +113,7 @@ func TestParseAddArgs(t *testing.T) {
 // not a subcommand is treated as `away add` (observable through the usage
 // path: a nonexistent target yields the rejection, not the subcommand set).
 func TestBareTargetIsAdd(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Args: []string{"nosuchtarget"}, StateDir: t.TempDir()}
 	var out, errw bytes.Buffer
 	cfg.Stdout, cfg.Stderr = &out, &errw
@@ -128,6 +132,7 @@ func TestBareTargetIsAdd(t *testing.T) {
 // the rest as if typed directly. Observable via the add rejection path:
 // without the strip, "make" itself would be taken as the target name.
 func TestMakePrefixStripped(t *testing.T) {
+	t.Parallel()
 	for _, prefix := range []string{"make", "gmake"} {
 		// Version line passes through the strip.
 		cfg := Config{Args: []string{prefix, "-V"}, StateDir: t.TempDir()}
@@ -173,6 +178,7 @@ func TestMakePrefixStripped(t *testing.T) {
 // subcommand prints that command's detailed help when one exists, else
 // the "no more help" line; both exit 0.
 func TestPerCommandHelp(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Args: []string{"remove", "--help"}, StateDir: t.TempDir()}
 	var out, errw bytes.Buffer
 	cfg.Stdout, cfg.Stderr = &out, &errw

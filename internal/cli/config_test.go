@@ -18,6 +18,7 @@ func configCall(t *testing.T, state string, args ...string) (int, string, string
 }
 
 func TestConfigDumpSeedsDefaults(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	code, out, errw := configCall(t, state)
 	if code != ExitOK {
@@ -56,6 +57,7 @@ func TestConfigDumpSeedsDefaults(t *testing.T) {
 }
 
 func TestConfigGetSet(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	// get on a missing file prints the effective defaults, writes nothing.
 	code, out, errw := configCall(t, state, "get", "tools.cmd")
@@ -89,6 +91,7 @@ func TestConfigGetSet(t *testing.T) {
 }
 
 func TestConfigBehaviorKnobs(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	for _, tc := range []struct{ key, val, want string }{
 		{"idle.idle_only", "false", "false"},
@@ -125,6 +128,7 @@ func TestConfigBehaviorKnobs(t *testing.T) {
 }
 
 func TestConfigUsageErrors(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	cases := [][]string{
 		{"get"},
@@ -154,6 +158,7 @@ func TestConfigUsageErrors(t *testing.T) {
 }
 
 func TestConfigCorruptExits1AndListLogs(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	bad := "schema_version = 9\n"
 	if err := os.MkdirAll(state, 0o755); err != nil {
@@ -187,6 +192,7 @@ func TestConfigCorruptExits1AndListLogs(t *testing.T) {
 }
 
 func TestConfigHelpAndCompletion(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	code, out, _ := logsCall(t, state, "config", "--help")
 	if code != ExitOK || !strings.Contains(out, "away config") || !strings.Contains(out, "tools.sh") {
