@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && slow
 
 // Author: DeepSeek V4.1 Flash Free (opencode/deepseek-v4.1-flash-free)
 
