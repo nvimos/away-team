@@ -129,12 +129,12 @@ var defaultKiller treeKiller = pgidKiller{}
 // Job Object state is Windows-only; Unix kills the process group.
 type jobState struct{}
 
-func prepareJobObject(*exec.Cmd) jobState     { return jobState{} }
-func finishJobStart(*jobState, int) bool      { return false }
-func closeJobObject(jobState)                 {}
-func jobAssigned(jobState) bool               { return false }
-func primaryKillerReady(jobState) bool        { return true }
-func killerForRun(jobState) treeKiller        { return defaultKiller }
+func prepareJobObject(*exec.Cmd) jobState { return jobState{} }
+func finishJobStart(*jobState, int) bool  { return false }
+func closeJobObject(jobState)             {}
+func jobAssigned(jobState) bool           { return false }
+func primaryKillerReady(jobState) bool    { return true }
+func killerForRun(jobState) treeKiller    { return defaultKiller }
 
 // setSysProcAttr puts the child in its own process group so a tree kill can
 // reach grandchildren.

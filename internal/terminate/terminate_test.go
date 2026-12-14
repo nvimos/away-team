@@ -84,8 +84,8 @@ func TestSignalStaleRemovedUncountedAndAncestorKept(t *testing.T) {
 	dead := map[int]bool{}
 	var signaled []int
 	res, err := Signal(dir, SignalOptions{
-		SelfPID:    999999,
-		Exclude:    map[int]int64{333333: 300},
+		SelfPID:     999999,
+		Exclude:     map[int]int64{333333: 300},
 		WaitTimeout: -1,
 		Alive: func(pid int, created int64) AliveState {
 			switch pid {

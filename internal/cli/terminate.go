@@ -77,9 +77,9 @@ func signalProcesses(cfg Config, errw io.Writer, jobID, cause string) int {
 		return ExitRejected
 	}
 	res, err := terminate.Signal(dir, terminate.SignalOptions{
-		JobID:       jobID,
-		Cause:       cause,
-		WaitTimeout: signalWaitTimeout,
+		JobID:        jobID,
+		Cause:        cause,
+		WaitTimeout:  signalWaitTimeout,
 		PollInterval: signalPollInterval,
 	})
 	if err != nil {

@@ -47,11 +47,11 @@ var defaultKiller treeKiller = unsupportedKiller{}
 type jobState struct{}
 
 func prepareJobObject(*exec.Cmd) jobState { return jobState{} }
-func finishJobStart(*jobState, int) bool   { return false }
-func closeJobObject(jobState)              {}
-func jobAssigned(jobState) bool            { return false }
-func primaryKillerReady(jobState) bool     { return false }
-func killerForRun(jobState) treeKiller     { return defaultKiller }
+func finishJobStart(*jobState, int) bool  { return false }
+func closeJobObject(jobState)             {}
+func jobAssigned(jobState) bool           { return false }
+func primaryKillerReady(jobState) bool    { return false }
+func killerForRun(jobState) treeKiller    { return defaultKiller }
 
 // setSysProcAttr is a no-op on unsupported platforms.
 func setSysProcAttr(cmd *exec.Cmd) {}

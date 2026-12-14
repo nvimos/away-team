@@ -346,10 +346,10 @@ func signalCause(s os.Signal, reg *Registration) error {
 type AliveState int
 
 const (
-	Alive         AliveState = iota // same process incarnation, alive
-	AliveUnknown                    // exists, but identity unverifiable (access denied)
-	Gone                              // pid does not exist
-	Reused                            // pid exists but is a different incarnation
+	Alive        AliveState = iota // same process incarnation, alive
+	AliveUnknown                   // exists, but identity unverifiable (access denied)
+	Gone                           // pid does not exist
+	Reused                         // pid exists but is a different incarnation
 )
 
 // SignalOptions tunes Signal. Zero values give production defaults;

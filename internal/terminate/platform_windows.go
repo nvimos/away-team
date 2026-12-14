@@ -19,24 +19,24 @@ type eventHandle uintptr
 var kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 var (
-	procCreateEventW            = kernel32.NewProc("CreateEventW")
-	procOpenEventW              = kernel32.NewProc("OpenEventW")
-	procSetEvent                = kernel32.NewProc("SetEvent")
-	procWaitForSingleObject     = kernel32.NewProc("WaitForSingleObject")
-	procCreateToolhelp32Snap    = kernel32.NewProc("CreateToolhelp32Snapshot")
-	procProcess32FirstW         = kernel32.NewProc("Process32FirstW")
-	procProcess32NextW          = kernel32.NewProc("Process32NextW")
+	procCreateEventW         = kernel32.NewProc("CreateEventW")
+	procOpenEventW           = kernel32.NewProc("OpenEventW")
+	procSetEvent             = kernel32.NewProc("SetEvent")
+	procWaitForSingleObject  = kernel32.NewProc("WaitForSingleObject")
+	procCreateToolhelp32Snap = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW      = kernel32.NewProc("Process32FirstW")
+	procProcess32NextW       = kernel32.NewProc("Process32NextW")
 )
 
 const (
-	eventModifyState    = 0x0002
-	waitObject0         = 0
-	waitTimeout         = 0x00000102
-	waitFailed          = 0xFFFFFFFF
-	th32csSnapProcess   = 0x00000002
+	eventModifyState                  = 0x0002
+	waitObject0                       = 0
+	waitTimeout                       = 0x00000102
+	waitFailed                        = 0xFFFFFFFF
+	th32csSnapProcess                 = 0x00000002
 	errInvalidParameter syscall.Errno = 87
-	processQueryLimited = 0x1000
-	processSynchronize  = 0x00100000
+	processQueryLimited               = 0x1000
+	processSynchronize                = 0x00100000
 )
 
 func createStopEvent(name string) (eventHandle, error) {
