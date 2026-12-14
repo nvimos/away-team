@@ -32,6 +32,11 @@ const (
 	MaxBytes       = 8 << 20 // 8 MiB of body per file before the cut
 	TailBytes      = 64 << 10
 	MaxFilesPerJob = 6942
+	// BufferBytes is the body buffer flushed when full, at Finish,
+	// and on Flush (the abort pre-kill hook). Stated change
+	// (TASK-317): a hard kill can now lose up to ~4 KiB of buffered
+	// output that previously landed immediately.
+	BufferBytes = 4 << 10
 )
 
 // nameRe matches exactly the log file names this package writes:
@@ -65,6 +70,7 @@ type Outcome struct {
 	KilledBy   string `json:"killed_by,omitempty"`
 	Remaining  string `json:"remaining"`
 	Error      string `json:"error,omitempty"`
+	Aborted    string `json:"aborted,omitempty"` // deliberate-stop cause (TASK-317); omitted otherwise
 	BytesCut   int64  `json:"bytes_cut"`
 }
 
@@ -108,8 +114,9 @@ func (o StartOpts) maxFiles() int {
 // Writer is the per-run log sink. It implements io.Writer; Write never
 // returns an error (a logging error must never fail the run).
 type Writer struct {
-	f   *os.File
-	rel string
+	f        *os.File
+	rel      string
+	stateDir string // for FinishAbandoned: a fresh handle when mu is wedged
 
 	maxBytes  int64
 	tailBytes int
@@ -119,6 +126,7 @@ type Writer struct {
 	last     byte   // last body byte written; 0 = no body yet
 	tail     []byte // last tailBytes of the discarded overflow
 	bytesCut int64  // bytes discarded beyond the cap
+	pending  []byte // buffered body (< BufferBytes), flushed when full / on Flush / at Finish
 
 	startErr error // deferred write failure (reported by Finish)
 
@@ -164,7 +172,7 @@ func Start(stateDir string, h Header, opts StartOpts) (*Writer, string, error) {
 		_ = os.Remove(f.Name()) // no caller will ever reference this file
 		return nil, "", rerr
 	}
-	w := &Writer{f: f, rel: rel, maxBytes: opts.maxBytes(), tailBytes: opts.tailBytes()}
+	w := &Writer{f: f, rel: rel, stateDir: stateDir, maxBytes: opts.maxBytes(), tailBytes: opts.tailBytes()}
 	if err := enforceRetention(dir, opts.maxFiles(), filepath.Base(f.Name())); err != nil {
 		// Retention is best-effort: a failed deletion must not cost the
 		// run its log, but it must be reported (Finish returns it, so
@@ -287,36 +295,82 @@ func sameDirPrefix(p, root string) bool {
 // value).
 func (w *Writer) Rel() string { return w.rel }
 
-// Write appends body bytes. Past the cap it discards into the retained
-// tail (the last tailBytes of the overflow); it never returns an error,
-// so a logging problem can never fail the run.
+// Write appends body bytes to the 4 KiB buffer, flushing when the
+// buffer fills. Past the cap it discards into the retained tail (the
+// last tailBytes of the overflow); it never returns an error, so a
+// logging problem can never fail the run.
 func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.finished || w.startErr != nil {
 		return len(p), nil
 	}
+	w.pending = append(w.pending, p...)
+	for len(w.pending) >= BufferBytes {
+		chunk := w.pending[:BufferBytes]
+		w.writeBodyLocked(chunk)
+		w.pending = append([]byte(nil), w.pending[BufferBytes:]...)
+		if w.startErr != nil {
+			break
+		}
+	}
+	return len(p), nil
+}
+
+// Flush writes any buffered body to the file and syncs it. The
+// runner's kill watcher calls it (the pre-kill flush hook) on a stop
+// signal, before the tree is killed, so output produced before the
+// abort reaches the log. Like Write it never fails the run: a sync
+// failure is deferred to Finish.
+func (w *Writer) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finished {
+		return
+	}
+	w.flushPendingLocked()
+	if w.startErr == nil {
+		if err := w.f.Sync(); err != nil {
+			w.startErr = err
+		}
+	}
+}
+
+// flushPendingLocked drains the buffer through the cap logic. w.mu held.
+func (w *Writer) flushPendingLocked() {
+	if len(w.pending) > 0 {
+		w.writeBodyLocked(w.pending)
+		w.pending = nil
+	}
+}
+
+// writeBodyLocked applies the cap/tail accounting and writes p to the
+// file. w.mu held; sets startErr on failure.
+func (w *Writer) writeBodyLocked(p []byte) {
+	if w.startErr != nil {
+		return
+	}
 	if w.cut {
 		w.bytesCut += int64(len(p))
 		w.feedTail(p)
-		return len(p), nil
+		return
 	}
 	room := w.maxBytes - w.n
 	if int64(len(p)) <= room {
 		if _, err := w.f.Write(p); err != nil {
 			w.startErr = err
-			return len(p), nil
+			return
 		}
 		w.n += int64(len(p))
 		if len(p) > 0 {
 			w.last = p[len(p)-1]
 		}
-		return len(p), nil
+		return
 	}
 	head := p[:room]
 	if _, err := w.f.Write(head); err != nil {
 		w.startErr = err
-		return len(p), nil
+		return
 	}
 	w.n = w.maxBytes
 	if len(head) > 0 {
@@ -326,7 +380,6 @@ func (w *Writer) Write(p []byte) (int, error) {
 	rest := p[room:]
 	w.bytesCut += int64(len(rest))
 	w.feedTail(rest)
-	return len(p), nil
 }
 
 // feedTail retains the last tailBytes of the discarded overflow.
@@ -367,8 +420,49 @@ func (w *Writer) Finish(o Outcome) error {
 	return w.finishErr
 }
 
+// FinishAbandoned is the bounded-exit variant for a run whose pre-kill
+// flush timed out (TASK-317, D56). The abandoned flush may still hold mu
+// in a wedged goroutine, so this path never takes it: it appends the
+// aborted line, the end marker and the footer through a fresh handle.
+// The buffered body that could not be flushed is lost — the same
+// best-effort trade-off as a hard kill — but shutdown cannot block on a
+// stuck disk. Only call it when the runner reports the flush timed out;
+// the normal Finish path is byte-identical.
+func (w *Writer) FinishAbandoned(o Outcome) error {
+	if w.stateDir == "" {
+		return errors.New("runlogs: abandoned finish: no state dir")
+	}
+	p := filepath.Join(w.stateDir, filepath.FromSlash(w.rel))
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return fmt.Errorf("runlogs: abandoned finish: open: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	var errs []error
+	// The unflushed body may not end with a newline; begin a fresh line.
+	if _, err := fmt.Fprint(f, "\n"); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: abandoned newline: %w", err))
+	}
+	if o.Aborted != "" {
+		if _, err := fmt.Fprintf(f, "aborted: %s\n", o.Aborted); err != nil {
+			errs = append(errs, fmt.Errorf("runlogs: aborted line: %w", err))
+		}
+	}
+	if _, err := fmt.Fprint(f, "--- end ---\n"); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: end marker: %w", err))
+	}
+	fj, err := json.Marshal(o)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	} else if _, err := fmt.Fprintf(f, "# %s\n", fj); err != nil {
+		errs = append(errs, fmt.Errorf("runlogs: footer: %w", err))
+	}
+	return errors.Join(errs...)
+}
+
 // finishLocked writes the footer and closes the file. w.mu must be held.
 func (w *Writer) finishLocked(o Outcome) error {
+	w.flushPendingLocked()
 	// bytesCut counts everything past the cap; the retained tail is
 	// written below, so it is not discarded. The writer owns the count.
 	o.BytesCut = w.bytesCut - int64(len(w.tail))
@@ -390,6 +484,14 @@ func (w *Writer) finishLocked(o Outcome) error {
 		w.last = w.tail[len(w.tail)-1]
 	}
 	w.endLine(&errs)
+	if o.Aborted != "" {
+		// Plain body line before the end marker (TASK-317); the
+		// footer JSON below stays the last line (D54/TASK-330).
+		if _, err := fmt.Fprintf(w.f, "aborted: %s\n", o.Aborted); err != nil {
+			errs = append(errs, fmt.Errorf("runlogs: aborted line: %w", err))
+		}
+		w.last = '\n'
+	}
 	if _, err := fmt.Fprint(w.f, "--- end ---\n"); err != nil {
 		errs = append(errs, fmt.Errorf("runlogs: end marker: %w", err))
 	}

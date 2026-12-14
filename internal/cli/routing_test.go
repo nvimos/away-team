@@ -21,6 +21,9 @@ func TestRoutingSubcommands(t *testing.T) {
 		{"cancel usage", []string{"cancel"}, ExitUsage},
 		{"resume usage", []string{"resume"}, ExitUsage},
 		{"logs usage", []string{"logs"}, ExitUsage},
+		{"terminate routed, nothing running", []string{"terminate"}, ExitOK},
+		{"stop without id usage", []string{"stop"}, ExitUsage},
+		{"terminate with id usage", []string{"terminate", "abc123"}, ExitUsage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,18 +37,20 @@ func TestRoutingSubcommands(t *testing.T) {
 	}
 }
 
-func TestRoutingDeferredMessage(t *testing.T) {
-	for _, cmd := range []string{"stop"} {
+func TestStopUsageErrors(t *testing.T) {
+	// TASK-317: stop without an id and terminate with one are usage
+	// errors (exit 2); the implemented stop prints its usage.
+	for _, args := range [][]string{{"stop"}, {"stop", "a", "b"}, {"terminate", "abc123"}} {
 		var out, errw bytes.Buffer
-		cfg := Config{Args: []string{cmd}, Stdout: &out, Stderr: &errw, StateDir: t.TempDir()}
+		cfg := Config{Args: args, Stdout: &out, Stderr: &errw, StateDir: t.TempDir()}
 		if got := Main(cfg); got != ExitUsage {
-			t.Fatalf("%s: exit %d, want %d", cmd, got, ExitUsage)
+			t.Fatalf("%v: exit %d, want %d (stderr: %s)", args, got, ExitUsage, errw.String())
 		}
-		if !strings.Contains(errw.String(), "not implemented yet") {
-			t.Fatalf("%s: stderr %q lacks the deferred-seam message", cmd, errw.String())
+		if !strings.Contains(errw.String(), "usage:") {
+			t.Fatalf("%v: stderr %q lacks a usage line", args, errw.String())
 		}
 		if out.String() != "" {
-			t.Fatalf("%s: wrote to stdout: %q", cmd, out.String())
+			t.Fatalf("%v: wrote to stdout: %q", args, out.String())
 		}
 	}
 }

@@ -68,6 +68,12 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 		return ExitRejected
 	}
 
+	// Stop watcher (TASK-317): register BEFORE the tick lock, so a
+	// `terminate`/`stop` can reach this supervisor even while it is
+	// still starting. Cleanup runs on every exit path below.
+	stopCtx, cleanupStop, reg := startStopWatcher(ctx, errw, dir, "tick-all")
+	defer cleanupStop()
+
 	// Single-instance guard: a session-wide lock named "tick", held for
 	// the whole run, with the store's stale reap covering crashed holders.
 	guard := &store.Store{Dir: dir, LockTimeout: 100 * time.Millisecond}
@@ -107,12 +113,23 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 		Away:       ver,
 		ToolConfig: cfg.toolConfig,
 	}
-	if err := tick.Run(ctx, opts); err != nil {
+	if reg != nil {
+		// Registry tracks the job this supervisor is running, so
+		// `away stop <id>` finds it (TASK-317).
+		opts.OnRunJob = func(id string) { _ = reg.SetJob(id) }
+	}
+	if err := tick.Run(stopCtx, opts); err != nil {
+		if code := abortExitCode(stopCtx); code != -1 {
+			return code
+		}
 		if errors.Is(err, context.Canceled) {
 			return ExitSignal
 		}
 		fmt.Fprintf(errw, "away tick-all: %v\n", err)
 		return ExitRejected
+	}
+	if code := abortExitCode(stopCtx); code != -1 {
+		return code
 	}
 	fmt.Fprintln(out, "tick complete")
 	return ExitOK

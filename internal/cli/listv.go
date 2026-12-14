@@ -148,6 +148,16 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 	if j.KilledBy != "" {
 		add("killed by", j.KilledBy)
 	}
+	if j.Aborts > 0 {
+		// TASK-317: one line, "<n> times, last <local time> (local),
+		// <cause>". list --json carries the same fields on the job
+		// record itself (aborts/last_abort/last_abort_cause).
+		if s := localStamp(j.LastAbort); s != "" {
+			add("aborted", fmt.Sprintf("%d times, last %s (local), %s", j.Aborts, s, j.LastAbortCause))
+		} else {
+			add("aborted", fmt.Sprintf("%d times, %s", j.Aborts, j.LastAbortCause))
+		}
+	}
 	if j.LastError != "" {
 		add("last error", quoteValue(j.LastError))
 	}

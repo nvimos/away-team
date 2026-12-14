@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"away/internal/terminate"
 )
 
 func fakeMake(t *testing.T) string {
@@ -602,5 +604,51 @@ func TestRunKillFailureNotFabricated(t *testing.T) {
 	}
 	if elapsed > 10*time.Second {
 		t.Fatalf("run took %v; failed kill must not hang Wait", elapsed)
+	}
+}
+
+// orderKiller records whether the pre-kill flush already ran when the
+// tree kill fired (TASK-317 flush-before-kill staging).
+type orderKiller struct {
+	rec       *recordingKiller
+	flushSeen *atomic.Bool
+	sawFlush  atomic.Bool
+}
+
+func (k *orderKiller) Kill(id procIdentity) error {
+	k.sawFlush.Store(k.flushSeen.Load())
+	return k.rec.Kill(id)
+}
+
+// TestPreKillFlushRunsBeforeTreeKill pins the staging: the watcher's
+// PreKillFlush hook runs before the killer fires, and an abort-cause
+// context reports res.Aborted.
+func TestPreKillFlushRunsBeforeTreeKill(t *testing.T) {
+	bin := fakeMake(t)
+	flushed := &atomic.Bool{}
+	// The recording killer fails on purpose: the watcher then
+	// direct-kills the leader to unblock Wait (a succeeding fake
+	// would leave the 30 s sleeper running — it kills nothing).
+	killer := &orderKiller{rec: &recordingKiller{err: errors.New("boom")}, flushSeen: flushed}
+	swapKiller(t, killer)
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(context.Canceled)
+	o := Options{Dir: ".", MakeBin: bin, Target: "all",
+		Env:          append(os.Environ(), "FAKE_SLEEP=30"),
+		PreKillFlush: func() { flushed.Store(true) }}
+	time.AfterFunc(300*time.Millisecond, func() { cancel(terminate.ErrTerminate) })
+	res, err := Run(ctx, o)
+	if !errors.Is(err, ErrKillFailed) {
+		t.Fatalf("err = %v, want ErrKillFailed (failing recording killer)", err)
+	}
+	if !killer.sawFlush.Load() {
+		t.Fatal("tree kill fired before the pre-kill flush hook ran")
+	}
+	if res.Aborted != "terminate" {
+		t.Fatalf("Aborted = %q, want terminate", res.Aborted)
+	}
+	if !errors.Is(context.Cause(ctx), terminate.ErrTerminate) {
+		t.Fatalf("cause = %v, want ErrTerminate", context.Cause(ctx))
 	}
 }

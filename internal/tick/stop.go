@@ -15,6 +15,7 @@ import (
 	"away/internal/job"
 	"away/internal/power"
 	"away/internal/runner"
+	"away/internal/terminate"
 )
 
 // Stop-side tunables.
@@ -120,13 +121,28 @@ func stopCause(ch <-chan string) string {
 }
 
 // relabelKilledBy is the whole killed_by relabel decision (spec
-// section 9, never inferred): a confirmed monitor cause replaces the
-// runner's "cancel" ONLY when the parent context is still alive (a
-// supervisor shutdown stays "cancel") and only on the runner's cancel
-// label — a runner "cap" kill is never relabelled. cause is "" when no
-// monitor fired.
-func relabelKilledBy(runnerLabel, cause string, parentAlive bool) string {
-	if cause == "" || !parentAlive || runnerLabel != runner.KilledByCancel {
+// section 9, never inferred; TASK-317 abort precedence):
+//
+//   - an abort cause on the parent context (terminate/stop/Ctrl-C)
+//     wins outright: killed_by=abort, never battery/activity — the
+//     relabel is suppressed for an abort cause by giving the abort
+//     its own label;
+//   - a GENERIC parent cancel (no abort cause) suppresses the
+//     battery/activity relabel: a supervisor shutdown stays
+//     "cancel";
+//   - otherwise a confirmed monitor cause replaces the runner's
+//     "cancel" only, and only while the parent is alive — a runner
+//     "cap" kill is never relabelled.
+//
+// cause is the stop monitor's confirmed cause ("" when none fired).
+func relabelKilledBy(runnerLabel, cause string, parent context.Context) string {
+	if terminate.AbortCauseString(parent) != "" {
+		return runner.KilledByAbort
+	}
+	if parent != nil && parent.Err() != nil {
+		return runnerLabel // generic parent cancel: no relabel
+	}
+	if cause == "" || runnerLabel != runner.KilledByCancel {
 		return runnerLabel
 	}
 	return cause

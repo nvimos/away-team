@@ -116,6 +116,27 @@ Prints the resume-contract template to stdout in three labelled parts
 project, write your tasks as checkboxes, then schedule with
 "away add away-resume agent=<agent>". Writes no files.
 `,
+	"stop": `away stop <id>
+
+Signals only the away process running that job — the tick
+supervisor while it runs the job, or that job's background/--wait
+run — and nothing else. The job id is required (no id is a usage
+error, exit 2). Prints "signaled: N" on stderr. The aborted run
+stays active (scheduled again), its run log ends with
+"aborted: <cause>", and the process exits 143. Use terminate to
+stop everything; use cancel to take a job off the schedule.
+`,
+	"terminate": `away terminate
+
+Signals every other live away process for this state directory
+(background run, --wait run, tick supervisor) and prints
+"signaled: N" on stderr, exiting 0 even when N is 0. It never
+signals itself or its ancestors, force-kills nothing, changes no
+job, and does not disable the scheduled task — a later tick can
+start a new supervisor. Taking an id is a usage error (exit 2);
+use stop <id> for one job. Each process still alive after the
+30-second wait gets a "still running: <pid>" line on stderr.
+`,
 	"remove": `away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
 
 Removes tasks from the list by state; without flags nothing is

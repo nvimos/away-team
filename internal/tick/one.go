@@ -12,6 +12,12 @@ import (
 // outcome rules as a supervisor cycle. The caller holds the tick lock and
 // decides about the gates (nil Idle and Power mean none). ran is false when
 // the job was not started: not runnable, unreachable, or gated.
+//
+// The stop watcher is the caller's context: the CLI passes the same
+// abort-cause context it gives the supervisor (named event, Ctrl-C,
+// SIGTERM via internal/terminate), so a --wait/background run aborts
+// through the identical runOne path (TASK-317) — killed_by=abort,
+// counters, footer — as a supervised run.
 func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.Job, err error) {
 	opts.HoldsFolderLock = true // the away-run caller holds the per-folder lock
 	run := opts.Runner

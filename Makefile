@@ -16,15 +16,36 @@ build: vet
 	@go build -ldflags "-X main.version=$(VERSION)" -o away$(GOEXE) ./cmd/away
 	@echo ">> built away$(GOEXE) ($(VERSION))"
 
+# Install (TASK-317): briefly disable the scheduled task so no
+# 15-min/logon trigger can start an old-binary supervisor in the
+# window (re-enabled after, also on failure), then ask running away
+# processes to stop (up to 4 terminate rounds, stderr to a temp file,
+# exact "signaled: 0" line, 1 s pauses; never force-kills), then copy
+# with the move-fallback for a busy binary.
 install: build
 	@mkdir -p "$(BIN_DIR)"
-	@if ! cp away$(GOEXE) "$(BINARY)" 2>/dev/null; then \
+	@disable_ok=0; \
+	if ./away$(GOEXE) disable >/dev/null 2>&1; then disable_ok=1; fi; \
+	re_enable() { if [ "$$disable_ok" = 1 ]; then ./away$(GOEXE) enable >/dev/null 2>&1 || true; disable_ok=0; fi; }; \
+	trap re_enable EXIT; \
+	trap 're_enable; exit 130' INT; trap 're_enable; exit 143' TERM; \
+	tmp=$$(mktemp); \
+	round=0; \
+	while [ $$round -lt 4 ]; do \
+	  round=$$((round+1)); \
+	  ./away$(GOEXE) terminate 2>"$$tmp" || true; \
+	  if grep -qx 'signaled: 0' "$$tmp"; then break; fi; \
+	  if [ $$round -lt 4 ]; then sleep 1; fi; \
+	done; \
+	rm -f "$$tmp"; \
+	if ! cp away$(GOEXE) "$(BINARY)" 2>/dev/null; then \
 	  old="$$(mktemp -d)/away$(GOEXE)"; \
 	  mv "$(BINARY)" "$$old" 2>/dev/null || { old="$(BINARY).old.$$$$"; mv "$(BINARY)" "$$old"; }; \
 	  echo ">> in use, moved old binary to $$old (safe to delete later)"; \
 	  cp away$(GOEXE) "$(BINARY)"; \
-	fi
-	@echo ">> installed $(BINARY)"
+	fi; \
+	re_enable; trap - EXIT INT TERM; \
+	echo ">> installed $(BINARY)"
 
 test:
 	@go test ./... -timeout 300s
