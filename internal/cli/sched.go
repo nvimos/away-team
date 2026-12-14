@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"away/internal/job"
+	"away/internal/log"
 	"away/internal/sched"
 )
 
@@ -121,7 +122,39 @@ func runStatusTask(cfg Config, out io.Writer) {
 	if line := otherExeLine(s); line != "" {
 		fmt.Fprintln(out, line)
 	}
+	if line := tickVersionLine(cfg); line != "" {
+		fmt.Fprintln(out, line)
+	}
 	fmt.Fprintln(out, WakeReminder)
+}
+
+// tickVersionLine names the away build the scheduled task last ran and
+// warns when it is not this one. The task runs the installed binary,
+// which can lag the build the owner just made: a build that predates
+// run logs cannot write one, so a job then fails with no log at all.
+// The version comes from the tick_start line the supervisor writes on
+// every tick (older builds write none, which is itself the warning).
+func tickVersionLine(cfg Config) string {
+	dir, err := stateDir(cfg)
+	if err != nil {
+		return ""
+	}
+	tickVer, found := log.TickVersion(dir)
+	if !found {
+		return ""
+	}
+	self := cfg.Version
+	if self == "" {
+		self = VersionFallback
+	}
+	switch {
+	case tickVer == "":
+		return "note: the last tick ran an away that records no version (older build): run make install, its runs leave no run logs"
+	case tickVer == self:
+		return "last tick: away " + tickVer
+	default:
+		return fmt.Sprintf("note: the last tick ran away %s (this build is %s): run make install, the task's older away leaves no run logs", tickVer, self)
+	}
 }
 
 // otherExeLine says so when the scheduled task starts another binary than

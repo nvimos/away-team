@@ -670,7 +670,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 			return ExitRejected
 		}
 		defer func() { _ = f.Close() }()
-		if serr := streamLogFile(out, f); serr != nil {
+		if _, serr := streamLogFile(out, f); serr != nil {
 			fmt.Fprintf(errw, "away logs: %v\n", serr)
 			return ExitRejected
 		}
@@ -694,9 +694,16 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	defer func() { _ = f.Close() }()
-	if serr := streamLogFile(out, f); serr != nil {
+	last, serr := streamLogFile(out, f)
+	if serr != nil {
 		fmt.Fprintf(errw, "away logs: %v\n", serr)
 		return ExitRejected
+	}
+	if eff == 0 {
+		// The newest file is what "show me the log" means; say so when
+		// it is not the job's latest run, so an older successful run
+		// never masquerades as the failed one.
+		noteStaleLog(cfg, out, j, last)
 	}
 	if idx.present {
 		// After the log body: report the effective index
@@ -729,19 +736,72 @@ func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs) {
 }
 
 // streamLogFile streams one run log to out and appends the
-// missing-footer note when the file's final line is not a footer.
-func streamLogFile(out io.Writer, f io.Reader) error {
+// missing-footer note when the file's final line is not a footer. It
+// returns the file's final line so the caller can compare its footer
+// with the job record.
+func streamLogFile(out io.Writer, f io.Reader) (string, error) {
 	// Stream: the body is bounded only by the cap for legit files, and
 	// the footer check must not be fooled by body text that contains
 	// the footer marker — only the file's final line counts.
 	last, cerr := streamLog(out, f)
 	if cerr != nil {
-		return cerr
+		return "", cerr
 	}
 	if !hasFooterLine(last) {
 		fmt.Fprintln(out, "\nno footer recorded: the run is still in progress, or its supervisor died")
 	}
-	return nil
+	return last, nil
+}
+
+// noteStaleLog explains the case the newest file cannot: it is an older
+// run than the job's last one, so the latest run left no log. A binary
+// without run-log support (typically a stale installed away behind the
+// scheduled task) or a failed write leaves no file, and the newest file
+// is then an older, often successful run — printing it alone would read
+// as if that were the run the job state describes. A running or crashed
+// log has no footer and keeps its own note; a footer that is the last
+// run (or newer, as a cancelled run's still completes) needs nothing.
+func noteStaleLog(cfg Config, out io.Writer, j job.Job, lastLine string) {
+	if j.LastRun == nil || !hasFooterLine(lastLine) {
+		return
+	}
+	var foot struct {
+		End string `json:"end"`
+	}
+	line := strings.TrimSpace(lastLine)
+	if !strings.HasPrefix(line, footerLinePrefix) || json.Unmarshal([]byte(line[2:]), &foot) != nil || foot.End == "" {
+		return
+	}
+	end, err := time.Parse("20060102T150405.000Z", foot.End)
+	if err != nil || !end.Before(j.LastRun.Truncate(time.Millisecond)) {
+		// Equal (the footer truncates the recorded instant to
+		// milliseconds, so this is the job's own run) or newer (a
+		// cancelled run whose log still completed after the record was
+		// frozen): nothing to explain.
+		return
+	}
+	fmt.Fprintf(out, "\nthe latest run %s (%s) has no run log: an away without run logs or a failed log write (see away.log); the newest file above is an older run\n",
+		j.LastRun.Local().Format("2006-01-02 15:04:05"), outcomeLabel(j))
+	s, err := scheduler(cfg)
+	if err != nil {
+		return
+	}
+	if _, err := s.Status(); err != nil {
+		return
+	}
+	if line := otherExeLine(s); line != "" {
+		fmt.Fprintln(out, line)
+	}
+}
+
+// outcomeLabel renders a job's state with its reason, the way the no-log
+// messages describe the run that left no file.
+func outcomeLabel(j job.Job) string {
+	outcome := string(j.State)
+	if j.Reason != "" {
+		outcome += ", " + j.Reason
+	}
+	return outcome
 }
 
 // printNoLog explains a job without a recorded log: it never ran, or it
@@ -752,10 +812,7 @@ func printNoLog(cfg Config, out io.Writer, j job.Job) {
 		fmt.Fprintf(out, "no run log recorded for %s: it has not run yet\n", j.ID)
 		return
 	}
-	outcome := string(j.State)
-	if j.Reason != "" {
-		outcome += ", " + j.Reason
-	}
+	outcome := outcomeLabel(j)
 	fmt.Fprintf(out, "no run log recorded for %s: last run %s (%s) was by an away without run logs, or the log could not be written (see away.log)\n",
 		j.ID, j.LastRun.Local().Format("2006-01-02 15:04:05"), outcome)
 	s, err := scheduler(cfg)

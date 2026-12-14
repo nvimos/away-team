@@ -326,7 +326,14 @@ func Run(ctx context.Context, opts Options) error {
 			return realRun(ctx, j, sink, tc)
 		}
 	}
-	opts.logf("tick_start", "", job.KV{Key: "pid", Value: fmt.Sprint(os.Getpid())})
+	// The build that ticks is the scheduled task's installed binary,
+	// not necessarily the one the owner just built (a stale install
+	// writes no run logs at all), so every tick names its version.
+	startKV := []job.KV{{Key: "pid", Value: fmt.Sprint(os.Getpid())}}
+	if opts.Away != "" {
+		startKV = append(startKV, job.KV{Key: "away", Value: opts.Away})
+	}
+	opts.logf("tick_start", "", startKV...)
 	defer opts.logf("tick_end", "")
 
 	reapCrashMarkers(opts)

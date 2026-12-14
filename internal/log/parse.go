@@ -129,6 +129,47 @@ func parseRunLine(stats map[string]*RunStats, pending map[string]time.Time, line
 	}
 }
 
+// TickVersion reports the version recorded by the newest tick_start line
+// in away.log and its rotations ("away=<version>", empty when that line
+// carries none, as older builds logged no version), and whether any
+// tick_start line exists at all. The version is what `away status` uses
+// to show which build the scheduled task actually ran: a stale installed
+// binary is what silently stops run logs.
+func TickVersion(dir string) (version string, found bool) {
+	if dir == "" {
+		return "", false
+	}
+	names := []string{
+		filepath.Join(dir, "away.log."+itoa(DefaultKeep)),
+		filepath.Join(dir, "away.log.2"),
+		filepath.Join(dir, "away.log.1"),
+		filepath.Join(dir, "away.log"),
+	}
+	for _, name := range names {
+		f, err := os.Open(name) //nolint:gosec // path is built from fixed names
+		if err != nil {
+			continue // missing rotated file: fine
+		}
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			parts := strings.Fields(sc.Text())
+			if len(parts) < 2 || parts[1] != "tick_start" {
+				continue
+			}
+			found = true
+			version = ""
+			for _, p := range parts[2:] {
+				if v, ok := strings.CutPrefix(p, "away="); ok {
+					version = v
+					break
+				}
+			}
+		}
+		f.Close()
+	}
+	return version, found
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
