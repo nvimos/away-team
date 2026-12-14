@@ -37,28 +37,41 @@ func (s State) Terminal() bool {
 // Timestamps are pointers: nil means "never" (omitempty is a no-op on time.Time).
 // Times are stored and serialized in UTC; display converts to local.
 type Job struct {
-	ID       string            `json:"id"`       // >= 6 hex chars of SHA-256 over dir + "\n" + target + "\n" + sortedVars
-	Dir      string            `json:"dir"`      // absolute, cleaned, native Windows path
+	ID       string            `json:"id"`  // >= 6 hex chars of SHA-256 over dir + "\n" + target + "\n" + sortedVars
+	Dir      string            `json:"dir"` // absolute, cleaned, native Windows path
 	Target   string            `json:"target"`
-	Vars     map[string]string `json:"vars"`     // normalized spelling, sorted by name at serialization
+	Vars     map[string]string `json:"vars"` // normalized spelling, sorted by name at serialization
 	UI       bool              `json:"ui"`
-	MaxRun   dur.Duration      `json:"max_run"`  // 0 means no cap
+	MaxRun   dur.Duration      `json:"max_run"` // 0 means no cap
 	State    State             `json:"state"`
 	LastRun  *time.Time        `json:"last_run,omitempty"` // last completed or killed run (UTC)
 	Finished *time.Time        `json:"finished,omitempty"` // entered a terminal state (UTC); prune age anchor
 	Created  time.Time         `json:"created"`            // UTC
 
-	LastCount *int   `json:"last_count,omitempty"` // from the status line; nil = guard degraded
-	StallTicks int  `json:"stall_ticks"`
-	ConsecutiveTimeouts int `json:"consecutive_timeouts"` // cap-kills in a row; 3 -> stalled (cap-loop)
+	LastCount           *int `json:"last_count,omitempty"` // from the status line; nil = guard degraded
+	StallTicks          int  `json:"stall_ticks"`
+	ConsecutiveTimeouts int  `json:"consecutive_timeouts"` // cap-kills in a row; 3 -> stalled (cap-loop)
 
 	RunningSince *time.Time `json:"running_since,omitempty"` // crash marker, written before a run, cleared after
 	RunPID       int        `json:"run_pid,omitempty"`       // crash marker, companion of RunningSince
 
-	KilledBy   string `json:"killed_by,omitempty"` // "cap"|"battery"|"activity"|"timeout"|"cancel"; set when away killed it
+	KilledBy string `json:"killed_by,omitempty"` // "cap"|"battery"|"activity"|"timeout"|"cancel"; set when away killed it
+
+	// Deliberate-stop and routine-suspension counters (PM amendment D59,
+	// OP rulings D56; additive, schema stays 1). An older binary's save
+	// drops these fields. Writers must merge all six: persistOutcome's
+	// explicit field list, applyOutcome's snapshot, and revive/cancel
+	// resets in add.go/cancel.go.
+	Aborts         int        `json:"aborts,omitempty"`           // deliberate stops only (terminate, Ctrl-C)
+	LastAbort      *time.Time `json:"last_abort,omitempty"`       // UTC, deliberate only
+	LastAbortCause string     `json:"last_abort_cause,omitempty"` // cause of the last deliberate stop
+	BatteryStops   int        `json:"battery_stops,omitempty"`    // routine suspension counts
+	ActivityStops  int        `json:"activity_stops,omitempty"`
+	CapKills       int        `json:"cap_kills,omitempty"`
+
 	LastError  string `json:"last_error,omitempty"`
-	Reason     string `json:"reason,omitempty"` // rejection / block reason
-	EnvRef     string `json:"env_ref,omitempty"` // sidecar env capture (PATH, resolved make)
+	Reason     string `json:"reason,omitempty"`       // rejection / block reason
+	EnvRef     string `json:"env_ref,omitempty"`      // sidecar env capture (PATH, resolved make)
 	LastRunLog string `json:"last_run_log,omitempty"` // path of the capped per-run output log
 }
 
@@ -90,10 +103,10 @@ type Runner interface {
 
 // PowerStatus abstracts GetSystemPowerStatus (255/unknown battery => Unknown).
 type PowerStatus struct {
-	OnAC       bool
-	Charging   bool
-	Percent    int  // 0-100 when known
-	Unknown    bool // 255 / unreadable: treated as no restriction
+	OnAC                 bool
+	Charging             bool
+	Percent              int  // 0-100 when known
+	Unknown              bool // 255 / unreadable: treated as no restriction
 	HibernateIdleSeconds int
 }
 
@@ -110,11 +123,11 @@ type IdleSource interface {
 
 // TaskStatus reports the scheduled task's realized settings (read back, not assumed).
 type TaskStatus struct {
-	Exists     bool
-	Enabled    bool
-	LastRun    *time.Time
-	NextRun    *time.Time
-	WakeToRun  bool
+	Exists             bool
+	Enabled            bool
+	LastRun            *time.Time
+	NextRun            *time.Time
+	WakeToRun          bool
 	InstancesIgnoreNew bool
 }
 
