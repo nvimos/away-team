@@ -74,7 +74,7 @@ var helpSections = []helpSection{
   add      flags go before the target. Prints the job id. The same
            folder, target and variables are one job: adding it again
            revives it.
-    --timeout  time cap of one run, default 3h; 0 = no cap
+    --timeout  time cap of one run, default 45m; 0 = no cap
     --ui       mark the job as one that needs the desktop
   resume   takes a job in any state back to active
   prune    removes finished jobs, active ones are never touched
