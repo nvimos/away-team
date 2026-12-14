@@ -96,6 +96,15 @@ func cancelJob(st *store.Store, id string, by string) (job.Job, error) {
 			cur[i].KilledBy = by
 			cur[i].RunningSince = nil
 			cur[i].RunPID = 0
+			// Cancel resets all six stop counters (TASK-317, D59):
+			// a terminal cancelled record carries no abort history,
+			// and a late abort persist must not re-add counts to it.
+			cur[i].Aborts = 0
+			cur[i].LastAbort = nil
+			cur[i].LastAbortCause = ""
+			cur[i].BatteryStops = 0
+			cur[i].ActivityStops = 0
+			cur[i].CapKills = 0
 			store.ApplyState(&cur[i], time.Now().UTC())
 			cancelled = cur[i]
 			return cur, nil

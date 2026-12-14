@@ -172,6 +172,14 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 					cur[i].RunPID = 0
 					cur[i].StallTicks = 0
 					cur[i].ConsecutiveTimeouts = 0
+					// Revive on re-add resets all six stop counters
+					// (TASK-317, D59).
+					cur[i].Aborts = 0
+					cur[i].LastAbort = nil
+					cur[i].LastAbortCause = ""
+					cur[i].BatteryStops = 0
+					cur[i].ActivityStops = 0
+					cur[i].CapKills = 0
 				}
 				if j.LastCount != nil {
 					c := *j.LastCount
