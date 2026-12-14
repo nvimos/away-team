@@ -44,6 +44,7 @@ func seedLog(t *testing.T, footerEnd string) (*store.Store, job.Job) {
 // the job's last run left no log, say so after the file (the incident that
 // showed a successful log for a failed job).
 func TestLogsNewestFileIsNotLatestRun(t *testing.T) {
+	t.Parallel()
 	lastRun := time.Date(2026, 12, 13, 22, 18, 10, 166577500, time.UTC)
 	for _, tc := range []struct {
 		name      string
@@ -93,6 +94,7 @@ func TestLogsNewestFileIsNotLatestRun(t *testing.T) {
 // status names the build the scheduled task last ticked with and warns when
 // it is not this one: that stale installed binary is what leaves no logs.
 func TestStatusNamesStaleTickVersion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logLine := "2026-12-13T23:18:08.847+01:00 tick_start pid=1 away=v1.0.0-dev-gOLD\n"
 	if err := os.WriteFile(filepath.Join(dir, "away.log"), []byte(logLine), 0o644); err != nil {

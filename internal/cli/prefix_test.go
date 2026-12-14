@@ -18,6 +18,7 @@ func runMainArgs(t *testing.T, args []string) (int, string, string) {
 }
 
 func TestCommandPrefixRouting(t *testing.T) {
+	t.Parallel()
 	// Unique prefix routes: `away li` is list.
 	code, out, errw := runMainArgs(t, []string{"li"})
 	if code != ExitOK || out == "" {
@@ -36,6 +37,7 @@ func TestCommandPrefixRouting(t *testing.T) {
 }
 
 func TestCommandPrefixAmbiguousRefuses(t *testing.T) {
+	t.Parallel()
 	// `re` matches resume and remove: refuse, exit 2, nothing runs.
 	code, out, errw := runMainArgs(t, []string{"re"})
 	if code != ExitUsage {
@@ -51,6 +53,7 @@ func TestCommandPrefixAmbiguousRefuses(t *testing.T) {
 }
 
 func TestVersionSynonymException(t *testing.T) {
+	t.Parallel()
 	// Rule 7: `away v` and `away -ver` resolve to the version synonyms;
 	// they never fall through to add.
 	for _, arg := range []string{"v", "-ver", "--vers"} {
@@ -67,6 +70,7 @@ func TestVersionSynonymException(t *testing.T) {
 }
 
 func TestHelpWithPrefix(t *testing.T) {
+	t.Parallel()
 	// `away help remove` prints remove's detailed help.
 	code, out, _ := runMainArgs(t, []string{"help", "remove"})
 	if code != ExitOK || !strings.Contains(out, "stale markers") {
@@ -95,6 +99,7 @@ func TestHelpWithPrefix(t *testing.T) {
 }
 
 func TestFlagPrefixInSubcommand(t *testing.T) {
+	t.Parallel()
 	// list --j resolves to --json: the command runs and exits 0.
 	code, _, errw := runMainArgs(t, []string{"list", "--j"})
 	if code != ExitOK {

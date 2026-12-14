@@ -20,6 +20,7 @@ func runEnableWith(t *testing.T, schedSeam job.Scheduler) (int, string, string) 
 }
 
 func TestEnableElevatedRetry(t *testing.T) {
+	t.Parallel()
 	var called bool
 	s := stubScheduler{
 		enableErr:     errors.New("Access is denied. (0x80070005)"),
@@ -43,6 +44,7 @@ func TestEnableElevatedRetry(t *testing.T) {
 }
 
 func TestEnableElevationDeclined(t *testing.T) {
+	t.Parallel()
 	s := stubScheduler{
 		enableErr:  errors.New("Access is denied."),
 		elevateErr: errors.New("sched: elevated registration did not complete: exit status 1"),
@@ -63,6 +65,7 @@ func TestEnableElevationDeclined(t *testing.T) {
 }
 
 func TestEnablePlainErrorNotElevated(t *testing.T) {
+	t.Parallel()
 	var called bool
 	s := stubScheduler{
 		enableErr:     errors.New("sched: register task away-tick: exit status 1"),

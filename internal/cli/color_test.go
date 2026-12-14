@@ -13,6 +13,7 @@ import (
 const testDir = `C:\work\proj`
 
 func TestDirHashStableAndUniform(t *testing.T) {
+	t.Parallel()
 	h1 := dirHash(testDir)
 	if h1 != dirHash(testDir) {
 		t.Fatal("hash must be stable for the same dir")
@@ -34,6 +35,7 @@ func TestDirHashStableAndUniform(t *testing.T) {
 }
 
 func TestDirHashMatchesFNV1a(t *testing.T) {
+	t.Parallel()
 	// Hand-computed FNV-1a 32-bit for "abc" (known test vector).
 	if got := dirHash("abc"); got != 0x1a47e90b {
 		t.Fatalf("dirHash(abc) = %#x, want 0xe71fa219", got)
@@ -41,6 +43,7 @@ func TestDirHashMatchesFNV1a(t *testing.T) {
 }
 
 func TestColorizeDirEscapeSequences(t *testing.T) {
+	t.Parallel()
 	const text = "C:/work/proj"
 	idx := dirColorIndex(testDir)
 	c := dirPalette[idx]
@@ -73,6 +76,7 @@ func TestColorizeDirEscapeSequences(t *testing.T) {
 }
 
 func TestDetectColorLevelLadder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		env  map[string]string
@@ -100,6 +104,7 @@ func TestDetectColorLevelLadder(t *testing.T) {
 }
 
 func TestListJSONHasNoColor(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "--json")
 	if code != ExitOK {

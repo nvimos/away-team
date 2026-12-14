@@ -71,6 +71,7 @@ func writeListVLog(t *testing.T, dir, id string) {
 }
 
 func TestListVerboseBlockContent(t *testing.T) {
+	t.Parallel()
 	st, full, _ := seedListV(t)
 	writeListVLog(t, st.Dir, full.ID)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "list", "-v")
@@ -116,6 +117,7 @@ func bareBlock(out, id string) string {
 }
 
 func TestListVerboseMissingFieldsOmitted(t *testing.T) {
+	t.Parallel()
 	st, _, bare := seedListV(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "-v")
 	if code != ExitOK {
@@ -140,6 +142,7 @@ func TestListVerboseMissingFieldsOmitted(t *testing.T) {
 }
 
 func TestListVerboseJSONShape(t *testing.T) {
+	t.Parallel()
 	st, full, bare := seedListV(t)
 	writeListVLog(t, st.Dir, full.ID)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "list", "--json", "-v")
@@ -179,6 +182,7 @@ func TestListVerboseJSONShape(t *testing.T) {
 }
 
 func TestListDefaultUnchangedWithoutV(t *testing.T) {
+	t.Parallel()
 	st, full, bare := seedListV(t)
 	writeListVLog(t, st.Dir, full.ID)
 	code, out, errw := runMain(Config{StateDir: st.Dir}, "list")
@@ -200,6 +204,7 @@ func TestListDefaultUnchangedWithoutV(t *testing.T) {
 }
 
 func TestListVerboseWithStateFilter(t *testing.T) {
+	t.Parallel()
 	st, _, bare := seedListV(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "--verbose", "active")
 	if code != ExitOK {
@@ -217,6 +222,7 @@ func TestListVerboseWithStateFilter(t *testing.T) {
 }
 
 func TestListVerboseHelpLine(t *testing.T) {
+	t.Parallel()
 	_, out, _ := runMain(Config{StateDir: t.TempDir()}, "-hh")
 	if !strings.Contains(out.String(), "away list [") {
 		t.Errorf("help line not updated:\n%s", out.String())

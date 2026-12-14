@@ -33,6 +33,7 @@ func seedRemove(t *testing.T) *store.Store {
 }
 
 func TestRemoveByStateFlag(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		flag    string
 		state   job.State
@@ -64,6 +65,7 @@ func TestRemoveByStateFlag(t *testing.T) {
 }
 
 func TestRemoveCombinedFlags(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "remove", "--rejected", "--cancelled")
 	if code != ExitOK {
@@ -79,6 +81,7 @@ func TestRemoveCombinedFlags(t *testing.T) {
 }
 
 func TestRemoveAllOverrides(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "remove", "--rejected", "--all")
 	if code != ExitOK {
@@ -94,6 +97,7 @@ func TestRemoveAllOverrides(t *testing.T) {
 }
 
 func TestRemoveNoFlagRefused(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "remove")
 	if code != ExitUsage {
@@ -109,6 +113,7 @@ func TestRemoveNoFlagRefused(t *testing.T) {
 }
 
 func TestRemoveRunningJobRefused(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	jobs, _ := st.Load()
@@ -146,6 +151,7 @@ func TestRemoveRunningJobRefused(t *testing.T) {
 // without a marker; a live-PID marker is refused (see
 // TestRemoveRunningJobRefused).
 func TestRemoveRunningVsScheduled(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := &store.Store{Dir: dir}
 	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
@@ -183,6 +189,7 @@ func TestRemoveRunningVsScheduled(t *testing.T) {
 // TestRemoveActiveStillBoth (D42): --active keeps meaning both
 // running and scheduled (subject to the live-run guard).
 func TestRemoveActiveStillBoth(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := &store.Store{Dir: dir}
 	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
@@ -206,6 +213,7 @@ func TestRemoveActiveStillBoth(t *testing.T) {
 // per-command --help split (2026-12-13) the details live in
 // `away remove --help`, not the main help.
 func TestRemoveHelpMentionsSplit(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	fmt.Fprint(&out, commandHelp["remove"])
 	for _, want := range []string{"--running", "--scheduled", "stale"} {
@@ -223,6 +231,7 @@ func TestRemoveHelpMentionsSplit(t *testing.T) {
 }
 
 func TestRemoveNothingMatches(t *testing.T) {
+	t.Parallel()
 	st := &store.Store{Dir: t.TempDir()}
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "remove", "--rejected")
 	if code != ExitOK {
@@ -234,6 +243,7 @@ func TestRemoveNothingMatches(t *testing.T) {
 }
 
 func TestRemoveThenListDoesNotShowRemoved(t *testing.T) {
+	t.Parallel()
 	st := seedRemove(t)
 	if code, _, errw := runMain(Config{StateDir: st.Dir}, "remove", "--all"); code != ExitOK {
 		t.Fatalf("remove exit = %d (stderr %s)", code, errw.String())

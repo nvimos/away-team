@@ -13,6 +13,7 @@ import (
 // A job that ran without a log says what is known about the run, and names
 // the scheduled binary when it is another one (D54).
 func TestLogsRanWithoutLog(t *testing.T) {
+	t.Parallel()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +63,7 @@ func TestLogsRanWithoutLog(t *testing.T) {
 }
 
 func TestStatusNamesOtherExe(t *testing.T) {
+	t.Parallel()
 	s := stubScheduler{status: job.TaskStatus{Exists: true, Enabled: true}, exe: `C:\old\away.exe`}
 	_, out, _ := runMain(Config{StateDir: t.TempDir(), Scheduler: s}, "status")
 	if !strings.Contains(out.String(), "task runs another away: C:/old/away.exe") {

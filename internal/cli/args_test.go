@@ -10,6 +10,7 @@ import (
 // subcommand print byte-identical help and exit 0. The content of
 // each level is TestHelpLevels.
 func TestHelpSynonyms(t *testing.T) {
+	t.Parallel()
 	var outs [3]string
 	for i, args := range [][]string{{"-h"}, {"--help"}, {"help"}} {
 		var out, errw bytes.Buffer
@@ -31,6 +32,7 @@ func TestHelpSynonyms(t *testing.T) {
 // each level shows what it should and nothing from the next, no section
 // repeats, and the bare-bones level stays on one small screen.
 func TestHelpLevels(t *testing.T) {
+	t.Parallel()
 	levels := []struct {
 		forms        [][]string
 		want, absent []string
@@ -97,6 +99,7 @@ func TestHelpLevels(t *testing.T) {
 // section, one level deeper than the main help; without a help flag the
 // name is still a make target.
 func TestHelpSection(t *testing.T) {
+	t.Parallel()
 	for _, l := range []struct {
 		forms [][]string
 		full  bool
@@ -131,6 +134,7 @@ func TestHelpSection(t *testing.T) {
 // TestCommandHelpStackedFlags (D53): stacked help flags work on a
 // subcommand, and -v alone stays the command's own flag.
 func TestCommandHelpStackedFlags(t *testing.T) {
+	t.Parallel()
 	for _, form := range [][]string{{"completion", "--help"}, {"completion", "-hh"}, {"help", "completion", "-v"}} {
 		code, out, _ := runMainArgs(t, form)
 		if code != ExitOK || !strings.Contains(out, "Profiles are never edited") {
@@ -148,6 +152,7 @@ func TestCommandHelpStackedFlags(t *testing.T) {
 // stray `--` in a help invocation are usage errors / terminators, never
 // swallowed or named as commands.
 func TestHelpEdgeForms(t *testing.T) {
+	t.Parallel()
 	same := func(a, b []string) {
 		t.Helper()
 		ca, oa, ea := runMainArgs(t, a)
@@ -197,6 +202,7 @@ func TestHelpEdgeForms(t *testing.T) {
 
 // TestVersionFlags pins -V/--version printing the `away <version>` line.
 func TestVersionFlags(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"-V"}, {"--version"}} {
 		var out, errw bytes.Buffer
 		cfg := Config{Args: args, Stdout: &out, Stderr: &errw, Version: "v9.9.9-test"}
@@ -212,6 +218,7 @@ func TestVersionFlags(t *testing.T) {
 // TestVersionFallback pins the no-ldflags fallback: an empty
 // Config.Version still prints a version line.
 func TestVersionFallback(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	cfg := Config{Args: []string{"--version"}, Stdout: &out}
 	Main(cfg)
@@ -224,6 +231,7 @@ func TestVersionFallback(t *testing.T) {
 // Main: cancel -i, add --timeout=1h, list --json, add VAR=value
 // positionals, and the negation/`--` forms.
 func TestSubcommandFlagsStillWork(t *testing.T) {
+	t.Parallel()
 	t.Run("cancel -i via Main (non-TTY exits 3)", func(t *testing.T) {
 		var out, errw bytes.Buffer
 		cfg := Config{

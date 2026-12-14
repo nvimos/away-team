@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseSelection(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      string
