@@ -92,6 +92,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 |---|---|---|---|
 | TASK-317 terminate | merged as `af910f2` (from `10f278f`) | **merged** by another session; review deepseek-v4-pro VERDICT merge, verifier glm-5.4 PASS 5/5, both minors fixed; `go vet ./...` + `go test ./...` green on main. Install + ledger + task ticks are PM follow-ups. | `internal/cli/*`, `internal/tick/tick.go`, `internal/runlogs/*`, `internal/runner/*`, `internal/terminate/*`, `Makefile` |
 | config-toml (main WIP) | `d0295ae` | **committed** 2026-12-14 by the owner-config session: TOML config + idle_only/hang_around/task.restart_every_minutes. `go vet ./...` + `go test ./...` green on main. Paths released. | `go.mod`, `go.sum`, `away-spec.md`, `internal/config/*`, `internal/cli/{config,config_test,help,sched,tickall,usage}.go`, `internal/sched/*`, `internal/tick/{tick,hang_test}.go` (all clean in main) |
+| resumable-agent parameters | `PR-resume-params` (worktree `../nvimos-away-team-resume-params`, from `4974ac9`) | **building** — `opencode-go/beam-contributor` subagent `ses_d8a4cf4d8ffeakEOHbdiQXxmm2`, prompt `.prompts/2026-12-14-1855-builder-beam-resume-params.md` | `Makefile`, `internal/cli/{contract,contract_test,bare,bare_test,usage,help,completion}*.go`, `away-spec.md`, `away-prompt.md` — main checkout untouched |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
