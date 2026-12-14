@@ -67,15 +67,26 @@ type PowerShell interface {
 
 // Task implements job.Scheduler for one task name and executable path.
 type Task struct {
-	Name    string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
-	ExePath string        // the binary tick-all launches; empty: os.Executable()
-	PS      PowerShell    // nil: the real PowerShell runner
-	Timeout time.Duration // nil-range: DefaultTimeout
+	Name            string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
+	ExePath         string        // the binary tick-all launches; empty: os.Executable()
+	PS              PowerShell    // nil: the real PowerShell runner
+	Timeout         time.Duration // nil-range: DefaultTimeout
+	RepeatInterval  time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
 
 	registeredExe string // read back by Status
 }
 
 // taskName is the canonical spec section 8 name (F6).
+// repeatMinutes returns the task's repeat interval in minutes, defaulting
+// to RepeatInterval when unset.
+func (t *Task) repeatMinutes() int {
+	m := int(t.RepeatInterval / time.Minute)
+	if m <= 0 {
+		m = int(RepeatInterval / time.Minute)
+	}
+	return m
+}
+
 func (t *Task) taskName() string {
 	if t.Name != "" {
 		return t.Name
@@ -169,7 +180,7 @@ func (t *Task) Enable() error {
 			wake = false
 		}
 	}
-	script := buildRegisterScript(name, exe, wake)
+	script := buildRegisterScript(name, exe, wake, t.repeatMinutes())
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
@@ -304,7 +315,10 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 // names are the verified PS 5.1 cmdlet names (D34), NOT the XML/CIM
 // property names. $ErrorActionPreference='Stop' ensures a mid-script
 // cmdlet failure cannot exit 0 behind a later succeeding statement.
-func buildRegisterScript(name, exe string, wake bool) string {
+func buildRegisterScript(name, exe string, wake bool, minutes int) string {
+	if minutes <= 0 {
+		minutes = int(RepeatInterval / time.Minute)
+	}
 	wakeArg := "-WakeToRun:$false"
 	if wake {
 		wakeArg = "-WakeToRun"
@@ -313,7 +327,7 @@ func buildRegisterScript(name, exe string, wake bool) string {
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
-$t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 15)
+$t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes ` + fmt.Sprintf("%d", minutes) + `)
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
 $a = New-ScheduledTaskAction -Execute ` + quotePS(exe) + ` -Argument 'tick-all'
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null

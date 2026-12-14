@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
+	awayconfig "away/internal/config"
 	"away/internal/job"
 	"away/internal/log"
 	"away/internal/sched"
@@ -38,6 +40,14 @@ func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
 	if err != nil {
 		fmt.Fprintln(errw, err)
 		return ExitRejected
+	}
+	// Honour the configured restart interval (idle config knob) when
+	// registering the scheduled task.
+	if ts, ok := s.(*sched.Task); ok {
+		dir, _ := stateDir(cfg)
+		if cf, _ := awayconfig.Load(dir); cf != nil && cf.Task.RestartEveryMinutes > 0 {
+			ts.RepeatInterval = time.Duration(cf.Task.RestartEveryMinutes) * time.Minute
+		}
 	}
 	if err := s.Enable(); err != nil {
 		if !sched.IsAccessDenied(err) {

@@ -243,6 +243,12 @@ type Options struct {
 	// runOne must not acquire it again. The supervisor loop leaves it
 	// false and takes the lock per run.
 	HoldsFolderLock bool
+	// HangAround, when true, keeps the supervisor alive when the queue
+	// drains: instead of exiting it waits RestartEvery and re-checks.
+	// False (or RestartEvery <= 0) exits on an empty queue as before.
+	HangAround bool
+	// RestartEvery is the wait between re-checks while hanging around.
+	RestartEvery time.Duration
 	// Warn prints one user-facing warning (the --wait path of `away
 	// run`); nil = away.log only. Used for run-log failures, which
 	// never fail the run.
@@ -388,6 +394,14 @@ func Run(ctx context.Context, opts Options) error {
 			}
 			pick = pickable(jobs)
 			if len(pick) == 0 {
+				if opts.HangAround && opts.RestartEvery > 0 {
+					// Hang around: stay alive and re-check after the
+					// configured interval instead of exiting.
+					if err := waitCtx(ctx, opts.RestartEvery); err != nil {
+						return err
+					}
+					continue
+				}
 				return nil // queue empty: the supervisor exits (spec §6.2)
 			}
 		}

@@ -1,8 +1,10 @@
 // away config (TASK-333, openspec away-config): dump and manage the
-// tier-1 tool search lists in <state dir>/config.json. No-arg dumps the
-// effective config (writing the seeded defaults first when the file is
-// missing) and prints it; get prints one tool's effective list; set
-// replaces a list, or appends with a +path value. Unknown keys and
+// behaviour knobs and tier-1 tool search lists in <state dir>/config.toml.
+// No-arg dumps the effective config (writing the seeded defaults first
+// when the file is missing) and prints it as TOML; get prints one key's
+// effective value; set stores a tool list (replacing, or appending with a
+// +path value) or one of the behaviour keys (idle.idle_only,
+// idle.hang_around, task.restart_every_minutes). Unknown keys and
 // malformed invocations are usage errors (exit 2); an unusable config
 // file is exit 1 here and is never reset.
 package cli
@@ -11,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"away/internal/args"
@@ -19,21 +22,34 @@ import (
 	"away/internal/log"
 )
 
-const configUsage = "away config [get <key> | set <key> <path> | set <key> +<path>]"
+const configUsage = "away config [get <key> | set <key> <value> | set tools.<tool> +<path>]"
 
-// configKeys are the accepted key spellings, tools.<name> for each tool.
+// Behavior key spellings, separate from the per-tool list keys.
+const (
+	keyIdleOnly     = "idle.idle_only"
+	keyHangAround   = "idle.hang_around"
+	keyRestartEvery = "task.restart_every_minutes"
+)
+
+// configKeys are the accepted key spellings: every tools.<name> list key
+// plus the behaviour keys.
 var configKeys = func() []string {
-	keys := make([]string, 0, len(awayconfig.Tools))
+	keys := make([]string, 0, len(awayconfig.Tools)+3)
 	for _, t := range awayconfig.Tools {
 		keys = append(keys, "tools."+t)
 	}
+	keys = append(keys, keyIdleOnly, keyHangAround, keyRestartEvery)
 	return keys
 }()
 
 func configKeyTool(key string) (string, bool) {
+	if !strings.HasPrefix(key, "tools.") {
+		return "", false
+	}
+	tool := strings.TrimPrefix(key, "tools.")
 	for _, t := range awayconfig.Tools {
-		if key == "tools."+t {
-			return t, true
+		if tool == t {
+			return tool, true
 		}
 	}
 	return "", false
@@ -50,6 +66,13 @@ func loadToolConfig(cfg Config) map[string][]string {
 	return awayconfig.Resolution(dir, func(err error) {
 		log.New(dir).Log("config_unusable", "", job.KV{Key: "reason", Value: err.Error()})
 	})
+}
+
+func truthy(b *bool, def bool) bool {
+	if b == nil {
+		return def
+	}
+	return *b
 }
 
 func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
@@ -96,10 +119,7 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		if len(res.Args) != 2 {
 			return usageErr()
 		}
-		tool, ok := configKeyTool(res.Args[1])
-		if !ok {
-			return usageErr()
-		}
+		key := res.Args[1]
 		f, err := awayconfig.Load(dir)
 		if err != nil {
 			fmt.Fprintf(errw, "away config: %v\n", err)
@@ -108,22 +128,27 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		if f == nil {
 			f = awayconfig.Defaults(nil)
 		}
-		printConfigList(out, f.Effective(nil).ToolList(tool))
+		eff := f.Effective(nil)
+		if tool, ok := configKeyTool(key); ok {
+			printConfigList(out, eff.ToolList(tool))
+			return ExitOK
+		}
+		switch key {
+		case keyIdleOnly:
+			fmt.Fprintln(out, truthy(eff.Idle.IdleOnly, true))
+		case keyHangAround:
+			fmt.Fprintln(out, truthy(eff.Idle.HangAround, false))
+		case keyRestartEvery:
+			fmt.Fprintln(out, eff.Task.RestartEveryMinutes)
+		default:
+			return usageErr()
+		}
 		return ExitOK
 	case "set":
 		if len(res.Args) != 3 {
 			return usageErr()
 		}
-		tool, ok := configKeyTool(res.Args[1])
-		if !ok {
-			return usageErr()
-		}
-		value := res.Args[2]
-		appendMode := strings.HasPrefix(value, "+")
-		path := strings.TrimPrefix(value, "+")
-		if path == "" {
-			return usageErr()
-		}
+		key, value := res.Args[1], res.Args[2]
 		f, err := awayconfig.Load(dir)
 		if err != nil {
 			fmt.Fprintf(errw, "away config: %v\n", err)
@@ -132,17 +157,64 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		if f == nil {
 			f = awayconfig.Defaults(nil)
 		}
-		if appendMode {
-			f.Tools[tool] = append(f.Tools[tool], path)
-		} else {
-			f.Tools[tool] = []string{path}
+		if tool, ok := configKeyTool(key); ok {
+			if value == "+" {
+				return usageErr()
+			}
+			appendMode := strings.HasPrefix(value, "+")
+			path := strings.TrimPrefix(value, "+")
+			if path == "" {
+				return usageErr()
+			}
+			if appendMode {
+				f.Tools[tool] = append(f.Tools[tool], path)
+			} else {
+				f.Tools[tool] = []string{path}
+			}
+			if err := awayconfig.Write(dir, f); err != nil {
+				fmt.Fprintf(errw, "away config: %v\n", err)
+				return ExitRejected
+			}
+			printConfigList(out, f.Tools[tool])
+			return ExitOK
 		}
-		if err := awayconfig.Write(dir, f); err != nil {
-			fmt.Fprintf(errw, "away config: %v\n", err)
-			return ExitRejected
+		switch key {
+		case keyIdleOnly, keyHangAround:
+			var b bool
+			switch value {
+			case "true":
+				b = true
+			case "false":
+				b = false
+			default:
+				return usageErr()
+			}
+			if key == keyIdleOnly {
+				f.Idle.IdleOnly = &b
+			} else {
+				f.Idle.HangAround = &b
+			}
+			if err := awayconfig.Write(dir, f); err != nil {
+				fmt.Fprintf(errw, "away config: %v\n", err)
+				return ExitRejected
+			}
+			fmt.Fprintln(out, b)
+			return ExitOK
+		case keyRestartEvery:
+			n, perr := strconv.Atoi(value)
+			if perr != nil || n <= 0 {
+				return usageErr()
+			}
+			f.Task.RestartEveryMinutes = n
+			if err := awayconfig.Write(dir, f); err != nil {
+				fmt.Fprintf(errw, "away config: %v\n", err)
+				return ExitRejected
+			}
+			fmt.Fprintln(out, n)
+			return ExitOK
+		default:
+			return usageErr()
 		}
-		printConfigList(out, f.Tools[tool])
-		return ExitOK
 	}
 	return usageErr()
 }

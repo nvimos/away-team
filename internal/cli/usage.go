@@ -85,21 +85,30 @@ prints "no jobs in this folder" (exit 0).
 away config get tools.sh
 away config set tools.sh <path>
 away config set tools.sh +<path>
+away config get idle.idle_only
+away config set idle.idle_only false
+away config set idle.hang_around true
+away config set task.restart_every_minutes 30
 
-Manages the tool search lists in <state dir>/config.json (schema 1):
-one list per tool — tools.sh, tools.make, tools.pwsh,
-tools.powershell, tools.cmd. Entries are executable paths or
-directories, stored verbatim (%VAR% expands at lookup time). Search
-order per tool: this config list, then PATH, then the built-in known
-locations; first existing executable wins.
+Manages <state dir>/config.toml (schema 1): one tool search list per
+tool — tools.sh, tools.make, tools.pwsh, tools.powershell, tools.cmd —
+and the behaviour knobs:
+  idle.idle_only             true: run only while the machine is idle
+  idle.hang_around           true: keep tick-all alive between passes
+  task.restart_every_minutes repeat interval of the scheduled task
+Entries are executable paths or directories, stored verbatim (%VAR%
+expands at lookup time). Search order per tool: this config list,
+then PATH, then the built-in known locations; first existing
+executable wins.
 
 Bare away config writes the file seeded with the built-in defaults
-when it is missing, then prints the effective config JSON. get prints
-one tool's effective list. set replaces the list with one path; a
-+path value appends. Output is exactly what was stored. Unknown keys
-and malformed invocations exit 2. A corrupt config file exits 1 here
-and is never reset; every other command then falls back to PATH +
-built-ins and logs config_unusable once.
+when it is missing, then prints the effective config TOML. get prints
+one key's effective value. set stores one value; set tools.<tool>
+replaces the list with one path, a +path value appends. Output is
+what was stored. Unknown keys and malformed invocations exit 2. A
+corrupt config file exits 1 here and is never reset; every other
+command then falls back to PATH + built-ins and logs config_unusable
+once.
 `,
 	"completion": `away completion [bash|zsh|pwsh] [-i] [-y]
 

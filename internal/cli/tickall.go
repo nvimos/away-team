@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	awayconfig "away/internal/config"
 	"away/internal/idle"
 	"away/internal/job"
 	"away/internal/log"
@@ -89,7 +90,28 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	defer func() { _ = lk.Release() }()
 
 	logger := log.New(dir)
+	// Config knobs (idle-only mode, hang-around, restart interval).
+	// A missing/unusable config falls back to the built-in defaults.
+	cfgFile, _ := awayconfig.Load(dir)
+	idleOnly := true
+	hangAround := false
+	restartEvery := time.Duration(awayconfig.DefaultRestartEveryMinutes) * time.Minute
+	if cfgFile != nil {
+		if cfgFile.Idle.IdleOnly != nil {
+			idleOnly = *cfgFile.Idle.IdleOnly
+		}
+		if cfgFile.Idle.HangAround != nil {
+			hangAround = *cfgFile.Idle.HangAround
+		}
+		if cfgFile.Task.RestartEveryMinutes > 0 {
+			restartEvery = time.Duration(cfgFile.Task.RestartEveryMinutes) * time.Minute
+		}
+	}
 	idleSrc := idleSource()
+	if !idleOnly {
+		// Disable idle-only mode: run regardless of input activity.
+		idleSrc = tick.FakeIdleSource{}
+	}
 	pwSrc := powerSource()
 	// Loud, once per start: which gate implementations are wired —
 	// away.log must never be ambivalent about gating. Modes are
@@ -106,12 +128,14 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 		ver = VersionFallback
 	}
 	opts := tick.Options{
-		Store:      st,
-		Log:        logger,
-		Idle:       idleSrc,
-		Power:      pwSrc,
-		Away:       ver,
-		ToolConfig: cfg.toolConfig,
+		Store:        st,
+		Log:          logger,
+		Idle:         idleSrc,
+		Power:        pwSrc,
+		Away:         ver,
+		ToolConfig:   cfg.toolConfig,
+		HangAround:   hangAround,
+		RestartEvery: restartEvery,
 	}
 	if reg != nil {
 		// Registry tracks the job this supervisor is running, so

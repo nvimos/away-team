@@ -1,6 +1,6 @@
 // Tests for `away config` (TASK-333): seeded defaults, get/set grammar
 // and exit codes, corrupt-file behaviour (exit 1 here, config_unusable
-// elsewhere), and completion candidates.
+// elsewhere), behaviour knobs, and completion candidates.
 package cli
 
 import (
@@ -23,7 +23,7 @@ func TestConfigDumpSeedsDefaults(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("dump code %d err %q", code, errw)
 	}
-	data, err := os.ReadFile(filepath.Join(state, "config.json"))
+	data, err := os.ReadFile(filepath.Join(state, "config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,17 +31,22 @@ func TestConfigDumpSeedsDefaults(t *testing.T) {
 		t.Fatalf("printed dump != written file:\n%q\nvs\n%q", out, data)
 	}
 	for _, tool := range awayconfig.Tools {
-		if !strings.Contains(out, `"`+tool+`"`) {
+		if !strings.Contains(out, tool+" = [") {
 			t.Fatalf("dump missing tool %q:\n%s", tool, out)
 		}
 	}
-	if !strings.Contains(out, `"schema_version": 1`) {
+	if !strings.Contains(out, "schema_version = 1") {
 		t.Fatalf("dump missing schema_version:\n%s", out)
 	}
+	for _, want := range []string{"idle_only = true", "hang_around = false", "restart_every_minutes = 15"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("dump missing %q:\n%s", want, out)
+		}
+	}
 	// Second run prints without rewriting (bytes and mtime stable).
-	before, _ := os.Stat(filepath.Join(state, "config.json"))
+	before, _ := os.Stat(filepath.Join(state, "config.toml"))
 	code, out2, _ := configCall(t, state)
-	after, _ := os.Stat(filepath.Join(state, "config.json"))
+	after, _ := os.Stat(filepath.Join(state, "config.toml"))
 	if code != ExitOK || out2 != out {
 		t.Fatalf("second dump code %d, same=%v", code, out2 == out)
 	}
@@ -57,7 +62,7 @@ func TestConfigGetSet(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("get code %d err %q", code, errw)
 	}
-	if _, err := os.Stat(filepath.Join(state, "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(state, "config.toml")); !os.IsNotExist(err) {
 		t.Fatalf("get created the file (err %v)", err)
 	}
 	if !strings.HasPrefix(strings.TrimSpace(out), "[") {
@@ -77,9 +82,45 @@ func TestConfigGetSet(t *testing.T) {
 		t.Fatalf("get after sets: code %d out %q", code, out)
 	}
 	// Stored verbatim, %VAR% unexpanded in the file.
-	data, _ := os.ReadFile(filepath.Join(state, "config.json"))
+	data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
 	if !strings.Contains(string(data), `%ProgramFiles%`) {
 		t.Fatalf("file lost verbatim %%VAR%% entry:\n%s", data)
+	}
+}
+
+func TestConfigBehaviorKnobs(t *testing.T) {
+	state := t.TempDir()
+	for _, tc := range []struct{ key, val, want string }{
+		{"idle.idle_only", "false", "false"},
+		{"idle.hang_around", "true", "true"},
+		{"task.restart_every_minutes", "30", "30"},
+	} {
+		code, out, errw := configCall(t, state, "set", tc.key, tc.val)
+		if code != ExitOK || strings.TrimSpace(out) != tc.want {
+			t.Fatalf("set %s %s: code %d out %q err %q", tc.key, tc.val, code, out, errw)
+		}
+		code, out, errw = configCall(t, state, "get", tc.key)
+		if code != ExitOK || strings.TrimSpace(out) != tc.want {
+			t.Fatalf("get %s: code %d out %q err %q", tc.key, code, out, errw)
+		}
+	}
+	data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
+	for _, want := range []string{"idle_only = false", "hang_around = true", "restart_every_minutes = 30"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("config.toml missing %q:\n%s", want, data)
+		}
+	}
+	// Defaults when the file is absent.
+	empty := t.TempDir()
+	for key, want := range map[string]string{
+		"idle.idle_only":             "true",
+		"idle.hang_around":           "false",
+		"task.restart_every_minutes": "15",
+	} {
+		code, out, _ := configCall(t, empty, "get", key)
+		if code != ExitOK || strings.TrimSpace(out) != want {
+			t.Fatalf("default get %s = %q (code %d), want %q", key, out, code, want)
+		}
 	}
 }
 
@@ -90,10 +131,14 @@ func TestConfigUsageErrors(t *testing.T) {
 		{"get", "tools.sh", "extra"},
 		{"get", "sh"},
 		{"get", "tools.nope"},
+		{"get", "idle.nope"},
 		{"set", "tools.sh"},
 		{"set", "tools.sh", "+"},
 		{"set", "tools.sh", `C:\x`, "extra"},
 		{"set", "bogus", `C:\x`},
+		{"set", "idle.idle_only", "maybe"},
+		{"set", "task.restart_every_minutes", "0"},
+		{"set", "task.restart_every_minutes", "abc"},
 		{"frobnicate"},
 		{"--wat"},
 	}
@@ -103,18 +148,18 @@ func TestConfigUsageErrors(t *testing.T) {
 			t.Errorf("config %v: code %d, want 2 (err %q)", args, code, errw)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(state, "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(state, "config.toml")); !os.IsNotExist(err) {
 		t.Fatalf("usage errors created a file (err %v)", err)
 	}
 }
 
 func TestConfigCorruptExits1AndListLogs(t *testing.T) {
 	state := t.TempDir()
-	bad := `{"schema_version": 9, "tools": {}}`
+	bad := "schema_version = 9\n"
 	if err := os.MkdirAll(state, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(state, "config.json"), []byte(bad), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(state, "config.toml"), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{}, {"get", "tools.sh"}, {"set", "tools.sh", `C:\x`}} {
@@ -123,7 +168,7 @@ func TestConfigCorruptExits1AndListLogs(t *testing.T) {
 			t.Errorf("config %v on corrupt file: code %d, want 1 (err %q)", args, code, errw)
 		}
 	}
-	data, _ := os.ReadFile(filepath.Join(state, "config.json"))
+	data, _ := os.ReadFile(filepath.Join(state, "config.toml"))
 	if string(data) != bad {
 		t.Fatalf("corrupt file was reset/rewritten: %s", data)
 	}
@@ -152,9 +197,9 @@ func TestConfigHelpAndCompletion(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "away config") {
 		t.Fatalf("-hhh missing config: code %d", code)
 	}
-	// Completion: get/set and the tool keys are candidates.
+	// Completion: get/set and the key names are candidates.
 	_, out, _ = logsCall(t, state, "__complete", "config", "")
-	for _, want := range []string{"get", "set", "tools.sh", "tools.cmd"} {
+	for _, want := range []string{"get", "set", "tools.sh", "tools.cmd", "idle.idle_only", "idle.hang_around", "task.restart_every_minutes"} {
 		found := false
 		for _, line := range strings.Split(out, "\n") {
 			if line == want {

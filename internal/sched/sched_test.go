@@ -254,17 +254,33 @@ func TestDisableWithoutTaskErrors(t *testing.T) {
 func TestRegisterScriptSetsWakeToRun(t *testing.T) {
 	// F5: the register script sets WakeToRun explicitly (true at
 	// creation, or the carried-over user value on re-register).
-	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true)
+	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
 	if !strings.Contains(on, "-WakeToRun -MultipleInstances") {
 		t.Errorf("register script (wake=true) lacks bare -WakeToRun:\n%s", on)
 	}
-	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false)
+	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false, 15)
 	if !strings.Contains(off, "-WakeToRun:$false") {
 		t.Errorf("register script (wake=false) lacks -WakeToRun:$false:\n%s", off)
 	}
 	// The wake-read script reads Settings.WakeToRun.
 	if s := buildWakeReadScript("away-tick-alice"); !strings.Contains(s, "Settings.WakeToRun") {
 		t.Errorf("wake-read script lacks Settings.WakeToRun:\n%s", s)
+	}
+}
+
+func TestRepeatIntervalScript(t *testing.T) {
+	if m := (&Task{}).repeatMinutes(); m != 15 {
+		t.Fatalf("default repeatMinutes = %d, want 15", m)
+	}
+	if m := (&Task{RepeatInterval: 30 * time.Minute}).repeatMinutes(); m != 30 {
+		t.Fatalf("custom repeatMinutes = %d, want 30", m)
+	}
+	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 30)
+	if !strings.Contains(s, "-RepetitionInterval (New-TimeSpan -Minutes 30)") {
+		t.Fatalf("register script lacks 30-minute repeat:\n%s", s)
+	}
+	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 0); !strings.Contains(d, "-Minutes 15)") {
+		t.Fatalf("zero minutes did not default to 15:\n%s", d)
 	}
 }
 
@@ -300,7 +316,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true)
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {

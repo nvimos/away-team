@@ -161,8 +161,8 @@ var helpSections = []helpSection{
             is set the first time and kept as you left it after that.
   disable   the task stays registered; enable turns it on again
   tick-all  works through the queue, then exits
-  config    tool locations in <state dir>/config.json; bare dumps the
-            effective config, get/set manage the per-tool lists
+  config    tool locations and idle/task knobs in <state dir>/config.toml;
+            bare dumps the effective config, get/set manage its keys
 `,
 	},
 	{
