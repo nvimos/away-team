@@ -43,6 +43,7 @@ func testHeader() Header {
 // TestGolden freezes the on-disk format: two "#" JSON lines around the
 // raw body, with the exact field order of Header and Outcome.
 func TestGolden(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -132,6 +133,7 @@ func TestHeaderOmitsUnresolvedTools(t *testing.T) {
 // written with the old "path" field resolves via the logs path and
 // streams byte-for-byte unchanged (nothing parses the field back).
 func TestOldFormatLogStillStreams(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	rel := "logs/98abb4/20261213T114808.455Z.log"
 	abs := filepath.Join(state, filepath.FromSlash(rel))
@@ -171,6 +173,7 @@ func TestOldFormatLogStillStreams(t *testing.T) {
 // TestGoldenKilledBy pins the killed_by field (battery stops record their
 // real cause) and the zero-value shape of an unstarted run.
 func TestGoldenKilledBy(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -192,6 +195,7 @@ func TestGoldenKilledBy(t *testing.T) {
 // the last TailBytes of the discarded overflow are kept so the end of a
 // noisy run is never lost.
 func TestCut(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
 	w, rel, err := Start(state, testHeader(), opts)
@@ -227,6 +231,7 @@ func TestCut(t *testing.T) {
 
 // TestCutNothingLost: an overflow that fits in the tail is not a cut.
 func TestCutNothingLost(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
 	w, rel, err := Start(state, testHeader(), opts)
@@ -250,6 +255,7 @@ func TestCutNothingLost(t *testing.T) {
 // TestCollision injects a frozen clock: the second file in the same
 // millisecond gets the -2 suffix.
 func TestCollision(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	now := func() time.Time { return testStart }
 	w1, rel1, err := Start(state, testHeader(), StartOpts{Now: now})
@@ -273,6 +279,7 @@ func TestCollision(t *testing.T) {
 // TestRetention deletes the oldest by name past the cap, never the file
 // just created.
 func TestRetention(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "98abb4")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -312,6 +319,7 @@ func TestRetention(t *testing.T) {
 // it sorts oldest (a collision suffix can sort before an older-looking
 // name); the next-oldest file pays the cap instead.
 func TestRetentionNeverNewest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	names := []string{"20261213T000001.000Z.log", "20261213T000002.000Z.log"}
 	for _, n := range names {
@@ -340,6 +348,7 @@ func TestRetentionNeverNewest(t *testing.T) {
 // leaves foreign files and non-regular entries alone, and reports one line
 // per job that lost files.
 func TestPrune(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	mk := func(job string, names ...string) {
 		t.Helper()
@@ -391,6 +400,7 @@ func TestPrune(t *testing.T) {
 
 // TestPruneKeepZero deletes everything matching the pattern.
 func TestPruneKeepZero(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "ddddddd")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -413,6 +423,7 @@ func TestPruneKeepZero(t *testing.T) {
 
 // TestPruneAbsentState is a no-op on a fresh state dir and creates nothing.
 func TestPruneAbsentState(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	report, err := Prune(state, 5)
 	if err != nil || report != nil {
@@ -426,6 +437,7 @@ func TestPruneAbsentState(t *testing.T) {
 // TestResolveRejectsOutside proves the stored path cannot escape
 // <state>/logs.
 func TestResolveRejectsOutside(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	for _, rel := range []string{
 		"jobs.json", "../jobs.json", "logs/../../etc/passwd", "logs/../away.log",
@@ -454,6 +466,7 @@ func TestResolveRejectsOutside(t *testing.T) {
 // backing file is removed, Write still reports success and Finish reports
 // (but does not panic on) the deferred error.
 func TestWriteNeverFails(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -476,6 +489,7 @@ func TestWriteNeverFails(t *testing.T) {
 // their header line (Go marshals map keys sorted), so the golden format is
 // stable regardless of var insertion order.
 func TestVarsOrderIsDeterministic(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	h1 := testHeader()
 	h1.Vars = map[string]string{"b": "2", "a": "1"}
@@ -505,6 +519,7 @@ func TestVarsOrderIsDeterministic(t *testing.T) {
 // discarded chunk must count toward bytes_cut (the cut line and the
 // footer), not just the one crossing the cap.
 func TestCutMultiChunk(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := StartOpts{Now: func() time.Time { return testStart }, MaxBytes: 16, TailBytes: 8}
 	w, rel, err := Start(state, testHeader(), opts)
@@ -538,6 +553,7 @@ func TestCutMultiChunk(t *testing.T) {
 // TestWriteAfterFinishDropped: a late Write (the post-WaitDelay exec copy
 // goroutine) must be dropped, not appended after the footer.
 func TestWriteAfterFinishDropped(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -561,6 +577,7 @@ func TestWriteAfterFinishDropped(t *testing.T) {
 // TestPruneSkipsInUse proves an open log (a live run on Windows) is
 // reported as skipped, not silently ignored and not an error.
 func TestPruneSkipsInUse(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "eeeeeee")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -601,6 +618,7 @@ func TestPruneSkipsInUse(t *testing.T) {
 
 // TestPruneGuards: internal API guards for the values the CLI validates.
 func TestPruneGuards(t *testing.T) {
+	t.Parallel()
 	if _, err := Prune("", 1); err == nil {
 		t.Fatal("empty state dir must error")
 	}
@@ -614,6 +632,7 @@ func TestPruneGuards(t *testing.T) {
 // collision suffix is numeric age order (base, then -02, then -10), so
 // keep=1 keeps -10 — plain string order would keep the base file.
 func TestPruneSameMillisecondKeepsNewestSuffix(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "98abb4")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -650,6 +669,7 @@ func TestPruneSameMillisecondKeepsNewestSuffix(t *testing.T) {
 // TestResolveRejectsJunctionJobDir proves a junction planted at
 // logs/<job> is not followed (Windows only: mklink /J).
 func TestResolveRejectsJunctionJobDir(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "windows" {
 		t.Skip("junctions are a Windows facility")
 	}
@@ -672,6 +692,7 @@ func TestResolveRejectsJunctionJobDir(t *testing.T) {
 // must not leave the log footerless — the footer is still attempted,
 // and Finish reports the earlier error.
 func TestFinishAttemptsFooterAfterWriteError(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -693,6 +714,7 @@ func TestFinishAttemptsFooterAfterWriteError(t *testing.T) {
 // still returns a usable writer, and Finish reports the failure after
 // writing the footer.
 func TestStartRetentionFailureSurfacesAtFinish(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "98abb4")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -739,6 +761,7 @@ func TestStartRetentionFailureSurfacesAtFinish(t *testing.T) {
 // than the unsuffixed file of the same millisecond), sizes from
 // disk, and foreign/link entries skipped.
 func TestListJobNewestFirst(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	dir := filepath.Join(state, "logs", "98abb4")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -793,6 +816,7 @@ func TestListJobNewestFirst(t *testing.T) {
 // newest-first, loose files under logs/ and foreign-only or empty
 // job dirs omitted.
 func TestListAll(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	write := func(job, name, body string) {
 		t.Helper()
@@ -838,6 +862,7 @@ func TestListAll(t *testing.T) {
 // TestListAbsentAndGuards: an absent logs dir lists empty and
 // creates nothing; the guards mirror Prune's.
 func TestListAbsentAndGuards(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	groups, err := List(state)
 	if err != nil || len(groups) != 0 {
@@ -869,6 +894,7 @@ func TestListAbsentAndGuards(t *testing.T) {
 // `aborted: <cause>` body line before `--- end ---` with the footer
 // JSON (still the last line) carrying "aborted".
 func TestBufferedWriteFlushAndAbortedFooter(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
@@ -916,6 +942,7 @@ func TestBufferedWriteFlushAndAbortedFooter(t *testing.T) {
 // process exit. The abandoned path uses a fresh handle and returns
 // promptly while mu is still held.
 func TestFinishAbandonedBoundsShutdown(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	w, rel, err := Start(state, testHeader(), StartOpts{Now: func() time.Time { return testStart }})
 	if err != nil {
