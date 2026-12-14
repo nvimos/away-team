@@ -14,9 +14,11 @@ owned paths are free of uncommitted work in `main` — see the handoff protocol 
 
 ## 1. Claims
 
-One lane per stream, one worktree per lane (`../nvimos-away-team-<stream>`), branch
-`PR-<stream>` from local `main`. No two lanes claim the same path. Builders edit only their
-paths; tests for another lane's package go in the builder's own `_test.go` or via the PM.
+One lane per stream, one worktree per lane. Since 2026-12-14 worktrees live under
+`../nvimos-away-team.ws/<stream>` (sibling folder with `.ws` suffix); older worktrees
+stay in place. Branch `PR-<stream>` from local `main`. No two lanes claim the same path.
+Builders edit only their paths; tests for another lane's package go in the builder's own
+`_test.go` or via the PM.
 
 | Lane | Branch | Owned paths | State |
 |---|---|---|---|
@@ -50,9 +52,9 @@ PM only. Tag `pre-join-<lane>` before any rebase. A merged tip must build and pa
 
 ### Working rules (2026-12-14, after the shared-tree incident)
 
-- Edits go in a lane worktree, not the `main` checkout. If a lane must touch
-  `main`, it writes its §5 row first (lane, branch, owned paths) and updates
-  it when the paths are released.
+- Edits go in a lane worktree under `../nvimos-away-team.ws/<lane>`, not the
+  `main` checkout. If a lane must touch `main`, it writes its §5 row first
+  (lane, branch, owned paths) and updates it when the paths are released.
 - `git stash` is shared, dangerous state: never stash or pop another session's
   WIP; verify on a clean worktree instead. A stash is only created with the
   session and date in its message and a `progress.md` §4 row in the same turn.
@@ -94,6 +96,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | config-toml (main WIP) | `d0295ae` | **committed** 2026-12-14 by the owner-config session: TOML config + idle_only/hang_around/task.restart_every_minutes. `go vet ./...` + `go test ./...` green on main. Paths released. | `go.mod`, `go.sum`, `away-spec.md`, `internal/config/*`, `internal/cli/{config,config_test,help,sched,tickall,usage}.go`, `internal/sched/*`, `internal/tick/{tick,hang_test}.go` (all clean in main) |
 | resumable-agent parameters | merged into main (was `PR-resume-params` at `5082db2`) | **merged** — review `subq-savant-1.4-free` VERDICT merge (9 minors deferred); verifier `hy4-flash` PASS 4/4 (muse-ember failed upstream). Tests/vet paused by Project Director; `make install` held | paths clean in main; worktree/branch removed |
 | PR-resume-minors (9 review minors) | merged into main as `754880f` (was `6fb746a`) | **merged** — all 9 minors fixed; go build ok, gofmt clean, no tests/vet per Director pause; worktree/branch removed | paths clean in main |
+| PR-config-help (TASK-336) | `PR-config-help` (worktree `../nvimos-away-team.ws/config-help`, from `8c3be99`) | **building** — `opencode-go/beam-contributor` subagent spawning, prompt `.prompts/2026-12-14-2035-builder-beam-config-help.md`; no tests/vet per Director pause | `internal/cli/{config,config_test,usage,help,completion,completion_test}*.go`, `away-spec.md`, `help-layout.md` — worktree only; main checkout untouched |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
