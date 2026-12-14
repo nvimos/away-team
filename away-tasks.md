@@ -145,6 +145,12 @@ deletes or rewrites other boxes.
   Owner decision 2026-12-13 (D55): `away stop` takes a job `<id>` and
   signals only that job's process; `terminate` takes no id and signals
   everything. Recorded in the proposal; spec §3 amended at implementation.
+  > QUESTION FOR OWNER: claim still live? Checked 2026-12-14: no
+  > PR-terminate branch, worktree, sibling lane dir, or commits found
+  > anywhere; the CLAIMED note is from 2026-12-13. If the claim was
+  > released, say so and a resume agent can implement it per the
+  > proposal (D55 scope already ruled); if it is still held elsewhere,
+  > name the lane/branch. Skipped meanwhile per the CLAIMED note.
 - [x] Stacked help, TASK-328 (openspec:
       nvimos-meta/openspec/changes/away-stacked-help). Built, uncommitted.
   Done when: committed on a PR- branch, cross-model review and separate
