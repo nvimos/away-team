@@ -3,15 +3,30 @@
 Rules for any agent session working in this repo. Read `progress.md` (§3 decision
 ledger is the single source of truth) and `away-spec.md` before doing anything.
 
+## Naming the user (OP, 2026-12-14)
+
+- Never call the user "owner" in replies or new text; call the user "OP"
+  (original poster) or "PC" (player character).
+- Existing recorded decisions that already say "(owner, <date>)" stay as
+  written; new decisions are recorded as "(OP, <date>)".
+
 ## Roles
 
 - One PM (the main Vibe session) owns merges, the decision ledger, spec amendments,
   and the delegation log. Everything the owner asks for is delegated to an agent;
   the PM verifies, merges, and records.
 - Max 4 concurrent agent slots, role-agnostic (build / review / spike). The PM
-  occupies none. Spawning is via `vibe -p` (set `VIBE_CWD`, there is NO `--cwd`
-  flag) or `opencode run -m <provider>/<model>` (model ref needs the provider
-  prefix, e.g. `opencode/muse-ember-1.1-free`).
+  occupies none. Spawning is via `opencode run -m opencode-go/<model>` only:
+  use the paid OpenCode Go models; do not call other providers directly
+  (`deepseek/*`, `google/*`, `xai/*`, `github-copilot/*`) and do not use the
+  free-tier `opencode/*` models (OP, 2026-12-14, D58). The old `vibe -p`
+  route stays only as history (Vibe is quota-dead; `VIBE_CWD`, there is NO
+  `--cwd` flag).
+- Role choice follows the strengths notes in `roster.md` (sourced from
+  `~/Notez26/roster-free.strengths.txt`): only strong builders build; do not
+  hand all review/second-opinion/reflection work to one model or family —
+  rotate among capable models with some randomness until refined (OP,
+  2026-12-14, D58).
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
 - **Prompt archive rule (owner, 2026-12-13):** every agent's task prompt is kept

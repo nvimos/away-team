@@ -10,14 +10,16 @@ Status: design agreed in discussion, not yet implemented.
 
 ---
 
-## Roster (ops, owner, 2026-12-14)
+## Roster (ops, OP, 2026-12-14)
 
 The agent roster is the ops record of which agents exist, which are in use, and how they perform. Source of truth: the away repo's `roster.md`.
 
 - `roster.md` is plain bullet lists, one dated entry per fact; the former table form was dropped.
-- Per-model capability notes live in the section for that model (Available, Suspended, Poor work, Quota incidents, Evaluation notes).
+- Per-model capability notes live in the section for that model (Available, Suspended, Poor work, Quota incidents, Evaluation notes); notes are sourced from `~/Notez26/roster-free.strengths.txt`, with the `-free` suffix treated as a tier label, not a capability.
 - A Transcript section is appended as a dated log of suspend/resume/ok/test events (mirrored in `roster-events.tsv`).
-- An agent out of credits, tokens or quota comes off the active roster at once (Suspended section, reason + retry date). Do not spawn suspended agents.
+- Spawns use only `opencode-go/*` models (paid OpenCode Go subscription); other providers (`deepseek/*`, `google/*`, `xai/*`, `github-copilot/*`) and the free-tier `opencode/*` models are not used directly (OP, 2026-12-14, D58).
+- The strengths list guides role choice: only strong builders build; review/second-opinion/reflection work rotates among capable models rather than one model or family (some randomness until refined) (OP, 2026-12-14, D58).
+- Free-tier quota failures remain in the transcript as history; they no longer gate spawns.
 
 ---
 

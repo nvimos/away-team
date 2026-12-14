@@ -50,8 +50,8 @@ away-resume away-remaining: .SHELLFLAGS := -c
 # which agent does the work (away add away-resume agent=opencode)
 agent ?= opencode
 # model for opencode (away add away-resume model=<provider>/<model>)
-# model ?= opencode/muse-ember-1.1-free
-model ?= opencode/flint-v1.1-free
+# model ?= opencode-go/muse-ember-1.1-free
+model ?= opencode-go/muse-ember-1.1-free
 prompt = $$(cat away-prompt.md)
 
 cmd_opencode = opencode run -m "$(model)" "$(prompt)"
