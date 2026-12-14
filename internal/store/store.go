@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"away/internal/job"
@@ -159,6 +160,27 @@ func (s *Store) checkDir() error {
 }
 
 func (s *Store) jobsPath() string { return filepath.Join(s.Dir, "jobs.json") }
+
+// readFileRetry reads path, retrying briefly on a Windows sharing violation
+// (another process mid-rename). Load is lock-free by design, so a concurrent
+// Add's atomic rename can momentarily block the read.
+func readFileRetry(path string) ([]byte, error) {
+	for i := 0; i < 10; i++ {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			return data, nil
+		}
+		if os.IsNotExist(err) {
+			return nil, err
+		}
+		if pe, ok := err.(*os.PathError); ok && pe.Err == syscall.Errno(32) {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
 func (s *Store) bakPath() string  { return s.jobsPath() + ".bak" }
 func (s *Store) lockPathFor(name string) string {
 	return filepath.Join(s.Dir, name+".lock")
@@ -226,7 +248,7 @@ func (s *Store) load(alreadyLocked bool) ([]job.Job, error) {
 	if err := s.checkDir(); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(s.jobsPath())
+	data, err := readFileRetry(s.jobsPath())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []job.Job{}, nil
@@ -249,7 +271,7 @@ func (s *Store) load(alreadyLocked bool) ([]job.Job, error) {
 		}
 		defer func() { _ = lk.Release() }()
 		// Re-read fresh: another process may have fixed it meanwhile.
-		data, err = os.ReadFile(s.jobsPath())
+		data, err = readFileRetry(s.jobsPath())
 		if err != nil {
 			if os.IsNotExist(err) {
 				return []job.Job{}, nil
