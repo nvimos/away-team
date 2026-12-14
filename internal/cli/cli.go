@@ -6,14 +6,14 @@
 // is one of the known names; otherwise the whole invocation is treated as
 // `away add`. Exit codes: 0 success, 1 rejected/failed/no match, 2 usage
 // error, 3 timeout (including the interactive prompt and probe timeouts),
-// 130 interrupted.
+// 130 interrupted (Ctrl-C), 143 aborted by `away terminate`/`away stop`.
 //
 // Seams implemented by wave D (this package): tick-all runs the internal/tick
 // supervisor with the real store and runner (AWAY_FAKE_IDLE=1 selects the
 // always-idle fake, D32); enable/disable/status drive the scheduled task
-// through the Scheduler seam (internal/sched, D29). stop remains a wave E
-// seam: its routing entry exists and prints a clear "not implemented yet"
-// line with exit 2. Battery/sleep sections of status stay wave E TODOs.
+// through the Scheduler seam (internal/sched, D29). terminate/stop
+// (TASK-317) signal live away processes over the internal/terminate
+// registry. Battery/sleep sections of status stay wave E TODOs.
 package cli
 
 import (
@@ -38,13 +38,14 @@ const (
 	ExitUsage    = 2 // usage error, or a not-yet-implemented subcommand
 	ExitTimeout  = 3 // timeout: probe cap, interactive prompt timeout
 	ExitSignal   = 130
+	ExitAborted  = 143 // deliberate named-event abort (terminate/stop), TASK-317
 )
 
 // subcommands is the exact routing set from spec section 3.
 var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
-	"stop": true, "logs": true, "tick-all": true, "remove": true,
+	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
 	"run":        true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true,
@@ -56,7 +57,7 @@ var subcommands = map[string]bool{
 // the global synonyms at the end.
 var subcommandOrder = []string{
 	"add", "resume", "prune", "list", "status", "logs",
-	"run", "cancel", "remove", "stop", "enable", "disable",
+	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
 
@@ -223,9 +224,9 @@ func Main(cfg Config) int {
 	case "config":
 		return runConfig(cfg, out, errw, rest)
 	case "stop":
-		// Wave E seam: routing exists; the implementation does not.
-		fmt.Fprintf(errw, "away stop: not implemented yet (scheduled for a later wave)\n")
-		return ExitUsage
+		return runStop(cfg, out, errw, rest)
+	case "terminate":
+		return runTerminate(cfg, out, errw, rest)
 	}
 	// Unreachable: every subcommands[] entry is handled above.
 	fmt.Fprintf(errw, "away: unknown subcommand %q\n", cmd)

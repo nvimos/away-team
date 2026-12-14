@@ -52,7 +52,8 @@ Stack the h for more help: -hh, -hhh. One section: away schedule -h
 
 const helpExitCodes = `
 Exit codes: 0 success, 1 rejected/failed/no match, 2 usage error,
-3 timeout (probe, interactive prompt), 130 interrupted (Ctrl-C).
+3 timeout (probe, interactive prompt), 130 interrupted (Ctrl-C),
+143 aborted (away terminate / away stop).
 `
 
 // helpSections is the print order. Section names must not be prefixes
@@ -113,20 +114,29 @@ var helpSections = []helpSection{
 		name: "control", title: "Controlling runs", from: helpBasic,
 		basic: `  away run <id>                       run a job now
   away cancel <id>                    take a job off the schedule
+  away stop <id>                      stop the run of one job
+  away terminate                      stop every away process
 `,
 		cmds: `  away run <id> [--wait]          run a job now (no idle or battery gate)
   away cancel <id> | <dir> <target> | -i [-t <duration>]
   away remove [<state flags>]     (details: away remove --help)
-  away stop                       (not implemented yet)
+  away stop <id>                  stop the process running that job
+  away terminate                  stop every other away process
 `,
 		notes: `      run works in the background; --wait blocks until the run ends.
       cancel keeps the job in the list, remove deletes it.
+      stop and terminate ask gracefully; an aborted run stays
+      scheduled and its log ends with the abort cause.
 `,
 		full: `
   run      one run at a time per folder; a busy folder refuses
   cancel
     -i     pick the jobs from a list
     -t     how long -i waits for an answer, default 3 minutes
+  stop     needs a job id; signals only the process running that
+           job (supervisor or background/--wait run)
+  terminate  no id, ever: signals every other live away process
+           and prints "signaled: N" on stderr; exits 0 even at 0
 
 `,
 		detailed: []string{"remove"},

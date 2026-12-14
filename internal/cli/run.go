@@ -133,6 +133,17 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		fmt.Fprintf(out, "away run: %s started in background (pid %d); \"away list\" shows the outcome\n", j.ID, pid)
 		return ExitOK
 	}
+	// Stop watcher (TASK-317): the foreground (--wait / background
+	// child) run registers before the folder lock, with this job as
+	// its current job, so `away terminate` and `away stop <id>` can
+	// reach it. The short-lived background parent above never
+	// registers.
+	stopCtx, cleanupStop, reg := startStopWatcher(ctx, errw, dir, "run "+j.ID)
+	defer cleanupStop()
+	if reg != nil {
+		_ = reg.SetJob(j.ID)
+	}
+
 	// Per-project lock (owner, 2026-12-13): one run at a time per job
 	// folder; unrelated folders run concurrently. The tick supervisor
 	// takes the same lock for its pick (tick.runOne), so a scheduled
@@ -176,7 +187,11 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	if ver == "" {
 		ver = VersionFallback
 	}
-	ran, after, err := tick.RunOne(ctx, tick.Options{
+	var onRunJob func(string)
+	if reg != nil {
+		onRunJob = func(id string) { _ = reg.SetJob(id) }
+	}
+	ran, after, err := tick.RunOne(stopCtx, tick.Options{
 		Store: st,
 		Log:   log.New(dir),
 		Warn: func(msg string) {
@@ -185,7 +200,11 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		},
 		Away:       ver,
 		ToolConfig: cfg.toolConfig,
+		OnRunJob:   onRunJob,
 	}, j.ID)
+	if code := abortExitCode(stopCtx); code != -1 {
+		return code
+	}
 	if interrupted(ctx) {
 		return ExitSignal
 	}
