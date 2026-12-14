@@ -313,6 +313,12 @@ deletes or rewrites other boxes.
   rewritten, tests added; go build ok, tests/vet not run per pause. Follow-up:
   mirror §152 wording into nvimos-meta proposal; help.go mention optional.
 
+- [ ] One GUI-subsystem `away.exe`: fold `away-tick-hidden.exe` back in; build away as
+      `-H=windowsgui`, attach console/std handles for CLI use, stay windowless for
+      tick-all; test extensively. TASK-342.
+  Done when: single away.exe hides scheduled tick and all CLI stdin/stdout/stderr,
+      pipes/redirects, prompts, Ctrl-C, tests work; launcher removed; spec/tests updated.
+
 - [x] Redo hidden scheduled tick without VBScript: use PowerShell hidden launch or
       direct Go/Win32 syscalls (`CreateProcess` CREATE_NO_WINDOW / GUI-subsystem
       launcher); remove `away-tick-hidden.vbs`/wscript. TASK-341.
