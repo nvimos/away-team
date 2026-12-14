@@ -84,8 +84,8 @@ deletes or rewrites other boxes.
   holding lock; 30s stale reap. TestRunBackgroundConcurrentExactlyOne
   + claim unit tests; full go test ./... green (harness tripwire flake
   passed standalone).
-- [ ] Input-hook probe (W0 open items Q3-Q5): input-hook probe code in
-      tool/probe (legacy path), CHECKLISTS.md updated with results.
+- [ ] Input-hook probe (W0 open items Q3-Q5; TASK-337/TASK-338): input-hook probe code in
+      tool/probe, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
   > RULED (Project Director, 2026-12-14, audible-wizard round): build the
   > probe - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/probe is wanted

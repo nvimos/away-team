@@ -41,7 +41,7 @@ The agent roster is the ops record of which agents exist, which are in use, and 
 - Long paths WARN not reject.
 - Kill via Windows Job Object (`KILL_ON_JOB_CLOSE`, `TerminateJobObject`) as the primary (TASK-317), with a `taskkill /T /F` fallback verifying PID + creation time; on an abort the tree kill runs first and the 10 s fallback is not waited out; `killed_by` tracked in job record, never inferred from exit codes.
 - Commands added: `away stop <id>`, `away terminate`, `away logs`, `away list --json`; exit codes 0/1/2/3/130/143 (130 Ctrl-C, 143 the named-event abort path — D56, TASK-317).
-- UI jobs and low-level input hooks marked `v1.1, probe-gated`: built only after the input-hook probe proves injection works on a locked/idle desktop, else deferred; v1 uses `GetLastInputInfo` + 5-minute grace for CPU jobs.
+- UI jobs remain `v1.1, probe-gated`; low-level input hooks are implemented (TASK-338, see §7.3) with `GetLastInputInfo` fallback and remain subject to the §12 live probe checks; v1 uses `GetLastInputInfo` + 5-minute grace for CPU jobs.
 - Fixed stray `Batchy` references.
 
 ---
@@ -368,9 +368,9 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ## 12. Verification before relying on the design
 
-These must pass before the feature set is considered working. Items 1–3 and 6 are Project Director-gated probe checks: do not run them without the Project Director's go-ahead, since they launch processes, take over input, and use the Project Director's own keyboard and desktop.
+These must pass before the feature set is considered working. Items 1–3 and 6 are Project Director-gated probe checks: do not run them without the Project Director's go-ahead, since they launch processes, take over input, and use the Project Director's own keyboard and desktop. The interactive probe runner is `make test-interactive` (`tool/probe/interactive/run.ps1`): prints instructions, runs the hook logger for Q3/Q4/Q5, tests all AHK send modes and both baseline and installed Q5 runs, and reports results. Probe live checks are run on the machine by the Project Director; unit tests cover the decoders only.
 
-1. **Injected flag, keyboard (Project Director-gated probe).** A test AHK script sends a key with all send modes (SendInput, SendEvent, SendPlay, Send, SendRaw, SendText). away's keyboard hook (or a standalone logger built for the test) records the injected flag for each. Confirm which modes set `LLKHF_INJECTED` (0x10). This gates the v1.1 hook work.
+1. **Injected flag, keyboard (Project Director-gated probe).** A test AHK script sends a key with all send modes (SendInput, SendEvent, SendPlay, Send, SendRaw, SendText). away's keyboard hook (or a standalone logger built for the test) records the injected flag for each. Confirm which modes set `LLKHF_INJECTED` (0x10), with real hardware keys as reference. The v1.1 hook source is implemented (TASK-338); these live results remain required.
 2. **Injected flag, mouse (Project Director-gated probe).** Same test with a click. Confirm `LLMHF_INJECTED` (0x01): the decoder is unit-tested, the live bit is confirmed here.
 3. **Hook interaction (Project Director-gated probe).** Run an AHK send sequence while away's hook is installed, and compare key ordering and completeness with the hook uninstalled (both baseline and installed runs).
 4. **Probe contract.** A dummy Makefile with a `DRY` branch that prints `remaining work = yes`, `remaining work = no`, count-bearing lines in both `[count=N]` and `, count=N` form, a missing line, a slow branch for the timeout path, and a branch that writes a file (the snapshot tripwire must fire). The canonical pattern computes the count after the recipe work, in both the DRY and the real branch.
@@ -421,4 +421,4 @@ The process runner comes before the probe, because the probe is a runner run in 
 8. Power checks: battery hysteresis 35/30 with the two-reading rule, `HIBERNATEIDLE`, sleep and wake warnings.
 9. CLI extensions and parsers: `stop <id>`, `terminate`, `logs`, `list --json`, `cancel -i` with the selection parser, the duration parser, `resume`, `prune`.
 10. Automated verification from section 12 (items 4, 5, 7–13).
-11. Probe-gated last: input hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, injected filtering, the 300 ms watchdog that reinstalls a silently unhooked hook and logs it, activity grace, and the RDP/pen/touch injected-bit caveat) and UI jobs (`--ui`, `ui.lock`) only after the W0 input-hook probe works on a locked/idle desktop; otherwise deferred to v1.1.
+11. Input hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, injected filtering, the 300 ms watchdog that reinstalls a silently unhooked hook and logs it, activity grace, and the RDP/pen/touch injected-bit caveat) are implemented in v1.1 (TASK-338) with `GetLastInputInfo` fallback; live probe checks in §12 remain Project Director-run. UI jobs (`--ui`, `ui.lock`) remain probe-gated.

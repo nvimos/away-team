@@ -14,6 +14,13 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   State exactly what is meant; advanced vocabulary is fine when it stays clear.
   Do not simplify content — explain real details in plain terms.
 
+## Terminology (Project Director, 2026-12-14)
+
+- Use "probe" (input-hook probe / input device probe), not "spike".
+- `make test-interactive` is an interactive test runner, not a "harness".
+- Project files/specs use the renamed paths: `tool/probe/` (legacy `tool/spike`
+  removed), `research.gui-subsystem-haiku.md`, `help-layout.md`.
+
 ## Milestone and feature freeze (Project Director, 2026-12-15)
 
 - Active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
@@ -49,7 +56,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   `~/Notez26/roster-free.strengths.txt`): only strong builders build; do not
   hand all review/second-opinion/reflection work to one model or family —
   rotate among capable models with some randomness until refined (OP,
-  2026-12-14, D58).
+  2026-12-14, D58). Price table: `roster.md` "OpenCode Go price list" (input-first
+  order; Go monthly limit; cache read; MiMo-V2.6-Pro allowed 2026-12-14). Prefer
+  models cheaper on input when input volume dominates; avoid unavailable/expensive
+  models unless the Project Director approves.
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
 - **Failure logging rule (Project Director, 2026-12-14):** a delegation that
@@ -145,7 +155,11 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Mixing Backlog.md tasks and OpenSpec is fine; what matters is that ops finds
   both. They live in `../nvimos-meta` (`backlog/tasks/`, `openspec/changes/`).
 - Anything new, including something added to an existing proposal, gets its own
-  Backlog.md task (label `project:away`) that names its change.
+  Backlog.md task (label `project:away`) that names its change. Backlog task
+  updates in `../nvimos-meta` are normal project bookkeeping.
+- When work lands: tick its `away-tasks.md` box, set the backlog task status `Done`,
+  and update the `agent-swarm.md` lane row. Uncommitted files from other sessions
+  stay untouched (stage explicit paths only).
 
 ## away-tasks.md upkeep (owner, 2026-12-13)
 
