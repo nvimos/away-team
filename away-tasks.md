@@ -151,19 +151,17 @@ deletes or rewrites other boxes.
   Done (merge 69f4960, earlier 2026-12-13): per-run log files, `away logs`,
   prune --keep; review + verifier PASS recorded in progress.md §4. Box
   ticked 2026-12-13 during the sched-logs (TASK-327) ledger update.
-- [ ] away terminate, abort count, terminate in make install (openspec:
+- [x] away terminate, abort count, terminate in make install (openspec:
       nvimos-meta/openspec/changes/away-terminate).
   Done when: proposal implemented, reviewed, merged.
-  > CLAIMED by the Claude Code session. Resume agents: skip.
-  Owner decision 2026-12-13 (D55): `away stop` takes a job `<id>` and
-  signals only that job's process; `terminate` takes no id and signals
-  everything. Recorded in the proposal; spec §3 amended at implementation.
-  > QUESTION FOR OWNER: claim still live? Checked 2026-12-14: no
-  > PR-terminate branch, worktree, sibling lane dir, or commits found
-  > anywhere; the CLAIMED note is from 2026-12-13. If the claim was
-  > released, say so and a resume agent can implement it per the
-  > proposal (D55 scope already ruled); if it is still held elsewhere,
-  > name the lane/branch. Skipped meanwhile per the CLAIMED note.
+  Done (merge af910f2): builder muse (opencode-go), review deepseek-v4-pro
+  VERDICT merge (2 minors fixed as 10f278f), verifier glm-5.4 PASS 5/5;
+  main re-verified vet + full tests green. `away stop <id>` / `away
+  terminate`, 130/143 exits, aborted log + counters, 33 s deadline and
+  the install disable/terminate/re-enable loop are live. D55 scope held.
+  PM follow-ups: `make install` deferred until the uncommitted WIP in
+  main lands (board §5); known minor — install re-enables the scheduled
+  task even if it was already disabled before the run.
 - [x] Stacked help, TASK-328 (openspec:
       nvimos-meta/openspec/changes/away-stacked-help). Built, uncommitted.
   Done when: committed on a PR- branch, cross-model review and separate

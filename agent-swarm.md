@@ -69,13 +69,15 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 
 | Lane | Branch / HEAD | State | Owned paths that must be clean in main |
 |---|---|---|---|
-| TASK-317 terminate | `PR-terminate` @ `10f278f` | **merge-ready**: review deepseek-v4-pro VERDICT merge, verifier glm-5.4 PASS 5/5, both minors fixed (`10f278f`), `go vet ./...` + full + slow suites green; spec amendments already on main (`c42cc7c`) | `internal/cli/*`, `internal/tick/tick.go`, `internal/runlogs/*`, `internal/runner/*`, `internal/terminate/*`, `Makefile` |
+| TASK-317 terminate | merged as `af910f2` (from `10f278f`) | **merged** by another session; review deepseek-v4-pro VERDICT merge, verifier glm-5.4 PASS 5/5, both minors fixed; `go vet ./...` + `go test ./...` green on main. Install + ledger + task ticks are PM follow-ups. | `internal/cli/*`, `internal/tick/tick.go`, `internal/runlogs/*`, `internal/runner/*`, `internal/terminate/*`, `Makefile` |
 | Unclaimed main WIP | — (working tree) | **uncommitted**, owner unknown (probes: `HangAround`/`RestartEvery` in tick.go, config/sched edits). Holds the merge above | `go.mod`, `internal/cli/sched.go`, `internal/cli/tickall.go`, `internal/config/config.go`, `internal/config/config_test.go`, `internal/sched/sched.go`, `internal/sched/sched_test.go`, `internal/tick/tick.go`, `roster.md` |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
 
-- 2026-12-14 PM — `PR-terminate` is ready but **blocked** by the uncommitted WIP above
-  (`internal/tick/tick.go` overlaps). Nothing was overwritten; the branch is intact at
-  `10f278f`. Per the protocol, the next PM step is to re-read this file: merge only after
-  a dated release line appears for the WIP, or when the working tree is clean.
+- 2026-12-14 PM — earlier note "PR-terminate blocked by WIP" is **superseded**: the lane
+  was merged as `af910f2` (second parent `10f278f`) by another session; main re-verified
+  green. The uncommitted WIP above still exists but is no longer in a merge conflict.
+  Install is deliberately deferred until that WIP is committed — installing a binary
+  built from uncommitted work is not allowed. PM follow-ups: ledger row, task box,
+  then `make install` once main's tree is clean.
