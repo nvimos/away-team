@@ -275,9 +275,22 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ### 7.3 Input idle and activity tracking (v1 vs v1.1)
 - **v1 (Core):** Uses `GetLastInputInfo` with a 10-minute idle threshold and 5-minute activity-run grace.
-- **v1.1 (Probe-gated):** Low-level hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) and UI jobs (`--ui`) are built *only* after the input-hook probe proves injection works on a locked/idle desktop; otherwise deferred.
-- **Injected-bit caveat:** RDP sessions, pen/touch, the on-screen keyboard and some touchpad drivers set the injected bit, so an RDP user may be counted idle. This is documented in `--help` and the limitation list; a sustained non-away injected stream is treated as activity, with the exact policy an open design point for W5, never a silent assumption.
-- **Hook watchdog:** a low-level hook can be silently unhooked after the effective `LowLevelHooksTimeout` (300 ms default). The hook callback only timestamps and classifies, runs with `runtime.LockOSThread()`, and a watchdog reinstalls the hook after a silent timeout and logs the event.
+- **v1.1 (implemented):** The production Windows idle source is a low-level hook source
+  (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) in `internal/idle`: only events without
+  `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED` (keyboard) or
+  `LLMHF_INJECTED`/`LLMHF_LOWER_IL_INJECTED` (mouse) count as real user input.
+  `GetLastInputInfo` remains the fallback when hook installation fails; the
+  non-Windows stub stays always-idle (D30). UI jobs (`--ui`) remain probe-gated.
+- **Injected-bit caveat:** RDP sessions, pen/touch, the on-screen keyboard and some
+  touchpad drivers set the injected bit, so an RDP user may be counted idle. This
+  is documented in `--help` and the limitation list; a sustained non-away injected
+  stream is treated as activity, with the exact policy an open design point for W5,
+  never a silent assumption.
+- **Hook watchdog:** a low-level hook can be silently unhooked after the effective
+  `LowLevelHooksTimeout` (300 ms default). The hook callback only timestamps and
+  classifies, runs with `runtime.LockOSThread()`, and a watchdog reinstalls the
+  hook after a silent timeout and logs the event (`away.log`, via the existing log
+  seam). Hook install failure falls back to `GetLastInputInfo`.
 
 ### 7.4 Stay-awake state
 - Sets `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` for the duration of each run.
@@ -303,6 +316,7 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - Fallback: `taskkill /T /F /PID <pid>` verifying PID and creation time, used only when the Job Object could not be assigned; on abort the fallback is never waited out.
 - A stop signal (named event, `away stop <id>`, Ctrl-C/Break where delivered) cancels one cause-carrying context; the graceful steps share one 33 s deadline (D56). Console close, logoff and shutdown are not promised for hidden/detached supervisors.
 - `killed_by` is recorded explicitly in job record (`cap`, `battery`, `activity`, `cancel`, `timeout`, `abort`), never inferred from exit codes.
+- Input idle in v1.1 uses the hook source above; the 300 ms hook watchdog reinstall is logged to `away.log` (hook_install_failed / hook_reinstalled / hook_reinstall_failed) and never changes a job's `killed_by`.
 
 ---
 
@@ -328,7 +342,7 @@ These must pass before the feature set is considered working. Items 1–3 and 6 
 3. **Hook interaction (Project Director-gated probe).** Run an AHK send sequence while away's hook is installed, and compare key ordering and completeness with the hook uninstalled (both baseline and installed runs).
 4. **Probe contract.** A dummy Makefile with a `DRY` branch that prints `remaining work = yes`, `remaining work = no`, count-bearing lines in both `[count=N]` and `, count=N` form, a missing line, a slow branch for the timeout path, and a branch that writes a file (the snapshot tripwire must fire). The canonical pattern computes the count after the recipe work, in both the DRY and the real branch.
 5. **Process kill and abort.** A target that spawns a child process which sleeps. Confirm the whole tree is killed on cap, on `away stop <id>`, on `away terminate` and on cancel; confirm the Job Object is the primary kill, the `taskkill /T /F` fallback verifies PID and creation time, and that `killed_by` is recorded as `cap`, `battery`, `activity`, `cancel`, `timeout` or `abort` and never inferred from the exit code. On a named-event abort: exit 143, the job stays active with its abort counters, the run log ends `aborted: <cause>` with the footer field, pre-abort output survives, an idle supervisor still exits 143, and a `terminate` run from under another supervisor does not signal its ancestors.
-6. **Activity grace (Project Director-gated probe).** With real hardware input: under 5 minutes of input followed by leaving does not stop a job; over 5 minutes does. In v1 the detector is `GetLastInputInfo` plus a 5-minute grace; once the hooks land, injected input must not count as activity.
+6. **Activity grace (Project Director-gated probe).** With real hardware input: under 5 minutes of input followed by leaving does not stop a job; over 5 minutes does. In v1.1 the detector is the low-level hook source (injected input filtered) with `GetLastInputInfo` as the install-failure fallback, plus the 5-minute grace; injected input must not count as activity. The 300 ms hook watchdog reinstall path is exercised separately (section 7.3).
 7. **Battery hysteresis.** Simulate battery levels (abstracted behind an interface in code) at 29, 30, 34, 35, and 36 percent: a new run starts only at >=35% while discharging; a running job stops below 30% after two consecutive low readings 10 s apart; charging exempts the percent rules; `BatteryLifePercent` 255 or unknown bypasses them with one warning; `HIBERNATEIDLE` is read from GUID/value text and the registry, never localized prose.
 8. **Status line and stall guard.** Killed runs print no status line and are stall-neutral; 3 consecutive cap-kills (`consecutive_timeouts`, with no completed run in between) mark the job `stalled` with reason `cap-loop`; a missing line or a count-less line degrades the guard instead of failing the tick; the count is read after the work, never before.
 9. **Scheduling.** `enable` creates `away-tick-<username>` through the PowerShell `ScheduledTasks` cmdlets (`Register-ScheduledTask`, `Get-ScheduledTask`, `Enable-ScheduledTask`, `Disable-ScheduledTask`) with **no XML files**, a logon trigger plus a 15-minute repeat (no `ONIDLE`), and the section 8 protective settings set explicitly as cmdlet parameters; a re-run of `enable` reads the existing task and preserves a user's `WakeToRun` tweak instead of clobbering it; `disable` disables the task; `status` reports task state, last and next run time, active job count, battery and sleep warnings, and whether wake-to-run is set (where detectable).
