@@ -65,3 +65,18 @@ time	agent	event	window	retry_at	detail
 2026-12-14 09:40	vibe	suspend	unknown		Vibe budget exhausted.
 2026-12-14 09:40	opencode/nemotron-3.5-super-vl-free	ok			test call
 2026-12-14 09:40	opencode/subq-savant-1.4-free	ok			test call
+2026-12-14 09:55	ask-gemini	ok			test call
+2026-12-14 09:55	opencode/muse-ember-1.1-free	ok			test call
+2026-12-14 09:55	opencode/iceman-free	ok			test call
+2026-12-14 09:55	opencode/flint-v1.1-free	ok			test call
+2026-12-14 09:55	google/gemini-3.5-flash-lite	ok			test call
+2026-12-14 09:55	opencode/mimo-v2.6-flash-free	ok			test call
+2026-12-14 09:55	opencode/nemotron-3.5-lightning-free	ok			test call
+2026-12-14 09:55	opencode/deepseek-v4.1-flash-free	ok			test call
+2026-12-14 09:55	opencode/nemotron-3.5-super-vl-free	ok			test call
+2026-12-14 09:55	google/gemini-3-flash-preview	ok			test call
+2026-12-14 09:55	opencode/hy4-flash-free	ok			test call
+2026-12-14 09:55	vibe	suspend	month		Monthly Vibe limit reached. It resets at 2027-01-01 00:00 UTC. Turn on pay-as-you-go to keep going before it r
+2026-12-14 09:55	opencode/subq-savant-1.4-free	ok			test call
+2026-12-14 09:55	claude/haiku	ok			test call
+2026-12-14 09:55	google/gemini-flash-latest	suspend	unknown		! retrying (attempt 2): This model is currently experiencing high demand. Spikes in demand are usually tempora

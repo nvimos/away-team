@@ -3,19 +3,18 @@
 # Suspended agents are asked too: a test call is how they get back on the
 # roster. Results go to roster-events.tsv; roster.md itself is the PM's.
 #
-#   agents-up.sh              ask all, 4 at a time
+#   agents-up.sh --roster     ask all, 4 at a time (bare: no-op)
 #   env: only=<text>          just the agents whose name contains text
 #        dry=1                print the names, call nobody
-#        wait=<seconds>       limit per agent, default 90
+#        time_limit=<seconds> limit per agent, default 22
 set -u
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 events=$root/roster-events.tsv
 prompt='Reply with exactly one word: hello'
-limit=${wait:-90}
+time_limit=${time_limit:-22}
 
-# names prints one agent per line, in roster order. Everything from "Poor
-# work" on is history, not roster.
+# names prints one agent per line, in roster order. Everything from "Poor work" on is history, not roster.
 names() {
   sed '/^## Poor work/,$d' "$root/roster.md" | tr -d '\r' |
     grep -oE '`((opencode|google)/[^` ]+|vibe -p|ask-gemini)`|^## Claude subagents' |
@@ -27,12 +26,12 @@ names() {
 # call runs one agent on the prompt, headless, in the current (empty) folder.
 call() {
   case $1 in
-    vibe) timeout -k 5 "$limit" vibe -p "$prompt" --max-turns 1 --trust ;;
+    vibe) timeout -k 5 "$time_limit" vibe -p "$prompt" --max-turns 1 --trust ;;
     claude/haiku)
-      env -u CLAUDECODE timeout -k 5 "$limit" claude -p "$prompt" --model haiku \
+      env -u CLAUDECODE timeout -k 5 "$time_limit" claude -p "$prompt" --model haiku \
         --tools "" --strict-mcp-config --no-session-persistence ;;
-    ask-gemini) timeout -k 5 "$limit" pwsh -command "woot '$prompt'" ;;
-    *) timeout -k 5 "$limit" opencode run --archived -m "$1" "$prompt" ;;
+    ask-gemini) timeout -k 5 "$time_limit" pwsh -command "woot '$prompt'" ;;
+    *) timeout -k 5 "$time_limit" opencode run --archived -m "$1" "$prompt" ;;
   esac
 }
 
@@ -96,14 +95,24 @@ if [ "${1:-}" = --one ]; then
   exit 0
 fi
 
-list=$(names)
-if [ -z "$list" ]; then
-  echo "no agent in roster.md matches '${only:-}'" >&2
-  exit 1
-fi
-if [ "${dry:-}" = 1 ]; then
-  echo "$list"
+
+if [ "${1:-}" = --names ]; then
+  names
   exit 0
 fi
-width=$(awk '{ if (length > w) w = length } END { print w }' <<<"$list")
-tr '\n' '\0' <<<"$list" | xargs -0 -P 4 -I{} bash "${BASH_SOURCE[0]}" --one {} "$width"
+
+if [ "${1:-}" = --roster ]; then
+	list=$(names)
+	if [ -z "$list" ]; then
+	  echo "no agent in roster.md matches '${only:-}'" >&2
+	  exit 1
+	fi
+	if [ "${dry:-}" = 1 ]; then
+	  echo "$list"
+	  exit 0
+	fi
+	width=$(awk '{ if (length > w) w = length } END { print w }' <<<"$list")
+	tr '\n' '\0' <<<"$list" | xargs -0 -P 4 -I{} bash "${BASH_SOURCE[0]}" --one {} "$width"
+  exit 0
+fi
+

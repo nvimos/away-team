@@ -36,10 +36,10 @@ clean:
 	@rm -f away$(GOEXE)
 
 # Real calls: one request of each agent's quota. only=<text> asks the agents
-# whose name contains text, dry=1 prints the names, wait=<seconds> per agent.
+# whose name contains text, dry=1 prints the names, time_limit=<seconds> per agent.
 .PHONY: agents-up
 agents-up: ## say hello to every agent on the roster, see who answers
-	@bash tool/agents-up.sh
+	@bash tool/agents-up.sh --roster
 
 # ---- away resume contract (openspec: away-agent-tasks) ----
 # required by away: away-resume, away-remaining
@@ -50,7 +50,8 @@ away-resume away-remaining: .SHELLFLAGS := -c
 # which agent does the work (away add away-resume agent=opencode)
 agent ?= opencode
 # model for opencode (away add away-resume model=<provider>/<model>)
-model ?= opencode/muse-ember-1.1-free
+# model ?= opencode/muse-ember-1.1-free
+model ?= opencode/flint-v1.1-free
 prompt = $$(cat away-prompt.md)
 
 cmd_opencode = opencode run -m "$(model)" "$(prompt)"
