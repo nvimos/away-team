@@ -122,8 +122,8 @@ deletes or rewrites other boxes.
   model/effort/max-runtime (`max-runtime ?= 45m`) and inject them into the
   prompt; `away add` recognizes its options anywhere in argv; bare one-liner
   carries `away add away-resume --timeout 45m`. Review subq-savant VERDICT
-  merge (9 minors deferred); verifier hy4-flash PASS 4/4 (no tests/vet per
-  Director pause).
+  merge; verifier hy4-flash PASS 4/4 (no tests/vet per Director pause);
+  9 review minors fixed in follow-up merge 754880f.
   > RULED (Project Director, 2026-12-14, audible-wizard round): per-task
   > timeout at add time is the single source — stored with the job, used on
   > every later start, overriding the global default (the pass-through
