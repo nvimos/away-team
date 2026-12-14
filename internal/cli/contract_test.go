@@ -47,6 +47,12 @@ func TestContractTemplatePins(t *testing.T) {
 		"away-prompt.md",
 		"required",
 		"agent ?= claude",
+		"model ?= default",
+		"effort ?= default",
+		"max-runtime ?= 45m",
+		"$(model)",
+		"$(max-runtime)",
+		"$(effort)",
 		"$(error agent '$(agent)' has no cmd_$(agent)",
 		"^- \\[ \\]",
 	} {

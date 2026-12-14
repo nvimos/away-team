@@ -56,6 +56,7 @@ func runBare(cfg Config, out, errw io.Writer) int {
 	}
 	// Column text per target; targets with no knobs get "-".
 	cols := make([]string, len(targets))
+	cmds := make([]string, len(targets))
 	width := 0
 	for i, t := range targets {
 		var parts []string
@@ -73,13 +74,73 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		if len(parts) == 0 {
 			parts = []string{"-"}
 		}
+		// away-resume carries max-runtime as its per-task timeout even
+		// though the target reaches it through $(prompt); surface it in
+		// the vars column so the knob is visible.
+		if t == "away-resume" {
+			if mr, ok := knobs["max-runtime"]; ok {
+				if len(parts) == 1 && parts[0] == "-" {
+					parts = []string{}
+				}
+				found := false
+				for _, p := range parts {
+					if strings.HasPrefix(p, "max-runtime=") {
+						found = true
+						break
+					}
+				}
+				if !found {
+					val := mr.Value
+					if len(val) > 20 {
+						val = val[:20] + "..."
+					}
+					parts = append(parts, "max-runtime="+val)
+				}
+				if len(parts) == 0 {
+					parts = []string{"-"}
+				}
+			}
+		}
 		cols[i] = "    vars: " + strings.Join(parts, " ")
-		if n := len("  away add " + t); n > width {
+		// Carry a per-task timeout on the one-liner when the Makefile
+		// defines max-runtime (the away-resume contract's knob), so the
+		// scheduled job stores it and uses it on every start. Flags may
+		// appear after the target, so the trailing form is runnable.
+		// Flags may now appear anywhere in `away add` argv, so the
+		// natural trailing form stays runnable.
+		cmd := "  away add " + t
+		timeoutVal := ""
+		usesMaxRuntime := (t == "away-resume")
+		if !usesMaxRuntime {
+			for _, name := range makefile.TargetKnobs(wd, t) {
+				if name == "max-runtime" {
+					usesMaxRuntime = true
+					break
+				}
+			}
+		}
+		if usesMaxRuntime {
+			if mr, ok := knobs["max-runtime"]; ok {
+				timeoutVal = mr.Value
+			} else {
+				for _, v := range makefile.FileVars(wd) {
+					if v.Name == "max-runtime" && v.Op == "?=" {
+						timeoutVal = v.Value
+						break
+					}
+				}
+			}
+		}
+		if timeoutVal != "" {
+			cmd += " --timeout " + timeoutVal
+		}
+		cmds[i] = cmd
+		if n := len(cmd); n > width {
 			width = n
 		}
 	}
-	for i, t := range targets {
-		fmt.Fprintf(out, "%-*s%s\n", width, "  away add "+t, cols[i])
+	for i := range targets {
+		fmt.Fprintf(out, "%-*s%s\n", width, cmds[i], cols[i])
 	}
 	printScheduledHere(cfg, wd, out)
 	return ExitOK

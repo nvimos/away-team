@@ -67,7 +67,6 @@ type addArgs struct {
 // intact; `=` is only special after an option name).
 func addSpec() args.Spec {
 	return withHelp(args.Spec{
-		StopAtFirstArg: true,
 		Longs: map[string]args.Arity{
 			"ui":      args.NoArg,
 			"timeout": args.RequiredArg,
@@ -116,7 +115,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	a, err := parseAddArgs(argv)
 	if err != nil {
 		fmt.Fprintf(errw, "away add: %v\n", err)
-		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...] (flags before the target)")
+		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
 		return ExitUsage
 	}
 	if a.help {
@@ -134,7 +133,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		return code
 	}
 	if code == ExitUsage {
-		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...] (flags before the target)")
+		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
 		return code
 	}
 	if reason != "" {

@@ -693,6 +693,81 @@ func TestAddLongPathWarnsButAccepts(t *testing.T) {
 	}
 }
 
+// TestAddOptionsAnywhere pins the follow-up: add's own options are
+// recognised wherever they appear in argv, including after the target,
+// and are not treated as make variables.
+func TestAddOptionsAnywhere(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		target  string
+		ui      bool
+		timeout string
+		vars    map[string]string
+	}{
+		{"timeout after target", []string{"add", "all", "--timeout", "45m", "wet=1"}, "all", false, "45m", map[string]string{"wet": "1"}},
+		{"ui after target", []string{"add", "all", "--ui"}, "all", true, "", nil},
+		{"mixed order", []string{"add", "all", "wet=1", "--timeout", "45m"}, "all", false, "45m", map[string]string{"wet": "1"}},
+		{"timeout equals after target", []string{"add", "all", "--timeout=30m"}, "all", false, "30m", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := admitFixture(t)
+			writeMakefile(t)
+			code, _, errw := runMain(Config{StateDir: st.Dir}, tc.args...)
+			if code != ExitOK {
+				t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+			}
+			jobs, _ := st.Load()
+			if len(jobs) != 1 {
+				t.Fatalf("store = %+v", jobs)
+			}
+			j := jobs[0]
+			if j.Target != tc.target {
+				t.Fatalf("target = %q, want %q", j.Target, tc.target)
+			}
+			if j.UI != tc.ui {
+				t.Fatalf("ui = %v, want %v", j.UI, tc.ui)
+			}
+			if tc.timeout != "" && j.MaxRun.String() != tc.timeout {
+				t.Fatalf("max_run = %s, want %s", j.MaxRun, tc.timeout)
+			}
+			for k, v := range tc.vars {
+				if j.Vars[k] != v {
+					t.Fatalf("vars = %v, want %s=%s", j.Vars, k, v)
+				}
+			}
+			if _, ok := j.Vars["timeout"]; ok {
+				t.Fatalf("timeout was stored as a make var: %v", j.Vars)
+			}
+		})
+	}
+}
+
+// TestAddHelpAfterTargetIsHelp: --help anywhere in argv prints help.
+func TestAddHelpAfterTargetIsHelp(t *testing.T) {
+	st := admitFixture(t)
+	writeMakefile(t)
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "add", "all", "--help")
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+	}
+	if !strings.Contains(out.String()+errw.String(), "add") {
+		t.Fatalf("help not recognized: stdout=%q stderr=%q", out.String(), errw.String())
+	}
+}
+
+// TestAddUnknownFlagAfterTargetIsUsage: an unknown flag after the target is
+// still a usage error, not a make variable.
+func TestAddUnknownFlagAfterTargetIsUsage(t *testing.T) {
+	st := admitFixture(t)
+	writeMakefile(t)
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all", "--nope")
+	if code != ExitUsage {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitUsage, errw.String())
+	}
+}
+
 func lastLine(s string) string {
 	lines := splitLines(s)
 	if len(lines) == 0 {

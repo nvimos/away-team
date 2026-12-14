@@ -171,3 +171,23 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 		t.Errorf("CheckTarget(no-such-target) = %v, %v; want false, nil", ok, err)
 	}
 }
+
+func TestBareAwayResumeCarriesTimeoutFlagBeforeTarget(t *testing.T) {
+	dir := t.TempDir()
+	mk := "max-runtime ?= 45m\naway-resume:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	code, out, errw := runMain(Config{})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "away add away-resume --timeout 45m") {
+		t.Fatalf("one-liner lacks trailing timeout form:\n%s", got)
+	}
+	if strings.Contains(got, "away add --timeout 45m away-resume") {
+		t.Fatalf("one-liner uses stale flag-before-target form:\n%s", got)
+	}
+}

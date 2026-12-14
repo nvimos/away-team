@@ -27,10 +27,17 @@ away-resume away-remaining: .SHELLFLAGS := -c
 
 # optional: which agent does the work (away add away-resume agent=grok)
 agent ?= claude
+# optional: model the agent runs as (away add away-resume model=...)
+model ?= default
+# optional: effort level for the agent (away add away-resume effort=...)
+effort ?= default
+# optional: max wall-clock for one session; also passed to away as
+# --timeout so the job stores it and uses it on every start
+max-runtime ?= 45m
 # required: the recipe reads this file; a missing away-prompt.md makes
 # the agent command fail (tolerated by || true, so the session would
 # silently do nothing every run)
-prompt = $$(cat away-prompt.md)
+prompt = You are $(model). Budget at most $(max-runtime); effort $(effort). Wrap up before the limit. $$(cat away-prompt.md)
 
 cmd_claude = claude -p "$(prompt)" --permission-mode acceptEdits
 cmd_vibe   = vibe -p "$(prompt)" --trust --agent accept-edits
