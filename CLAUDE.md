@@ -296,3 +296,19 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Provider rule D58: only `opencode-go/*` models; never direct providers or
   free-tier. Strongest available non-expensive for coding: DeepSeek V4.1 Flash
   (SWE-bench 88.7, 25h runway).
+
+## Session learnings (2026-12-15)
+
+- Parallelizing tests with `t.Parallel()` gives large wins: tick 14s -> 3s,
+  harness 12s -> 2.3s, cli ~11s -> 7.7s. Add t.Parallel() to independent
+  tests; mark shared-state tests (t.Setenv, os.Chdir) as sequential.
+- Agent runs must not be killed mid-task: give them a long timeout (hours)
+  or run in a terminal (tmux). Partial edits get reverted.
+- `go test ./...` full parallel runs flake under contention; verify per
+  package, then a full run. Use `-p 1` to reduce contention when needed.
+- `t.Setenv` inside t.Parallel tests deadlocks; keep them sequential.
+- Build errors in test files (bad imports) break the whole package; check
+  `go vet` before trusting a green test run.
+- The away-resume agent works through away-tasks.md: one task, test, commit,
+  tick. It may need human decisions written under the task.
+- DeepSeek V4.1 Flash (opencode-go) is the current away-resume model.
