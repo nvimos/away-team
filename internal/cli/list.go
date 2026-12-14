@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -79,6 +80,46 @@ func jobsInDir(jobs []job.Job, dir string) []job.Job {
 	return here
 }
 
+// jobsInCurrentDir loads the store and keeps the jobs whose folder is
+// exactly the current working directory (the "." selector shared by
+// `list .` and `logs .`), sorted by ascending id so a grouped listing
+// matches runlogs.List ordering. A missing store is an empty result,
+// never created state.
+func jobsInCurrentDir(cfg Config) ([]job.Job, error) {
+	st, err := openStore(cfg)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		return nil, err
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	here := jobsInDir(jobs, wd)
+	sort.Slice(here, func(i, j int) bool { return here[i].ID < here[j].ID })
+	return here, nil
+}
+
+// filterRunLogGroups keeps only the groups whose job is in jobs (the
+// shared restriction behind `list --logs .`/`<state>` and `logs -l .`);
+// groups keep runlogs.List order, jobs without files never appear.
+func filterRunLogGroups(groups []runlogs.JobLogs, jobs []job.Job) []runlogs.JobLogs {
+	allowed := map[string]bool{}
+	for _, j := range jobs {
+		allowed[j.ID] = true
+	}
+	var kept []runlogs.JobLogs
+	for _, g := range groups {
+		if allowed[g.JobID] {
+			kept = append(kept, g)
+		}
+	}
+	return kept
+}
+
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'v': args.NoArg},
@@ -124,9 +165,10 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			return ExitUsage
 		}
 		// Unrestricted: every job directory under logs/, orphans
-		// included (nil allowed set). With `.` or a state,
-		// restrict to the matching store jobs; orphans drop out.
-		var allowed map[string]bool
+		// included. With `.` or a state, restrict to the matching
+		// store jobs; orphans drop out.
+		var restrictJobs []job.Job
+		restricted := false
 		if here || filter != "" {
 			st, err := openStore(cfg)
 			if err != nil {
@@ -155,10 +197,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 				}
 				jobs = kept
 			}
-			allowed = map[string]bool{}
-			for _, j := range jobs {
-				allowed[j.ID] = true
-			}
+			restrictJobs, restricted = jobs, true
 		}
 		sd, err := stateDir(cfg)
 		if err != nil {
@@ -170,14 +209,8 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			fmt.Fprintf(errw, "away list: %v\n", err)
 			return ExitRejected
 		}
-		if allowed != nil {
-			var kept []runlogs.JobLogs
-			for _, g := range groups {
-				if allowed[g.JobID] {
-					kept = append(kept, g)
-				}
-			}
-			groups = kept
+		if restricted {
+			groups = filterRunLogGroups(groups, restrictJobs)
 		}
 		printRunLogGroups(out, groups)
 		return ExitOK

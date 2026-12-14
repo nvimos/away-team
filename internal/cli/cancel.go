@@ -503,7 +503,7 @@ func scanLogIndex(argv []string) ([]string, logIndex) {
 }
 
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
-	const usage = "away logs <id> [-N] | away logs -l [<id>] | away logs --prune --keep N"
+	const usage = "away logs <id> [-N] | away logs . [-N] | away logs -l [<id>|.] | away logs --prune --keep N"
 	argv, idx := scanLogIndex(argv)
 	res := parseSub("logs", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'l': args.NoArg},
@@ -598,6 +598,24 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 			printRunLogGroups(out, groups)
 			return ExitOK
 		}
+		if res.Args[0] == "." {
+			// `-l .` is the grouped listing restricted to the
+			// current folder's jobs, byte-for-byte
+			// `list --logs .`: jobs without files are omitted
+			// and there is never a hint line.
+			jobs, jerr := jobsInCurrentDir(cfg)
+			if jerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", jerr)
+				return ExitRejected
+			}
+			groups, lerr := runlogs.List(dir)
+			if lerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", lerr)
+				return ExitRejected
+			}
+			printRunLogGroups(out, filterRunLogGroups(groups, jobs))
+			return ExitOK
+		}
 		st, serr := openStore(cfg)
 		if serr != nil {
 			fmt.Fprintf(errw, "away logs: %v\n", serr)
@@ -626,15 +644,49 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintln(errw, "usage: "+usage)
 		return ExitUsage
 	}
-	st, err := openStore(cfg)
-	if err != nil {
-		fmt.Fprintf(errw, "away logs: %v\n", err)
-		return ExitRejected
-	}
-	j, err := findJob(st, res.Args[0])
-	if err != nil {
-		fmt.Fprintf(errw, "away logs: %v\n", err)
-		return ExitRejected
+	// "." is the only special selector: the store job(s) defined in
+	// the current folder (exact folder, via jobsInDir). Every other
+	// arg, including "./" and "..", keeps going through findJob.
+	// Job ids are 6-hex, so "." cannot collide with a prefix.
+	var j job.Job
+	if res.Args[0] == "." {
+		folderJobs, ferr := jobsInCurrentDir(cfg)
+		if ferr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", ferr)
+			return ExitRejected
+		}
+		switch {
+		case len(folderJobs) == 0:
+			fmt.Fprintln(out, "no jobs in this folder")
+			return ExitOK
+		case len(folderJobs) > 1:
+			if idx.present {
+				fmt.Fprintln(errw, "away logs: several jobs in this folder; name one to read a log")
+				fmt.Fprintln(errw, "usage: "+usage)
+				return ExitUsage
+			}
+			groups, lerr := runlogs.List(dir)
+			if lerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", lerr)
+				return ExitRejected
+			}
+			printRunLogGroups(out, filterRunLogGroups(groups, folderJobs))
+			fmt.Fprintf(errw, "away logs: %d jobs in this folder; name one to read a log\n", len(folderJobs))
+			return ExitOK
+		}
+		j = folderJobs[0] // exactly one: the id form below, unchanged
+	} else {
+		st, serr := openStore(cfg)
+		if serr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", serr)
+			return ExitRejected
+		}
+		jj, ferr := findJob(st, res.Args[0])
+		if ferr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", ferr)
+			return ExitRejected
+		}
+		j = jj
 	}
 	// Selection is by recency order over the retained files, not by
 	// the stored last_run_log pointer: index 0 (or no index) is the

@@ -364,7 +364,10 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 		switch cmd {
 		case "list":
 			cands = append(cands, listStates...)
-		case "cancel", "resume", "logs":
+		case "cancel", "resume":
+			cands = append(cands, jobIDs(cfg)...)
+		case "logs":
+			cands = append(cands, ".")
 			cands = append(cands, jobIDs(cfg)...)
 		case "completion":
 			cands = append(cands, "bash", "zsh", "pwsh")
