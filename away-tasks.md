@@ -75,11 +75,11 @@ deletes or rewrites other boxes.
   holding lock; 30s stale reap. TestRunBackgroundConcurrentExactlyOne
   + claim unit tests; full go test ./... green (harness tripwire flake
   passed standalone).
-- [ ] Hooks v1.1 spike (W0 open items Q3-Q5): input-hook code in
-      tool/spike, CHECKLISTS.md updated with results.
+- [ ] Input-hook probe (W0 open items Q3-Q5): input-hook probe code in
+      tool/spike (legacy path), CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
   > RULED (Project Director, 2026-12-14, audible-wizard round): build the
-  > spike - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted
+  > probe - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted
   > as its own lane; the live checks are run by the Project Director on the
   > machine, per the CHECKLISTS.md rules. The recorded wave-E deferral does
   > NOT satisfy this task. Box open until the lane lands.

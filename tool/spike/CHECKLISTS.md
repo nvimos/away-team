@@ -1,9 +1,10 @@
-# W0 spike — Project Director-gated live checklists
+# W0 probe — Project Director-gated live checklists
 
 > **Q3-Q6 BUILT, NOT RUN:** The keyboard/mouse injected-flag, hook-interaction,
-> and activity-grace checks (spec section 12 items 1-3 and 6) now have buildable
-> probe code under `tool/spike/hooks/`. They remain Project Director-gated:
-> built, NOT run. Live checks are run by the Project Director on the machine.
+> and activity-grace probe checks (spec section 12 items 1-3 and 6) now have
+> buildable probe code under `tool/spike/hooks/` (legacy path name). They remain
+> Project Director-gated: built, NOT run. Live checks are run by the Project
+> Director on the machine.
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
@@ -18,7 +19,7 @@ keyboard/mouse hook (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`) that only receives events
 from the active desktop session; the checks compare injected keys (AutoHotkey
 sends) with real hardware keystrokes, which unit tests cannot produce. The
 current v1 away build does not use these hooks — they are only for the v1.1
-spike, gated on these results.
+input-hook work, gated on these probe results.
 
 Rules for whoever runs a check:
 
@@ -97,7 +98,7 @@ keeping the display on, and does `Release` restore normal sleep?
 
 - Lid-close, hibernate, or Modern Standby behaviour; only the AC standby path
   tested above.
-- That another away component called Hold on the right thread; only the spike
+- That another away component called Hold on the right thread; only the probe
   holder's own thread is locked here.
 - Behaviour across a user logoff or task kill; Release is best-effort then.
 
@@ -259,7 +260,7 @@ must not count as activity.
 
 **Code built (not run):** the decoder in `tool/spike/hooks/decode.go` (so
 injected events can be excluded), plus the existing `GetLastInputInfo` path in
-the frozen `internal/*` (not touched by this spike).
+the frozen `internal/*` (not touched by this probe).
 
 ### Preconditions and setup
 
@@ -295,4 +296,4 @@ the frozen `internal/*` (not touched by this spike).
 - Does not prove behaviour across RDP / pen / touch / on-screen keyboard,
   which set the injected bit (D23 caveat); those are documented, not tested
   here.
-- Does not modify or exercise `internal/*` (frozen for this spike).
+- Does not modify or exercise `internal/*` (frozen for this probe).

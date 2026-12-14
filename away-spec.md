@@ -41,7 +41,7 @@ The agent roster is the ops record of which agents exist, which are in use, and 
 - Long paths WARN not reject.
 - Kill via Windows Job Object (`KILL_ON_JOB_CLOSE`, `TerminateJobObject`) as the primary (TASK-317), with a `taskkill /T /F` fallback verifying PID + creation time; on an abort the tree kill runs first and the 10 s fallback is not waited out; `killed_by` tracked in job record, never inferred from exit codes.
 - Commands added: `away stop <id>`, `away terminate`, `away logs`, `away list --json`; exit codes 0/1/2/3/130/143 (130 Ctrl-C, 143 the named-event abort path — D56, TASK-317).
-- UI jobs and low-level input hooks marked `v1.1, spike-gated`: built only after a spike proves injection works on a locked/idle desktop, else deferred; v1 uses `GetLastInputInfo` + 5-minute grace for CPU jobs.
+- UI jobs and low-level input hooks marked `v1.1, probe-gated`: built only after the input-hook probe proves injection works on a locked/idle desktop, else deferred; v1 uses `GetLastInputInfo` + 5-minute grace for CPU jobs.
 - Fixed stray `Batchy` references.
 
 ---
@@ -275,7 +275,7 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ### 7.3 Input idle and activity tracking (v1 vs v1.1)
 - **v1 (Core):** Uses `GetLastInputInfo` with a 10-minute idle threshold and 5-minute activity-run grace.
-- **v1.1 (Spike-gated):** Low-level hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) and UI jobs (`--ui`) are built *only* after a spike proves injection works on a locked/idle desktop; otherwise deferred.
+- **v1.1 (Probe-gated):** Low-level hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) and UI jobs (`--ui`) are built *only* after the input-hook probe proves injection works on a locked/idle desktop; otherwise deferred.
 - **Injected-bit caveat:** RDP sessions, pen/touch, the on-screen keyboard and some touchpad drivers set the injected bit, so an RDP user may be counted idle. This is documented in `--help` and the limitation list; a sustained non-away injected stream is treated as activity, with the exact policy an open design point for W5, never a silent assumption.
 - **Hook watchdog:** a low-level hook can be silently unhooked after the effective `LowLevelHooksTimeout` (300 ms default). The hook callback only timestamps and classifies, runs with `runtime.LockOSThread()`, and a watchdog reinstalls the hook after a silent timeout and logs the event.
 
@@ -321,14 +321,14 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ## 12. Verification before relying on the design
 
-These must pass before the feature set is considered working. Items 1–3 and 6 are owner-gated spikes: do not run them without the owner's go-ahead, since they launch processes, take over input, and use the owner's own keyboard and desktop.
+These must pass before the feature set is considered working. Items 1–3 and 6 are Project Director-gated probe checks: do not run them without the Project Director's go-ahead, since they launch processes, take over input, and use the Project Director's own keyboard and desktop.
 
-1. **Injected flag, keyboard (owner-gated spike).** A test AHK script sends a key with SendInput, SendEvent, and SendPlay. away's keyboard hook (or a standalone logger built for the test) records the injected flag for each. Confirm which modes set `LLKHF_INJECTED` (0x10). This gates the v1.1 hook work.
-2. **Injected flag, mouse (owner-gated spike).** Same test with a click. Confirm `LLMHF_INJECTED` (0x01): the decoder is unit-tested, the live bit is confirmed here.
-3. **Hook interaction (owner-gated spike).** Run an AHK SendInput sequence while away's hook is installed, and compare key ordering and completeness with the hook uninstalled.
+1. **Injected flag, keyboard (Project Director-gated probe).** A test AHK script sends a key with all send modes (SendInput, SendEvent, SendPlay, Send, SendRaw, SendText). away's keyboard hook (or a standalone logger built for the test) records the injected flag for each. Confirm which modes set `LLKHF_INJECTED` (0x10). This gates the v1.1 hook work.
+2. **Injected flag, mouse (Project Director-gated probe).** Same test with a click. Confirm `LLMHF_INJECTED` (0x01): the decoder is unit-tested, the live bit is confirmed here.
+3. **Hook interaction (Project Director-gated probe).** Run an AHK send sequence while away's hook is installed, and compare key ordering and completeness with the hook uninstalled (both baseline and installed runs).
 4. **Probe contract.** A dummy Makefile with a `DRY` branch that prints `remaining work = yes`, `remaining work = no`, count-bearing lines in both `[count=N]` and `, count=N` form, a missing line, a slow branch for the timeout path, and a branch that writes a file (the snapshot tripwire must fire). The canonical pattern computes the count after the recipe work, in both the DRY and the real branch.
 5. **Process kill and abort.** A target that spawns a child process which sleeps. Confirm the whole tree is killed on cap, on `away stop <id>`, on `away terminate` and on cancel; confirm the Job Object is the primary kill, the `taskkill /T /F` fallback verifies PID and creation time, and that `killed_by` is recorded as `cap`, `battery`, `activity`, `cancel`, `timeout` or `abort` and never inferred from the exit code. On a named-event abort: exit 143, the job stays active with its abort counters, the run log ends `aborted: <cause>` with the footer field, pre-abort output survives, an idle supervisor still exits 143, and a `terminate` run from under another supervisor does not signal its ancestors.
-6. **Activity grace (owner-gated spike).** With real hardware input: under 5 minutes of input followed by leaving does not stop a job; over 5 minutes does. In v1 the detector is `GetLastInputInfo` plus a 5-minute grace; once the hooks land, injected input must not count as activity.
+6. **Activity grace (Project Director-gated probe).** With real hardware input: under 5 minutes of input followed by leaving does not stop a job; over 5 minutes does. In v1 the detector is `GetLastInputInfo` plus a 5-minute grace; once the hooks land, injected input must not count as activity.
 7. **Battery hysteresis.** Simulate battery levels (abstracted behind an interface in code) at 29, 30, 34, 35, and 36 percent: a new run starts only at >=35% while discharging; a running job stops below 30% after two consecutive low readings 10 s apart; charging exempts the percent rules; `BatteryLifePercent` 255 or unknown bypasses them with one warning; `HIBERNATEIDLE` is read from GUID/value text and the registry, never localized prose.
 8. **Status line and stall guard.** Killed runs print no status line and are stall-neutral; 3 consecutive cap-kills (`consecutive_timeouts`, with no completed run in between) mark the job `stalled` with reason `cap-loop`; a missing line or a count-less line degrades the guard instead of failing the tick; the count is read after the work, never before.
 9. **Scheduling.** `enable` creates `away-tick-<username>` through the PowerShell `ScheduledTasks` cmdlets (`Register-ScheduledTask`, `Get-ScheduledTask`, `Enable-ScheduledTask`, `Disable-ScheduledTask`) with **no XML files**, a logon trigger plus a 15-minute repeat (no `ONIDLE`), and the section 8 protective settings set explicitly as cmdlet parameters; a re-run of `enable` reads the existing task and preserves a user's `WakeToRun` tweak instead of clobbering it; `disable` disables the task; `status` reports task state, last and next run time, active job count, battery and sleep warnings, and whether wake-to-run is set (where detectable).
@@ -348,21 +348,21 @@ Every question from v1 is decided. The decision column is the contract; the numb
 | 1 | Make environment on Windows: Git Bash, MSYS2, or WSL | Git Bash GNU make: `make.exe` resolved at `add`, recipes run in the POSIX shell Git ships |
 | 2 | `mo` duration: 30 days or calendar months | 30 days fixed; zero and negative durations rejected; `--max-run 0` means no cap |
 | 3 | Activity-run gap: 60 seconds? | Yes, 60 seconds, as a named constant |
-| 4 | Mouse injected flag: `LLMHF_INJECTED` and its bit | `LLMHF_INJECTED` (0x01); the decoder is unit-tested, the live flag confirmed in the spike (section 12, items 1–3) |
+| 4 | Mouse injected flag: `LLMHF_INJECTED` and its bit | `LLMHF_INJECTED` (0x01); the decoder is unit-tested, the live flag confirmed in the input-hook probe (section 12, items 1–3) |
 | 5 | Output-modification check in the probe: include? | Include, as a snapshot tripwire (directory mtimes and file count, `.git` included, OS and sync artefacts excluded); a tripwire, not a guarantee |
 | 6 | `--max-run` flag in `add`? | Include it: flags may appear anywhere in argv, default 45m (D57), `0` = no cap |
 | 7 | Prune default age | 30 days, terminal states only, age measured from `Finished` (the terminal-state time), falling back to `Created` for records without it, with `--dry-run` |
 | 8 | Long-path check: reject or warn? | Warn, do not reject |
 | 9 | Should `ui` also block non-UI jobs from running concurrently? | No: one run at a time in v1; `ui.lock` serializes UI jobs only |
 | 10 | Tick lifetime: one short pass or a long-lived supervisor? | Long-lived supervisor for the logon session (section 6.2), logon to logoff or until the queue is empty or a stop condition is hit; a second instance refuses with `already running (pid N)` |
-| 11 | UI jobs and low-level hooks: v1 or later? | Spike-gated: built after the core slice, deferred to v1.1 if the spike fails; v1 uses `GetLastInputInfo` plus the 5-minute grace |
+| 11 | UI jobs and low-level hooks: v1 or later? | Probe-gated: built after the core slice, deferred to v1.1 if the probe fails; v1 uses `GetLastInputInfo` plus the 5-minute grace |
 | 12 | Task trigger and name: `ONIDLE` or periodic, and which name? | Logon plus a 15-minute repeat, `ONIDLE` dropped, task name `away-tick-<username>`, created through the PowerShell `ScheduledTasks` cmdlets with no XML (D29) |
 
 ---
 
 ## 14. Build order
 
-The process runner comes before the probe, because the probe is a runner run in `DRY` mode. Task registration through the `ScheduledTasks` cmdlets lands with scheduling, and the spike-gated UI work is last.
+The process runner comes before the probe, because the probe is a runner run in `DRY` mode. Task registration through the `ScheduledTasks` cmdlets lands with scheduling, and the probe-gated UI work is last.
 
 1. Job store: `jobs.json` with `schema_version`, atomic writes with `.bak`, quarantine-and-restore with a loud log, cross-process locks (`LockFileEx` or a named mutex) with a stale rule, id hashing, path normalization, and the `Finished` timestamp that prune ages from.
 2. Makefile variable scanning and normalization (`make -pq`, file-regex fallback, never bare `-p`).
@@ -374,4 +374,4 @@ The process runner comes before the probe, because the probe is a runner run in 
 8. Power checks: battery hysteresis 35/30 with the two-reading rule, `HIBERNATEIDLE`, sleep and wake warnings.
 9. CLI extensions and parsers: `stop <id>`, `terminate`, `logs`, `list --json`, `cancel -i` with the selection parser, the duration parser, `resume`, `prune`.
 10. Automated verification from section 12 (items 4, 5, 7–13).
-11. Spike-gated last: input hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, injected filtering, the 300 ms watchdog that reinstalls a silently unhooked hook and logs it, activity grace, and the RDP/pen/touch injected-bit caveat) and UI jobs (`--ui`, `ui.lock`) only after the W0 spike proves injection works on a locked/idle desktop; otherwise deferred to v1.1.
+11. Probe-gated last: input hooks (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`, injected filtering, the 300 ms watchdog that reinstalls a silently unhooked hook and logs it, activity grace, and the RDP/pen/touch injected-bit caveat) and UI jobs (`--ui`, `ui.lock`) only after the W0 input-hook probe works on a locked/idle desktop; otherwise deferred to v1.1.
