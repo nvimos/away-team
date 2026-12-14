@@ -204,6 +204,45 @@ func TestBatteryStopCountsPerCauseNotAbort(t *testing.T) {
 	}
 }
 
+// TestRunAbortedLogEvent pins the away.log record: one run_aborted
+// event with safe k=v only (cause, pid; the job id is the log id).
+func TestRunAbortedLogEvent(t *testing.T) {
+	j := activeJob(t, "abort007")
+	st, stored := newTestStore(t, j)
+	j = stored[0]
+	logger := &recLogger{}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(context.Canceled)
+	opts := Options{
+		Store: st,
+		Log:   logger,
+		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
+			cancel(terminate.ErrTerminate)
+			<-ctx.Done()
+			return res(1, "unknown", nil, runner.KilledByCancel), nil
+		},
+	}
+	if _, _, err := RunOne(ctx, opts, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, e := range logger.events {
+		if e.event != "run_aborted" {
+			continue
+		}
+		found++
+		if e.id != j.ID || e.kv["cause"] != "terminate" || e.kv["pid"] == "" {
+			t.Fatalf("run_aborted event = %+v, want id=%s cause=terminate pid set", e, j.ID)
+		}
+		if len(e.kv) != 2 {
+			t.Fatalf("run_aborted carries extra fields (must be safe k=v only): %+v", e.kv)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("run_aborted events = %d, want 1", found)
+	}
+}
+
 func TestRunOneAbortCause(t *testing.T) {
 	// The --wait/background path (RunOne) gets the same abort
 	// handling as the supervisor through its context.

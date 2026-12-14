@@ -6,6 +6,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"away/internal/job"
 	"away/internal/store"
+	"away/internal/terminate"
 )
 
 func mainArgs(cfg Config, args ...string) (int, string, string) {
@@ -108,6 +110,37 @@ func TestStopKnownJobNothingRunning(t *testing.T) {
 	}
 	if got.State != job.StateActive || got.Aborts != 0 {
 		t.Fatalf("job changed by stop: %+v", got)
+	}
+}
+
+// TestIdleTickAllAbortExits143: a supervisor aborted by the named
+// event with no job running at all still exits 143, not 130/0.
+func TestIdleTickAllAbortExits143(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(terminate.ErrTerminate)
+	code, _, errw := mainArgs(Config{StateDir: t.TempDir(), Context: ctx}, "tick-all")
+	if code != ExitAborted {
+		t.Fatalf("exit = %d, want %d (143) (stderr: %s)", code, ExitAborted, errw)
+	}
+}
+
+// TestStopCompletionOffersJobIDs: __complete for stop (and run)
+// offers job ids like cancel/resume/logs do.
+func TestStopCompletionOffersJobIDs(t *testing.T) {
+	state := t.TempDir()
+	st := &store.Store{Dir: state}
+	added, _, err := st.Add(job.Job{Dir: t.TempDir(), Target: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"stop", "run"} {
+		code, out, errw := mainArgs(Config{StateDir: state}, "__complete", "--", cmd, "")
+		if code != ExitOK {
+			t.Fatalf("__complete %s exit = %d (%s)", cmd, code, errw)
+		}
+		if !strings.Contains(out, added.ID) {
+			t.Fatalf("__complete %s = %q, want job id %s", cmd, out, added.ID)
+		}
 	}
 }
 
