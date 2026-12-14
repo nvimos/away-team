@@ -1,3 +1,5 @@
+//go:build slow
+
 // TASK-317 counter display/reset tests at the CLI seam.
 package cli
 
