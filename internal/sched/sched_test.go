@@ -52,12 +52,26 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 		"-WakeToRun",
 		"-MultipleInstances IgnoreNew",
 		"-Hidden",
-		"New-ScheduledTaskAction -Execute 'C:\\tools\\away.exe' -Argument 'tick-all'",
+		// Hidden launch (TASK-339): the action starts the generated
+		// wscript wrapper, never away.exe directly.
+		"$exe = 'C:\\tools\\away.exe'",
+		"$wrapper = 'C:\\tools\\away-tick-hidden.vbs'",
+		"Set-Content -LiteralPath $wrapper -Encoding Unicode",
+		`CreateObject("WScript.Shell")`,
+		`'shell.Run """' + $exe + '"" tick-all", 0, False'`,
+		"New-ScheduledTaskAction -Execute 'wscript.exe'",
+		`-Argument ('//B "' + $wrapper + '"')`,
 		"Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("register script lacks %q:\n%s", want, reg)
 		}
+	}
+	// The registered exe must not be the console-flashing direct
+	// action anymore (TASK-339); the away path survives only as the
+	// wrapper's Run target, read back by Status.
+	if strings.Contains(reg, "-Execute 'C:\\tools\\away.exe'") {
+		t.Errorf("register script must not start away directly (visible console):\n%s", reg)
 	}
 	// Verified PS 5.1 cmdlet names only (D34): the XML/CIM property
 	// names are not parameters and PowerShell rejects them.
@@ -219,6 +233,11 @@ func TestStatusParsesReadBack(t *testing.T) {
 	if !strings.Contains(q, "Settings.MultipleInstances)") {
 		t.Errorf("status script lacks Settings.MultipleInstances readback:\n%s", q)
 	}
+	// TASK-339: ARGS= must be read back too — it carries the hidden
+	// action's wrapper path that resolveRegisteredExe unwraps.
+	if !strings.Contains(q, `Write-Output "ARGS=`) {
+		t.Errorf("status script lacks ARGS= readback:\n%s", q)
+	}
 	if strings.Contains(q, "MultipleInstancesPolicy") {
 		t.Errorf("status script uses invalid MultipleInstancesPolicy property:\n%s", q)
 	}
@@ -254,17 +273,43 @@ func TestDisableWithoutTaskErrors(t *testing.T) {
 func TestRegisterScriptSetsWakeToRun(t *testing.T) {
 	// F5: the register script sets WakeToRun explicitly (true at
 	// creation, or the carried-over user value on re-register).
-	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
+	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, wrapperPath(`C:\tools\away.exe`), true, 15)
 	if !strings.Contains(on, "-WakeToRun -MultipleInstances") {
 		t.Errorf("register script (wake=true) lacks bare -WakeToRun:\n%s", on)
 	}
-	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false, 15)
+	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, wrapperPath(`C:\tools\away.exe`), false, 15)
 	if !strings.Contains(off, "-WakeToRun:$false") {
 		t.Errorf("register script (wake=false) lacks -WakeToRun:$false:\n%s", off)
 	}
 	// The wake-read script reads Settings.WakeToRun.
 	if s := buildWakeReadScript("away-tick-alice"); !strings.Contains(s, "Settings.WakeToRun") {
 		t.Errorf("wake-read script lacks Settings.WakeToRun:\n%s", s)
+	}
+}
+
+// TestRegisterScriptHiddenLaunch pins TASK-339 shape: the wrapper is written
+// beside the registered exe and the task action is the wscript launcher with
+// the wrapper path quoted for spaces. Presence/shape only, no layout.
+func TestRegisterScriptHiddenLaunch(t *testing.T) {
+	if got := wrapperPath(`C:\tools\some dir\away.exe`); got != `C:\tools\some dir\away-tick-hidden.vbs` {
+		t.Fatalf("wrapperPath = %q", got)
+	}
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\some dir\away.exe`, wrapperPath(`C:\tools\some dir\away.exe`), true, 15)
+	for _, want := range []string{
+		"$exe = 'C:\\tools\\some dir\\away.exe'",
+		"$wrapper = 'C:\\tools\\some dir\\away-tick-hidden.vbs'",
+		"New-ScheduledTaskAction -Execute 'wscript.exe'",
+		`-Argument ('//B "' + $wrapper + '"')`,
+		`0, False'`, // window style 0 (hidden), do not wait
+	} {
+		if !strings.Contains(reg, want) {
+			t.Errorf("register script lacks %q:\n%s", want, reg)
+		}
+	}
+	// The hidden action's exe must stay a bare resolvable wscript; the
+	// away path appears only as the wrapper's Run target.
+	if strings.Contains(reg, "-Execute 'C:") {
+		t.Errorf("register script must not start the away exe directly:\n%s", reg)
 	}
 }
 
@@ -275,11 +320,11 @@ func TestRepeatIntervalScript(t *testing.T) {
 	if m := (&Task{RepeatInterval: 30 * time.Minute}).repeatMinutes(); m != 30 {
 		t.Fatalf("custom repeatMinutes = %d, want 30", m)
 	}
-	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 30)
+	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, wrapperPath(`C:\tools\away.exe`), true, 30)
 	if !strings.Contains(s, "-RepetitionInterval (New-TimeSpan -Minutes 30)") {
 		t.Fatalf("register script lacks 30-minute repeat:\n%s", s)
 	}
-	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 0); !strings.Contains(d, "-Minutes 15)") {
+	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, wrapperPath(`C:\tools\away.exe`), true, 0); !strings.Contains(d, "-Minutes 15)") {
 		t.Fatalf("zero minutes did not default to 15:\n%s", d)
 	}
 }
@@ -316,7 +361,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, wrapperPath(`C:\tools\away.exe`), true, 15)
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {

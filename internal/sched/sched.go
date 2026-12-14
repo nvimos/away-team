@@ -11,6 +11,12 @@
 //     written, read or stored; triggers are passed as objects built with
 //     `New-ScheduledTaskTrigger`.
 //   - Triggers: user logon plus a 15-minute repeat (ONIDLE dropped).
+//   - Action: tick-all starts hidden (TASK-339). The task runs
+//     `wscript.exe //B <wrapper>`; the register script writes the wrapper
+//     (a three-line VBScript) next to the registered away binary, and it
+//     launches `away.exe tick-all` with Shell.Run window style 0, so no
+//     console window is ever shown. Status unwraps that action back to
+//     the away path so the D54 other-binary warning keeps working.
 //   - Protective settings are explicit cmdlet parameters on
 //     `New-ScheduledTaskSettingsSet` (verified PS 5.1 parameter names,
 //     D34): -AllowStartIfOnBatteries, -DontStopIfGoingOnBatteries,
@@ -34,8 +40,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"away/internal/job"
 )
@@ -69,6 +77,7 @@ type PowerShell interface {
 type Task struct {
 	Name           string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
 	ExePath        string        // the binary tick-all launches; empty: os.Executable()
+	WrapperPath    string        // hidden launcher script (TASK-339); empty: beside ExePath
 	PS             PowerShell    // nil: the real PowerShell runner
 	Timeout        time.Duration // nil-range: DefaultTimeout
 	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
@@ -180,7 +189,7 @@ func (t *Task) Enable() error {
 			wake = false
 		}
 	}
-	script := buildRegisterScript(name, exe, wake, t.repeatMinutes())
+	script := buildRegisterScript(name, exe, t.wrapper(exe), wake, t.repeatMinutes())
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
@@ -209,9 +218,10 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// RegisteredExe is the program the task starts, as read by the last
-// Status call; empty when unknown. job.TaskStatus is frozen, so it is
-// not a field there.
+// RegisteredExe is the away program the task starts, as read by the last
+// Status call; the wrapper of a hidden action is unwrapped to its away
+// path, so this names the binary the tick actually runs. Empty when
+// unknown. job.TaskStatus is frozen, so it is not a field there.
 func (t *Task) RegisteredExe() string { return t.registeredExe }
 
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
@@ -252,6 +262,8 @@ func (t *Task) Status() (job.TaskStatus, error) {
 		}
 		return job.TaskStatus{}, err
 	}
+	// ARGS= carries the hidden action's wrapper path (TASK-339); a legacy
+	// direct action leaves it as tick-all and the unwrap falls through.
 	script := `
 $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -259,6 +271,7 @@ if (-not $task) { Write-Output 'EXISTS=no'; exit 0 }
 Write-Output 'EXISTS=yes'
 Write-Output "STATE=$($task.State)"
 Write-Output "EXE=$(@($task.Actions)[0].Execute)"
+Write-Output "ARGS=$(@($task.Actions)[0].Arguments)"
 Write-Output "WAKE=$($task.Settings.WakeToRun)"
 Write-Output "IGNORENEW=$($task.Settings.MultipleInstances)"
 $info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -271,11 +284,17 @@ if ($info) {
 	if err != nil {
 		return job.TaskStatus{}, fmt.Errorf("sched: query task %s: %w", name, err)
 	}
+	var exe, args string
 	for _, line := range strings.Split(out, "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "EXE="); ok {
-			t.registeredExe = strings.Trim(v, `"`)
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "EXE="); ok {
+			exe = strings.Trim(v, `"`)
+		}
+		if v, ok := strings.CutPrefix(line, "ARGS="); ok {
+			args = strings.Trim(v, `"`)
 		}
 	}
+	t.registeredExe = resolveRegisteredExe(exe, args)
 	return parseStatus(out)
 }
 
@@ -310,12 +329,45 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 	return "", errNotRegistered
 }
 
+// wrapperName is the hidden launcher script written beside the registered
+// away binary (TASK-339): the scheduled task runs it through wscript.exe so
+// no console window ever appears.
+const wrapperName = "away-tick-hidden.vbs"
+
+// wrapperPath is the launcher path for a registered exe: appended to the
+// exe's own folder, keeping the exe's separator style (these are Windows
+// paths on any build host, so no filepath.Join here).
+func wrapperPath(exe string) string {
+	if i := strings.LastIndexAny(exe, `/\`); i >= 0 {
+		return exe[:i+1] + wrapperName
+	}
+	return wrapperName
+}
+
+// wrapper returns the launcher path for this task: the explicit override
+// when set, else beside the registered exe.
+func (t *Task) wrapper(exe string) string {
+	if t.WrapperPath != "" {
+		return t.WrapperPath
+	}
+	return wrapperPath(exe)
+}
+
 // buildRegisterScript is the one place the cmdlet arguments live; tests
 // assert on it (D29: no XML anywhere, triggers as objects). Parameter
 // names are the verified PS 5.1 cmdlet names (D34), NOT the XML/CIM
 // property names. $ErrorActionPreference='Stop' ensures a mid-script
 // cmdlet failure cannot exit 0 behind a later succeeding statement.
-func buildRegisterScript(name, exe string, wake bool, minutes int) string {
+//
+// The action is hidden (TASK-339): the script first rewrites the VBScript
+// wrapper beside the exe, then registers `wscript.exe //B <wrapper>` as the
+// task action instead of starting away directly. Windows allocates a console
+// window for a console-subsystem exe (away.exe) whenever Task Scheduler
+// starts it in the interactive session; wscript.exe is a GUI-subsystem host,
+// so it gets no console at all, and its Shell.Run with window style 0 hands
+// the child SW_HIDE in STARTUPINFO, so away's console is created hidden
+// instead of flashing. bWaitOnReturn=False lets wscript exit right away.
+func buildRegisterScript(name, exe, wrapper string, wake bool, minutes int) string {
 	if minutes <= 0 {
 		minutes = int(RepeatInterval / time.Minute)
 	}
@@ -326,12 +378,106 @@ func buildRegisterScript(name, exe string, wake bool, minutes int) string {
 	return `
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
+$exe = ` + quotePS(exe) + `
+$wrapper = ` + quotePS(wrapper) + `
+$vbsRun = 'shell.Run """' + $exe + '"" tick-all", 0, False'
+Set-Content -LiteralPath $wrapper -Encoding Unicode -Value @(
+  "' away tick-all hidden launcher: written by away enable; re-run away enable to refresh it.",
+  'Set shell = CreateObject("WScript.Shell")',
+  $vbsRun
+)
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes ` + fmt.Sprintf("%d", minutes) + `)
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
-$a = New-ScheduledTaskAction -Execute ` + quotePS(exe) + ` -Argument 'tick-all'
+$a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B "' + $wrapper + '"')
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `
+}
+
+// baseName is the last path element for either separator (status parses
+// Windows paths regardless of the build host's separator rules).
+func baseName(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// hiddenHost reports whether a task action starts the hidden VBScript
+// launcher rather than away directly (TASK-339).
+func hiddenHost(exe string) bool {
+	switch strings.ToLower(baseName(exe)) {
+	case "wscript.exe", "wscript":
+		return true
+	}
+	return false
+}
+
+// wrapperRunRe matches the generated wrapper's Run line:
+// shell.Run """<exe>" tick-all", 0, False — the exe is double-quoted for
+// the child command line, so it appears as "" pairs inside the VBScript
+// string literal.
+var wrapperRunRe = regexp.MustCompile(`Run\s+"""(.+?)""\s+tick-all`)
+
+// resolveRegisteredExe returns the away binary the task really starts: a
+// direct action reports it as registered; a hidden action is unwrapped from
+// the generated wrapper so the D54 other-binary warning keeps comparing
+// away paths, not wscript.exe (TASK-339). Unknown (empty) when the wrapper
+// is missing or edited past recognition — better unknown than a bogus
+// wscript.exe that would never match this binary.
+func resolveRegisteredExe(exe, args string) string {
+	if !hiddenHost(exe) {
+		return exe
+	}
+	return wrappedExe(args)
+}
+
+// wrappedExe reads the away path out of the hidden launcher: args carry the
+// wrapper file ("//B <path>", the flag tolerated either way), the wrapper
+// carries the Run line. Empty when either step fails.
+func wrappedExe(args string) string {
+	path := strings.TrimSpace(args)
+	if len(path) >= 3 && strings.EqualFold(path[:3], "//B") {
+		path = strings.TrimSpace(path[3:])
+	}
+	path = strings.Trim(path, `"`)
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	m := wrapperRunRe.FindStringSubmatch(decodeWrapper(data))
+	if m == nil {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// decodeWrapper returns the wrapper's text. Set-Content -Encoding Unicode
+// (what the register script uses) writes UTF-16 with a BOM, which wscript
+// reads natively; a hand-saved ANSI/UTF-8 copy needs no decoding.
+func decodeWrapper(data []byte) string {
+	if len(data) >= 2 && data[0] == 0xFF && data[1] == 0xFE {
+		return decodeUTF16(data[2:], false)
+	}
+	if len(data) >= 2 && data[0] == 0xFE && data[1] == 0xFF {
+		return decodeUTF16(data[2:], true)
+	}
+	return string(data)
+}
+
+func decodeUTF16(b []byte, bigEndian bool) string {
+	u := make([]uint16, 0, len(b)/2)
+	for i := 0; i+1 < len(b); i += 2 {
+		if bigEndian {
+			u = append(u, uint16(b[i])<<8|uint16(b[i+1]))
+		} else {
+			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+		}
+	}
+	return string(utf16.Decode(u))
 }
 
 // parseStatus reads the KEY=value lines Status emits.
