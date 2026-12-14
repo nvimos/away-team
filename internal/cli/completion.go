@@ -51,7 +51,7 @@ var completionFlags = map[string][]string{
 	"add":        {"--ui", "--timeout"},
 	"list":       {"--verbose", "--json", "--logs"},
 	"cancel":     {"-i", "-t"},
-	"remove":     {"--rejected", "--cancelled", "--active", "--running", "--scheduled", "--all"},
+	"remove":     {"--rejected", "--failed", "--cancelled", "--active", "--running", "--scheduled", "--all"},
 	"prune":      {"--older-than", "--dry-run"},
 	"completion": {"-i", "-y"},
 	"logs":       {"-l", "--list", "--prune", "--keep"},

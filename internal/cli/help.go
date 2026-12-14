@@ -130,7 +130,7 @@ var helpSections = []helpSection{
   away cancel <id> | <dir> <target> | -i
                -t <duration>          how long -i waits (default 3m)
   away remove                     delete jobs by state (details: away remove --help)
-               --rejected --cancelled --active --running --scheduled --all
+               --rejected --failed --cancelled --active --running --scheduled --all
   away stop <id>                  stop the process running that job
   away terminate                  stop every other away process
 `,

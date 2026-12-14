@@ -17,7 +17,7 @@ import (
 	"away/internal/pathutil"
 )
 
-const removeUsage = "away remove --rejected | --cancelled | --active | --running | --scheduled | --all"
+const removeUsage = "away remove --rejected | --failed | --cancelled | --active | --running | --scheduled | --all"
 
 // runRemove implements `away remove`. Flags: --rejected, --cancelled,
 // --active, --running, --scheduled, --all; several may combine, --all
@@ -34,6 +34,7 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 			"running":   args.NoArg,
 			"scheduled": args.NoArg,
 			"all":       args.NoArg,
+			"failed":    args.NoArg,
 		},
 	}), argv, removeUsage, errw)
 	if res == nil {
@@ -53,6 +54,9 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	if res.Bool("rejected") {
 		states[job.StateRejected] = true
 	}
+	if res.Bool("failed") {
+		states[job.StateFailed] = true
+	}
 	if res.Bool("cancelled") {
 		states[job.StateCancelled] = true
 	}
@@ -60,7 +64,7 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		states[job.StateActive] = true
 	}
 	if !all && len(states) == 0 && !markerFlags {
-		fmt.Fprintf(errw, "away remove: pick what to remove: --rejected, --cancelled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
+		fmt.Fprintf(errw, "away remove: pick what to remove: --rejected, --failed, --cancelled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
 		fmt.Fprintln(errw, "usage: "+removeUsage)
 		return ExitUsage
 	}

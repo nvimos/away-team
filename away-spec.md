@@ -90,7 +90,7 @@ away logs . [-N]
 away logs -l [<id>|.]
 away logs --prune --keep N
 away run <id> [--wait]
-away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
+away remove [--rejected] [--failed] [--cancelled] [--active | --running | --scheduled | --all]
 away list --json
 away tick-all                       (internal, called by the scheduled task)
 ```
