@@ -1,10 +1,10 @@
 // Package runner executes one run of a job (probe with DRY=1 or the real
 // run) in the job directory (away-spec.md §5, §9; decision D1). The core is
 // OS-agnostic (D30): the process-tree kill lives behind the treeKiller
-// interface, implemented with a creation-time-verified taskkill /T /F on
-// Windows and a verified process-group kill elsewhere. The Windows Job
-// Object primary (§9) is a later lane and remains open (see
-// killer_windows.go).
+// interface. On Windows the primary is a Job Object
+// (KILL_ON_JOB_CLOSE, TerminateJobObject; TASK-317) with a
+// creation-time-verified taskkill /T /F fallback; elsewhere a verified
+// process-group kill (see killer_windows.go).
 //
 // Every run captures combined stdout+stderr into a bounded sink (the
 // last 64 KiB are retained, §11; the status line is tracked as the stream
@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"away/internal/terminate"
 	"away/internal/toolpaths"
 )
 
@@ -39,6 +40,11 @@ import (
 const (
 	KilledByCap    = "cap"
 	KilledByCancel = "cancel"
+	// KilledByAbort is the supervisor's label for a deliberate stop
+	// (terminate/stop/Ctrl-C); the runner itself only ever produces
+	// cap/cancel, and the tick loop relabels an abort-cause cancel
+	// to this value. An aborted run never fails its job.
+	KilledByAbort = "abort"
 )
 
 // WaitDelay bounds how long exec.Cmd.Wait waits for output pipes to drain
@@ -75,6 +81,12 @@ type Options struct {
 	// default make is resolved and when the config-resolved sh
 	// directory is put first on the child's PATH. Nil = no tier 1.
 	ToolConfig map[string][]string
+	// PreKillFlush, when non-nil, is called by the kill watcher
+	// before it kills the tree (TASK-317): on a stop signal it
+	// flushes the run-log buffer (owned by the caller, passed in
+	// through the sink) so output produced before the abort reaches
+	// the log. It must be safe for concurrent use with Sink writes.
+	PreKillFlush func()
 }
 
 // RunResult reports the outcome of one run.
@@ -87,6 +99,10 @@ type RunResult struct {
 	Killed bool
 	// KilledBy is one of the KilledBy* values when Killed is true.
 	KilledBy string
+	// Aborted is the deliberate-stop cause ("terminate", "stop",
+	// "ctrl-c", ...) when the caller's context carried an abort
+	// cause at kill/return time; "" otherwise.
+	Aborted string
 	// Remaining is "yes" or "no" from the last status line, "unknown" when
 	// no line matched.
 	Remaining string
@@ -126,6 +142,10 @@ var (
 	// errIdentityMismatch means the PID no longer resolves to the
 	// captured process (D22 PID reuse): the kill was refused.
 	errIdentityMismatch = errors.New("runner: process identity mismatch (refusing to kill)")
+	// errAbortNoJob means an abort fired with no Job Object assigned:
+	// the taskkill fallback was deliberately not waited out and only
+	// the leader was direct-killed (TASK-317).
+	errAbortNoJob = errors.New("runner: abort kill without a job object (taskkill fallback not waited out)")
 )
 
 // killOutcome is the one message the kill watcher sends back. It is the
@@ -178,6 +198,9 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	cmd.Stdout = stream
 	cmd.Stderr = stream
 	setSysProcAttr(cmd)
+	// Job Object (Windows): created before Start so the child can be
+	// started suspended, assigned, then resumed (see killer_windows.go).
+	js := prepareJobObject(cmd)
 	cmd.WaitDelay = WaitDelay
 
 	res := RunResult{ExitCode: -1, Remaining: "unknown"}
@@ -198,6 +221,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	defer cancel()
 
 	if err := cmd.Start(); err != nil {
+		closeJobObject(js)
 		// Keep the documented -1/unknown shape: a zero RunResult would
 		// look like a completed exit-0 run to a caller that ignores err.
 		return RunResult{ExitCode: -1, Remaining: "unknown"}, fmt.Errorf("%w: %v", ErrIncomplete, err)
@@ -207,6 +231,12 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	// arming the watcher and share it read-only: the watcher must never
 	// fire a bare-PID kill.
 	identity, identityOK := captureIdentity(cmd.Process.Pid)
+	// Assign the (possibly suspended) child to its Job Object and
+	// resume it; on failure the child runs unassigned under the
+	// taskkill fallback. The killer for this run is chosen here so
+	// the watcher never re-reads shared state.
+	_ = finishJobStart(&js, cmd.Process.Pid)
+	killer := killerForRun(js)
 
 	// Kill watcher lifecycle (F1): it exits without firing when the
 	// process completes (processDone), and Run waits for it to exit on
@@ -240,6 +270,13 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		if ctx.Err() == nil {
 			by = KilledByCap
 		}
+		// Deliberate-stop snapshot (one read, like `by`): on an abort
+		// the pre-kill flush runs first, then the Job Object kill —
+		// the slow taskkill fallback is not waited out (TASK-317).
+		abort := terminate.IsAbortCause(context.Cause(ctx))
+		if opts.PreKillFlush != nil {
+			opts.PreKillFlush()
+		}
 		// directKill is the last-resort leader kill (the
 		// exec.CommandContext pattern): it only unblocks Wait when the
 		// verified tree kill could not run or failed. It re-checks
@@ -263,7 +300,17 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 			}
 			return
 		}
-		switch err := defaultKiller.Kill(identity); {
+		if abort && !primaryKillerReady(js) {
+			// Abort path without a Job Object: do not wait out the
+			// 10 s taskkill fallback. The direct leader kill unblocks
+			// Wait; the outcome is unconfirmed (the tick loop treats
+			// ErrKillFailed on the abort path as non-fatal).
+			if directKill() {
+				killCh <- killOutcome{attempted: true, by: by, err: errAbortNoJob}
+			}
+			return
+		}
+		switch err := killer.Kill(identity); {
 		case err == nil:
 			killCh <- killOutcome{attempted: true, killed: true, by: by}
 		case errors.Is(err, errProcessGone):
@@ -286,6 +333,10 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 	// completion (capped or not), and no stale-PID kill can be fired
 	// by a later cancel of a long-lived session context.
 	<-watchDone
+	// Closing the job handle kills any members still in it
+	// (KILL_ON_JOB_CLOSE): on a normal finish that reaps a
+	// grandchild the leader left behind; on a kill it is a no-op.
+	closeJobObject(js)
 	var ko killOutcome
 	haveKO := false
 	select {
@@ -297,6 +348,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		res.Killed = true
 		res.KilledBy = ko.by
 	}
+	res.Aborted = terminate.AbortCauseString(ctx)
 	res.Duration = time.Since(start)
 
 	// The true exit code comes from ProcessState whenever the leader was

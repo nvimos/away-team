@@ -43,5 +43,15 @@ func (unsupportedKiller) Kill(id procIdentity) error {
 // defaultKiller is the process-tree kill used by Run.
 var defaultKiller treeKiller = unsupportedKiller{}
 
+// Job Object state is Windows-only.
+type jobState struct{}
+
+func prepareJobObject(*exec.Cmd) jobState { return jobState{} }
+func finishJobStart(*jobState, int) bool   { return false }
+func closeJobObject(jobState)              {}
+func jobAssigned(jobState) bool            { return false }
+func primaryKillerReady(jobState) bool     { return false }
+func killerForRun(jobState) treeKiller     { return defaultKiller }
+
 // setSysProcAttr is a no-op on unsupported platforms.
 func setSysProcAttr(cmd *exec.Cmd) {}
