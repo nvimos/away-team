@@ -267,3 +267,20 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 | `agent-swarm.md` | claims / merge order only (PM-owned) |
 | `away-spec.md` | the spec; PM amends, changes logged as D-numbered decisions |
 | `.archive/` | dated snapshots of folded-in feedback files (gitignored) |
+
+## Session learnings (2026-12-14)
+
+- Full `go test ./...` runs flake under contention; rerun a single package
+  before calling a failure a regression (Testing discipline).
+- Per-package budgets: cli ~11s, runner ~9s, tick ~14s, harness ~12s,
+  store ~5s, sched ~11s. Default suite target <15s per package.
+- Heavy real-process tests belong behind `//go:build slow`; use `make test-slow`.
+- Mock the process runner and Task Scheduler seams; replace sleeps with
+  `testing/synctest` where deterministic.
+- `fakemake` is cached (<=4 versions, LRU, `make clean` removes); never
+  commit a prebuilt.
+- `away remove` now supports `--failed` in addition to --rejected/--cancelled.
+- Task scheduler (schtasks) is the abstraction target, not Git.
+- Provider rule D58: only `opencode-go/*` models; never direct providers or
+  free-tier. Strongest available non-expensive for coding: DeepSeek V4.1 Flash
+  (SWE-bench 88.7, 25h runway).
