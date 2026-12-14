@@ -3,6 +3,14 @@
 Rules for any agent session working in this repo. Read `progress.md` (§3 decision
 ledger is the single source of truth) and `away-spec.md` before doing anything.
 
+## Reply style (OP, 2026-12-14)
+
+- Reply terse: short, brief, to the point. No elaboration, no preamble,
+  no restating the question. Bullets and commands over prose.
+- Keep bullet sentences to 88 columns. Do not let a line wrap: split a long
+  sentence into sub-items instead.
+- Front-load each sentence: the most important information comes first.
+
 ## Naming the user (OP, 2026-12-14)
 
 - Never call the user "owner" in replies or new text; call the user "OP"
@@ -40,6 +48,36 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   Archiving is automatic and unconditional: it is a standing background part of
   every delegation, done without asking the owner and without mentioning it —
   the owner never needs to request it or approve it.
+
+## Coordination across sessions (OP, 2026-12-14)
+
+- The claim/merge/handoff protocol lives in `agent-swarm.md` (§3 handoff
+  protocol, §5 active lanes); this section is the short list of hard rules.
+- Multiple PM/agent sessions share one working tree and one set of worktrees.
+  Before any stash, merge, commit, worktree creation, or branch deletion,
+  run `git status --short` and `git stash list`; if in-flight work is present
+  (modified tracked files, stashes, or unmerged worktrees), stop and coordinate
+  instead of overwriting it. Never stash, pop, or drop a stash that belongs to
+  another session without recording it in `progress.md` §4.
+- Claim first: write a lane row in `agent-swarm.md` §5 (lane name, branch,
+  owned paths) before editing `main`; stage explicit paths only, never
+  `git add -A` / `git add .`.
+- Verify on a clean worktree: never stash another session's WIP to get a
+  testable tree — use the lane's own worktree or add one from `main`.
+- `make install` requires a clean tree (`git status --porcelain` empty) and
+  green `go vet ./...` + `go test ./...`; a dirty tree makes the stamped git
+  hash a lie. Only the PM installs after merges.
+- The contributor-only restriction (OP, 2026-12-14): this session spawns only
+  contributor models (`opencode-go/beam-contributor`, `opencode-go/iceman-contributor-free`,
+  `opencode-go/muse-spark-1.3-contributor`). Non-contributor spawns need the
+  owner's explicit go-ahead. When every contributor model is quota-limited or
+  protocol-broken, stop and ask rather than silently switching families.
+- In-flight work that is broken or split across stashes must be recorded in a
+  `fix-seshion.<agent>-<ymd>-<hhmm>.md` handoff file in `doc-wip/` (template:
+  `doc-wip/fix-seshion.template.md`; `doc-wip/` is gitignored), listing the
+  stashes, the broken state, and a recommended resolution, before any further
+  destructive git operation. A superseding handoff marks the old one
+  `SUPERSEDED by <file>` at the top.
 
 ## Roster upkeep (owner, 2026-12-13)
 

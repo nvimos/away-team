@@ -48,6 +48,27 @@ PM only. Tag `pre-join-<lane>` before any rebase. A merged tip must build and pa
   spawning is unavailable), max 4 concurrent, every spawn logged with date and PID, files
   carry their author. See `roster.md` for the track record and the 24 h free-quota retry rule.
 
+### Working rules (2026-12-14, after the shared-tree incident)
+
+- Edits go in a lane worktree, not the `main` checkout. If a lane must touch
+  `main`, it writes its §5 row first (lane, branch, owned paths) and updates
+  it when the paths are released.
+- `git stash` is shared, dangerous state: never stash or pop another session's
+  WIP; verify on a clean worktree instead. A stash is only created with the
+  session and date in its message and a `progress.md` §4 row in the same turn.
+- Stage explicit paths only (`git add <file>...`); never `git add -A` in a
+  shared tree, so ledger/roster edits are not swept into another lane's commit.
+- One writer per shared doc at a time (`progress.md`, `roster.md`,
+  `agent-swarm.md`, `away-spec.md`, `away-tasks.md`); the PM is the default
+  writer, other sessions queue their edit in a §3 handoff line.
+- Before dropping a stash, confirm every file in it is already in `HEAD` or
+  the working tree (`git diff stash@{i} HEAD -- <paths>`) or is useless; then
+  record the drop in `progress.md` §4.
+- `make install` only from a clean tree after `go vet ./...` + `go test ./...`
+  green (a dirty tree makes the `-g<hash>` version a lie).
+- Broken/split in-flight state is written to `doc-wip/fix-seshion.<agent>-<ymd>-<hhmm>.md`
+  (template `doc-wip/fix-seshion.template.md`) before any destructive git action.
+
 ### Merge handoff protocol (PM, 2026-12-14)
 
 - One file per coordination event: a lane writes its state here when it becomes

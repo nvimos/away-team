@@ -194,8 +194,14 @@ next model in the board chain, recorded below.
 
 ### Delegation log
 
+Coordination events (claims, stash create/drop, worktree add/remove, handoff
+files) also take a row here: `Role` = `coordination`, `Model` = the session's
+agent, `Result` names the paths/stash and state. A stash row records who
+created it and when it was verified/dropped.
+
 | When | Role | Model | Session | Result |
 |---|---|---|---|---|
+| 2026-12-14 18:30 | coordination | `opencode-go/deepseek-v4.1-flash` | desktop | Verified all 3 stashes (`stash@{0..2}`) against `HEAD`: go.mod/config.go/config_test.go/sched/tickall/tick.go/sched_test.go/roster.md all present in HEAD or working tree (HEAD has later tests). Safe to drop; drop command blocked by shell permission, still pending. Applied coordination doc improvements (CLAUDE.md, agent-swarm.md, progress.md convention, `.gitignore` doc-wip/, fix-seshion template). |
 | 2026-12-12 ~11:05 | wave-B builder (exec) | opencode/deepseek-v4.1-flash-free | process-e5079e4d32ae-d39c7433be4a14b46f1e2ee9 | FAILED at start: opencode free daily limit reached; 0 commits on PR-exec; retry next day |
 | 2026-12-12 ~11:40 | wave-B builder (exec), re-spawn | vibe -p (Mistral, headless) | process-e5079e4d32ae-3bd6af6c0fb461726e47c49a | **done** (exit 0) — 4 commits on PR-exec (c22936f…d1f07cd): internal/runner with D1 parsing, cap kill watcher, treeKiller interface (Windows taskkill / process-group), job.Runner adapter. Deviations flagged: narrow count regex (probe lane carries wider), lossy RunOutcome mapping, Windows kill exit-code 1. PM-verified: vet clean, runner tests pass 11s. |
 | 2026-12-12 ~12:35 | reviewer (exec) | opencode/muse-ember-1.1-free | process-e5079e4d32ae-1709a2557f8c98cb33c61578 | **done** (exit 0) — CHANGES-NEEDED: F1 kill-watcher leak/race BLOCKER, F2 regex rejects canonical count forms BLOCKER, F3 adapter lossy mapping (→ D33), F4 fabricated killed_by, F5–F9 (job object deferred, exit code, buffer bound, build tags). File: review.exec.muse-ember-1.1-free.md |
