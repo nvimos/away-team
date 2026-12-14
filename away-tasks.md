@@ -303,6 +303,11 @@ deletes or rewrites other boxes.
   on Windows 11 (process killed, no events recorded); CHECKLISTS updated.
   Project Director runs `make test-interactive` and records results; box open.
 
+- [ ] Bare `away` target listing contract fix: no phantom targets (`agent/has/no/rule`),
+      shared admission check, spec §152 alignment. TASK-340.
+  Done when: ruleTargets skips directives/functions; bare listing uses the shared target
+      check; spec/tests updated per the three reviews.
+
 - [ ] Scheduled `tick-all` runs hidden: no visible terminal window when the task fires.
       TASK-339.
   Done when: task registration uses a hidden launch; `away enable` refreshes the
