@@ -293,7 +293,7 @@ func TestLogsHelpAndCompletion(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "--prune --keep N") {
 		t.Fatalf("logs --help: code %d out %q", code, out)
 	}
-	for _, want := range []string{"away logs <id> [-N]", "away logs -l [<id>]", "showing -<k>", "--list"} {
+	for _, want := range []string{"away logs <id> [-N]", "away logs . [-N]", "away logs -l [<id>|.]", "showing -<k>", "--list", "no jobs in this folder"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("logs --help lacks %q:\n%s", want, out)
 		}
@@ -305,6 +305,9 @@ func TestLogsHelpAndCompletion(t *testing.T) {
 	code, out, _ = logsCall(t, state, "-hh")
 	if code != ExitOK || !strings.Contains(out, "away list [-v|--verbose] [.] [<state>] [--json] [--logs]") {
 		t.Fatalf("state-section list line lacks --logs: code %d out %q", code, out)
+	}
+	if !strings.Contains(out, "away logs <id>|.") || !strings.Contains(out, "away logs -l [<id>|.]") {
+		t.Fatalf("-hh state section lacks the logs . forms: code %d out %q", code, out)
 	}
 	code, out, _ = logsCall(t, state, "__complete", "logs", "--")
 	if code != ExitOK || !strings.Contains(out, "--prune\n") || !strings.Contains(out, "--keep\n") || !strings.Contains(out, "--list\n") {

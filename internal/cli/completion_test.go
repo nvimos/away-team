@@ -302,6 +302,23 @@ func TestCompleteHelper(t *testing.T) {
 		t.Fatalf("id completion with prefix a = %q, want abc123", out)
 	}
 
+	// logs also offers "." (this folder) next to the job ids; the
+	// other id-taking commands do not.
+	code, out, _ = runC(t, []string{"__complete", "logs", ""}, cfg)
+	if code != ExitOK || !strings.Contains(out, ".\n") || !strings.Contains(out, "abc123\n") {
+		t.Fatalf("logs completion must offer . with the ids: %q", out)
+	}
+	code, out, _ = runC(t, []string{"__complete", "logs", "."}, cfg)
+	if code != ExitOK || out != ".\n" {
+		t.Fatalf("logs completion with prefix . = %q, want just .", out)
+	}
+	for _, cmd := range []string{"cancel", "resume"} {
+		code, out, _ = runC(t, []string{"__complete", cmd, ""}, cfg)
+		if code != ExitOK || strings.Contains(out, ".\n") {
+			t.Fatalf("%s completion must not offer .:\n%s", cmd, out)
+		}
+	}
+
 	code, out, _ = runC(t, []string{"__complete", "remove", "--"}, cfg)
 	if !strings.Contains(out, "--running\n") || !strings.Contains(out, "--scheduled\n") {
 		t.Fatalf("remove completion lacks the D42 flags:\n%s", out)

@@ -87,13 +87,16 @@ var helpSections = []helpSection{
 	{
 		name: "state", title: "Checking state", from: helpBasic,
 		basic: `  away list                           all jobs, grouped by state
-  away logs <id>                      the newest run log
+  away logs <id>|.                    the newest run log
 `,
 		cmds: `  away list [-v|--verbose] [.] [<state>] [--json] [--logs]
   away status
-  away logs <id>                  (details: away logs --help)
+  away logs <id>|.
+  away logs -l [<id>|.]           (details: away logs --help)
 `,
 		notes: `      . = only the jobs of the current folder. The home folder shows as ~.
+      For logs, one folder job shows its log; several show the grouped
+      listing.
       <state>: running, scheduled, active, done, rejected, cancelled,
       failed, stalled, blocked. 'active' shows running and scheduled.
 `,

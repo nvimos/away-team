@@ -27,7 +27,8 @@ func printVersion(w io.Writer, version string) {
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
 	"logs": `away logs <id> [-N]
-away logs -l [<id>]
+away logs . [-N]
+away logs -l [<id>|.]
 away logs --prune --keep N
 
 Every run of a job writes one log file under <state dir>/logs/<job id>/
@@ -41,6 +42,15 @@ else unreadable is an error (exit 1). A job that ran without a log
 shows that run's outcome, and names the scheduled task's away when
 it is not this one.
 
+"." as the id means the store job(s) defined in the current folder
+(exactly this folder, no subfolders; only the literal "." counts).
+With exactly one such job, the log forms are exactly "away logs <id>"
+(including -N). With several, "away logs ." prints the grouped
+listing for those jobs (the same stdout as "away list --logs .")
+plus a hint on stderr naming how many jobs the folder holds, and
+"-N" is a usage error (exit 2): name one job instead. With none it
+prints "no jobs in this folder" (exit 0).
+
   -N                 show the Nth log back from the newest (-1 is
                      the one before it, -200 works as one number);
                      -0 or no index is the newest, and an offset
@@ -53,18 +63,22 @@ it is not this one.
                      -N, or -N with -l is a usage error (exit 2).
   -l, --list         list the retained log files, newest first, as
                      "<filename>  <bytes>". With an id, that job's
-                     files only; without one, every job directory
-                     with logs under logs/ (removed jobs included),
-                     grouped under a bare job-id header (directories
-                     without logs are omitted). A known job with
-                     no files says so (exit 0); an unknown id is
-                     an error (exit 1). -l with --prune/--keep or
-                     -N is a usage error (exit 2).
+                     files only; with ".", the grouped listing of
+                     the current folder's jobs, exactly as
+                     "away list --logs ." (jobs without files are
+                     omitted, no hint line); without one, every job
+                     directory with logs under logs/ (removed jobs
+                     included), grouped under a bare job-id header
+                     (directories without logs are omitted). A known
+                     job with no files says so (exit 0); an unknown
+                     id is an error (exit 1). -l with --prune/--keep
+                     or -N is a usage error (exit 2).
   --prune --keep N   keep the N newest log files of every job (removed
                      jobs included) and delete the rest; prints one
                      line per job that lost files. --keep 0 deletes
                      all. Pruning a running job's log loses that log,
-                     never the run. Usage errors exit 2 and touch
+                     never the run. An id or "." with --prune is a
+                     usage error. Usage errors exit 2 and touch
                      nothing.
 `,
 	"config": `away config
