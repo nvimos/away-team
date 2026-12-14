@@ -35,7 +35,7 @@ Rules:
 
 - 2026-12-12 — PM / integrator (this Vibe session, Mistral): coordination, ledger,
   merges.
-- 2026-12-12 ~16:45 — wave-E builder (power/idle/gates) via `vibe -p` (Mistral,
+- 2026-12-12 ~16:45 — wave-E builder (power/idle/gates) via vibe -p (Mistral,
   headless): internal/power + internal/idle on PR-io; process
   e5079e4d32ae-5888155a8507549d59f5755a. Historical lane, now complete.
 - All other slots idle. Planning-era agents (brief editor, spec repair, planning

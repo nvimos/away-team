@@ -16,8 +16,8 @@ time_limit=${time_limit:-22}
 
 # names prints one agent per line, in roster order. Everything from "Poor work" on is history, not roster.
 names() {
-  sed '/^## Poor work/,$d' "$root/roster.md" | tr -d '\r' |
-    grep -oE '`((opencode-go|opencode|google)/[^` ]+|vibe -p|ask-gemini)`|^## Claude subagents' |
+  sed '/^### Suspended/,$d' "$root/roster.md" | tr -d '\r' |
+    grep -oE '`((opencode-go|opencode|google)/[^` *]+|vibe -p|ask-gemini)`|^## Claude subagents' |
     sed -e 's/`//g' -e 's/^vibe -p$/vibe/' -e 's/^## Claude.*/claude\/haiku/' |
     awk '!seen[$0]++' |
     grep -F -- "${only:-}"
