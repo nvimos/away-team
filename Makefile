@@ -56,6 +56,11 @@ vet:
 clean:
 	@rm -f away$(GOEXE)
 
+# Interactive input-hook probe runner (TASK-337). Project Director-gated.
+.PHONY: test-interactive
+test-interactive:
+	@pwsh -NoProfile -ExecutionPolicy Bypass -File tool/probe/interactive/run.ps1
+
 # Real calls: one request of each agent's quota. only=<text> asks the agents
 # whose name contains text, dry=1 prints the names, time_limit=<seconds> per agent.
 .PHONY: agents-up

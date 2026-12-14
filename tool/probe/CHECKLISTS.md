@@ -115,24 +115,28 @@ bit are treated as real user input.
 unit-tested on every OS) and `tool/probe/hooks/` (Windows-only
 `WH_KEYBOARD_LL` logger, `cmd/hooks`).
 
+**Interactive runner:** `make test-interactive` (Q3 portion) builds the
+logger, detects AutoHotkey (PATH/known locations), runs all six send modes
+(`SendInput`, `SendEvent`, `SendPlay`, `Send`, `SendRaw`, `SendText`) one key
+per mode, prompts for a real hardware key reference, parses the log, and
+prints `injected`/`flags` per mode. Temp output stays under `%TEMP%`.
+
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Build the logger:
+2. Run `make test-interactive` (it builds the logger and detects AutoHotkey).
+   Manual fallback:
    ```powershell
    go build -o "$env:TEMP\away-probe-hooks.exe" ./tool/probe/hooks/cmd/hooks
    ```
-3. Have AutoHotkey installed and an AHK script that sends one key per mode:
-   ```ahk
-   SendInput {a}
-   SendEvent {b}
-   SendPlay {c}
-   ```
-4. Pick an output file path, e.g. `$env:TEMP\hooks-q3.log`.
+3. AutoHotkey v2 installed. The runner sends one key per mode:
+   `SendInput a`, `SendEvent b`, `SendPlay c`, `Send d`, `SendRaw e`,
+   `SendText f`.
+4. Output log under `%TEMP%\away-probe-interactive\hooks.log`.
 
 ### Run
 
-5. Start the logger:
+5. Start the logger (the runner does this):
    ```powershell
    & "$env:TEMP\away-probe-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q3.log"
    ```
@@ -175,13 +179,19 @@ unit-tested on every OS) and `tool/probe/hooks/` (Windows-only
 
 **Code built (not run):** same as Q3.
 
+**Interactive runner:** `make test-interactive` (Q4 portion) runs `Click`,
+`Click "Right"` and `Send "{Click}"`, prompts for a real click, parses
+`WM_*BUTTONDOWN` lines, and prints `injected`/`flags`.
+
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Build the logger (see Q3 step 2).
-3. AHK script that clicks once:
+2. Run `make test-interactive` (Q4 portion).
+3. AHK click scripts (the runner uses these):
    ```ahk
    Click
+   Click "Right"
+   Send "{Click}"
    ```
 4. Output file, e.g. `$env:TEMP\hooks-q4.log`.
 
@@ -217,10 +227,16 @@ low-level hook is installed, versus uninstalled?
 
 **Code built (not run):** same as Q3.
 
+**Interactive runner:** `make test-interactive` (Q5 portion) runs the sequence
+`SendInput "abc123{Enter}"` twice — baseline (no hook) and installed (hook) —
+captures the target (Notepad) text via UI Automation for both, parses the
+installed hook log's `WM_KEYDOWN` vk order, and reports pass/fail with
+differences automatically.
+
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Build the logger (see Q3 step 2).
+2. Run `make test-interactive` (Q5 portion).
 3. An AHK script sending a known sequence, e.g.
    ```ahk
    SendInput abc123{Enter}
