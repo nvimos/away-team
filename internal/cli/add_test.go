@@ -448,7 +448,7 @@ func TestAddMaxRunStoredValue(t *testing.T) {
 		args        []string
 		wantSeconds int64
 	}{
-		{"unset defaults to 45m", []string{"all"}, 45 * 60},
+		{"unset defaults to 45m", []string{"all"}, 2700},
 		{"explicit space form", []string{"--timeout", "30m", "all"}, 30 * 60},
 		{"equals form", []string{"--timeout=1h", "all"}, 60 * 60},
 		{"explicit 0 is no cap", []string{"--timeout", "0", "all"}, 0},
