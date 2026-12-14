@@ -1,21 +1,28 @@
-# W0 spike — owner-gated live checklists
+# W0 spike — Project Director-gated live checklists
 
 > **Q3-Q6 BUILT, NOT RUN:** The keyboard/mouse injected-flag, hook-interaction,
 > and activity-grace checks (spec section 12 items 1-3 and 6) now have buildable
-> probe code under `tool/spike/hooks/`. They remain owner-gated: built, NOT run.
-> Live checks are PC-run only.
+> probe code under `tool/spike/hooks/`. They remain Project Director-gated:
+> built, NOT run. Live checks are run by the Project Director on the machine.
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
-**Status: built, NOT run.** Every check below takes over the owner's machine
-(sleep, input, desktop). Per the brief §6/§8 and spec §12 items 1–3 and 6, run
-one only when the owner says so in that request. Building the check is not
-permission to run it. The PM records results in `progress.md`; this file stays
-the checklist, not the result log.
+**Status: built, NOT run.** Every check below takes over the Project Director's
+machine (sleep, input, desktop). Per the brief §6/§8 and spec §12 items 1–3
+and 6, run one only when the Project Director says so in that request.
+Building the check is not permission to run it. The PM records results in
+`progress.md`; this file stays the checklist, not the result log.
+
+Why these need the interactive desktop: the probe code is a Windows low-level
+keyboard/mouse hook (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`) that only receives events
+from the active desktop session; the checks compare injected keys (AutoHotkey
+sends) with real hardware keystrokes, which unit tests cannot produce. The
+current v1 away build does not use these hooks — they are only for the v1.1
+spike, gated on these results.
 
 Rules for whoever runs a check:
 
-- Owner present, work saved, machine on AC, no away job running.
+- Project Director present, work saved, machine on AC, no away job running.
 - One section at a time. Stop at the first failure and record what was seen.
 - Record exact wall-clock times, the exact command lines, and raw tool output.
   Do not translate or parse localized Windows text; paste it.
@@ -35,7 +42,7 @@ keeping the display on, and does `Release` restore normal sleep?
 
 ### Preconditions and setup
 
-1. Owner at the machine; AC connected; sleep timeout currently known.
+1. Project Director at the machine; AC connected; sleep timeout currently known.
 2. Save the current sleep settings before changing them, for example:
    ```powershell
    powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE
@@ -109,7 +116,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
 
 ### Preconditions and setup
 
-1. Owner at the machine; save work; no away job running.
+1. Project Director at the machine; save work; no away job running.
 2. Build the logger:
    ```powershell
    go build -o "$env:TEMP\away-spike-hooks.exe" ./tool/spike/hooks/cmd/hooks
@@ -148,7 +155,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
   0x10 is recorded in `progress.md`.
 - FAIL: the logger exits early, drops events, does not call
   `CallNextHookEx` (system input stalls), or the flags column is missing the
-  0x10 bit for modes the owner expected to be injected.
+  0x10 bit for modes the Project Director expected to be injected.
 
 ### What this does NOT prove
 
@@ -169,7 +176,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
 
 ### Preconditions and setup
 
-1. Owner at the machine; save work; no away job running.
+1. Project Director at the machine; save work; no away job running.
 2. Build the logger (see Q3 step 2).
 3. AHK script that clicks once:
    ```ahk
@@ -211,7 +218,7 @@ low-level hook is installed, versus uninstalled?
 
 ### Preconditions and setup
 
-1. Owner at the machine; save work; no away job running.
+1. Project Director at the machine; save work; no away job running.
 2. Build the logger (see Q3 step 2).
 3. An AHK script sending a known sequence, e.g.
    ```ahk
@@ -256,9 +263,9 @@ the frozen `internal/*` (not touched by this spike).
 
 ### Preconditions and setup
 
-1. Owner at the machine on AC; save work; no away job running.
+1. Project Director at the machine on AC; save work; no away job running.
 2. A real away job running with a known idle/cap policy, or the equivalent
-   manual reproduction the owner uses.
+   manual reproduction the Project Director uses.
 3. A way to produce real hardware input (keyboard/mouse) for a measured
    duration, then stop.
 4. A timer.
