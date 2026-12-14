@@ -302,3 +302,7 @@ deletes or rewrites other boxes.
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
   Done when: hooks implemented in internal/idle, wired on Windows, fallback
       kept, spec updated; Project Director runs the live checks.
+  Code merged 6d8c3de (PR-hook-tracking, 695c841): hook source, injected
+  filter, 300 ms watchdog best-effort (zero-handle reinstall), GetLastInputInfo
+  fallback, tickall logger seam, spec updated; build ok, no tests/vet per pause.
+  Live checks remain Project Director-run; box stays open until they pass.

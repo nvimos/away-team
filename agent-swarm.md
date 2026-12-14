@@ -98,7 +98,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | PR-resume-minors (9 review minors) | merged into main as `754880f` (was `6fb746a`) | **merged** — all 9 minors fixed; go build ok, gofmt clean, no tests/vet per Director pause; worktree/branch removed | paths clean in main |
 | PR-config-help (TASK-336) | merged into main as `c2fdc9a` (was `034fc6f`) | **merged** — `away config --list/-l`, config help + main `-hhh` layout per `help-layout.md`; presence tests; build ok, no tests/vet per pause; worktree/branch removed | paths clean in main |
 | PR-probe-runner (TASK-337) | `PR-probe-runner` (worktree `../nvimos-away-team.ws/probe-runner`, from `00ed763`) | **building** — `opencode-go/beam-contributor` subagent `ses_d89dbec49ffeCr1MGqzhef5CV0`, prompt `.prompts/2026-12-14-2100-builder-beam-probe-runner.md` | `Makefile`, `tool/probe/**` — worktree only; main checkout untouched |
-| PR-hook-tracking (TASK-338) | `PR-hook-tracking` (worktree `../nvimos-away-team.ws/hook-tracking`, from `00ed763`) | **building** — `opencode-go/beam-contributor` subagent `ses_d89dbec2affeYK6ozFM07qlRQV`, prompt `.prompts/2026-12-14-2100-builder-beam-hook-tracking.md` | `internal/idle/**`, `internal/cli/tickall.go`, `away-spec.md` — worktree only; main checkout untouched |
+| PR-hook-tracking (TASK-338) | merged into main as `6d8c3de` (was `695c841`) | **merged** — v1.1 hook input source, injected filter, 300 ms watchdog, fallback, tickall logger, spec; build ok, no tests/vet per pause; live checks pending Project Director; worktree/branch removed | paths clean in main |
 
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
