@@ -28,6 +28,7 @@ import (
 	"away/internal/args"
 	"away/internal/job"
 	"away/internal/log"
+	"away/internal/makefile"
 	"away/internal/store"
 )
 
@@ -90,6 +91,10 @@ type Config struct {
 	// BackgroundRun overrides the detached re-exec for `away run`
 	// (tests). Nil spawns the real child; the return is the child pid.
 	BackgroundRun func(id string) (pid int, err error)
+	// MakeRunner, when set, replaces the real exec runner used by the
+	// bare listing's admission-parity target check (tests). Nil uses
+	// makefile.CheckTarget's real process runner.
+	MakeRunner makefile.Runner
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string

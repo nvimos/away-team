@@ -4,7 +4,6 @@ package cli
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,18 +12,23 @@ import (
 	"away/internal/makefile"
 )
 
-// requireMake skips the test when no make is on PATH: the bare
-// listing shares admission's real-make target check
-// (makefile.CheckTarget), so without make nothing is listed.
-func requireMake(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("make"); err != nil {
-		t.Skipf("no make on PATH: %v", err)
-	}
+// targetSetRunner makes target checks pass only for the named targets,
+// without spawning make.
+type acceptMakeRunner struct{}
+
+func (acceptMakeRunner) Run(context.Context, string, string, ...string) (string, string, int, error) {
+	return "", "", 0, nil
 }
 
+type targetSetRunner map[string]bool
+
+func (r targetSetRunner) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	if len(args) >= 2 && args[len(args)-2] == "-pn" && r[args[len(args)-1]] {
+		return "", "", 0, nil
+	}
+	return "", "", 2, nil
+}
 func TestBareListsCompatibleTargets(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "SHELL := bash\nn ?= 200\ninclude extra.mk\n\nbuild:\n\t@:\n\ntest: build\n\t@echo $(n)\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -34,7 +38,7 @@ func TestBareListsCompatibleTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -67,7 +71,7 @@ func TestBareListsCompatibleTargets(t *testing.T) {
 func TestBareBriefHelpWithoutTargets(t *testing.T) {
 	// Empty dir: no Makefile at all.
 	chdir(t, t.TempDir())
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -83,7 +87,6 @@ func TestBareBriefHelpWithoutTargets(t *testing.T) {
 }
 
 func TestBareListsScheduledHere(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "build:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -118,7 +121,6 @@ func TestBareListsScheduledHere(t *testing.T) {
 // invocation is strictly read-only — even with compatible targets and
 // an empty state directory, no jobs.json (or any store file) appears.
 func TestBareNeverCreatesStore(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "build:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -150,7 +152,7 @@ func TestBareNeverCreatesStore(t *testing.T) {
 // in its value and a target-specific-only line, so a parser that turns
 // those into fake targets fails the invariant.
 func TestBareSharesAdmissionTargetCheck(t *testing.T) {
-	requireMake(t)
+	runner := targetSetRunner{"build": true}
 	dir := t.TempDir()
 	mk := strings.Join([]string{
 		"agent ?= opencode",
@@ -170,7 +172,7 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: runner})
 	if code != ExitOK {
 		t.Fatalf("bare exit = %d (stderr %s)", code, errw.String())
 	}
@@ -183,7 +185,7 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 		t.Fatalf("no compatible targets found in:\n%s", got)
 	}
 	for _, tgt := range targets {
-		ok, err := makefile.CheckTarget(context.Background(), dir, "", tgt)
+		ok, err := makefile.CheckTargetWithRunner(context.Background(), dir, "", tgt, runner)
 		if err != nil {
 			t.Fatalf("CheckTarget(%q): %v", tgt, err)
 		}
@@ -199,7 +201,7 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 	if strings.Contains(got, "%.gen") {
 		t.Errorf("bare listed a pattern rule:\n%s", got)
 	}
-	if ok, err := makefile.CheckTarget(context.Background(), dir, "", "no-such-target"); err != nil || ok {
+	if ok, err := makefile.CheckTargetWithRunner(context.Background(), dir, "", "no-such-target", runner); err != nil || ok {
 		t.Errorf("CheckTarget(no-such-target) = %v, %v; want false, nil", ok, err)
 	}
 	// The guard line's prose tokens and the assignment/value split are
@@ -218,14 +220,13 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 }
 
 func TestBareAwayResumeCarriesTimeoutFlagTrailing(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 45m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -239,14 +240,13 @@ func TestBareAwayResumeCarriesTimeoutFlagTrailing(t *testing.T) {
 }
 
 func TestBareAwayResumeVarsColumnShowsContractKnobs(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "model ?= default\neffort ?= default\nmax-runtime ?= 45m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -259,14 +259,13 @@ func TestBareAwayResumeVarsColumnShowsContractKnobs(t *testing.T) {
 }
 
 func TestBareTargetWithoutMaxRuntimeHasNoTimeout(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "away-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -280,14 +279,13 @@ func TestBareTargetWithoutMaxRuntimeHasNoTimeout(t *testing.T) {
 }
 
 func TestBareAwayResumeNonDefaultMaxRuntime(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 90m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
@@ -301,14 +299,13 @@ func TestBareAwayResumeNonDefaultMaxRuntime(t *testing.T) {
 }
 
 func TestBareAwayResumeInvalidMaxRuntimeOmitsTimeout(t *testing.T) {
-	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 45 m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	chdir(t, dir)
-	code, out, errw := runMain(Config{})
+	code, out, errw := runMain(Config{MakeRunner: acceptMakeRunner{}})
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
 	}
