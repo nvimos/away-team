@@ -74,14 +74,41 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		if len(parts) == 0 {
 			parts = []string{"-"}
 		}
+		// away-resume carries max-runtime as its per-task timeout even
+		// though the target reaches it through $(prompt); surface it in
+		// the vars column so the knob is visible.
+		if t == "away-resume" {
+			if mr, ok := knobs["max-runtime"]; ok {
+				if len(parts) == 1 && parts[0] == "-" {
+					parts = []string{}
+				}
+				found := false
+				for _, p := range parts {
+					if strings.HasPrefix(p, "max-runtime=") {
+						found = true
+						break
+					}
+				}
+				if !found {
+					val := mr.Value
+					if len(val) > 20 {
+						val = val[:20] + "..."
+					}
+					parts = append(parts, "max-runtime="+val)
+				}
+				if len(parts) == 0 {
+					parts = []string{"-"}
+				}
+			}
+		}
 		cols[i] = "    vars: " + strings.Join(parts, " ")
 		// Carry a per-task timeout on the one-liner when the Makefile
 		// defines max-runtime (the away-resume contract's knob), so the
 		// scheduled job stores it and uses it on every start.
-		cmd := "  away add " + t
-		// Only the away-resume contract (or a target that explicitly
-		// references max-runtime) carries the per-task timeout; other
-		// targets keep the plain one-liner.
+		// away add requires flags before the target (StopAtFirstArg), so
+		// the per-task timeout must precede <target> to be runnable.
+		cmd := "  away add "
+		timeoutVal := ""
 		usesMaxRuntime := (t == "away-resume")
 		if !usesMaxRuntime {
 			for _, name := range makefile.TargetKnobs(wd, t) {
@@ -93,16 +120,20 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		}
 		if usesMaxRuntime {
 			if mr, ok := knobs["max-runtime"]; ok {
-				cmd += " --timeout " + mr.Value
+				timeoutVal = mr.Value
 			} else {
 				for _, v := range makefile.FileVars(wd) {
 					if v.Name == "max-runtime" && v.Op == "?=" {
-						cmd += " --timeout " + v.Value
+						timeoutVal = v.Value
 						break
 					}
 				}
 			}
 		}
+		if timeoutVal != "" {
+			cmd += "--timeout " + timeoutVal + " "
+		}
+		cmd += t
 		cmds[i] = cmd
 		if n := len(cmd); n > width {
 			width = n
