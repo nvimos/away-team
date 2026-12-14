@@ -28,6 +28,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 
 ## Roster upkeep (owner, 2026-12-13)
 
+- `roster.md` is plain bullet lists, one dated entry per fact (the former table
+  form was dropped, 2026-12-14); per-model capability notes live in the section
+  for that model.
 - An agent that is out of credits, tokens or quota comes off the active roster
   at once: move it to the "Suspended" section of `roster.md` with the reason and
   when to retry. Do not spawn suspended agents. Move one back once a small test
@@ -119,7 +122,7 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 | File | Role |
 |---|---|
 | `progress.md` | decision ledger (§3), streams, delegation log (§4); completed items pruned after ~7–14 days, history lives in `git log` |
-| `roster.md` | agents: active, available, poor-work, quota incidents, evaluation notes |
+| `roster.md` | agent roster in plain bullet lists (dated entries, capability notes per model); source of truth for spawns |
 | `agent-swarm.md` | claims / merge order only (PM-owned) |
 | `away-spec.md` | the spec; PM amends, changes logged as D-numbered decisions |
 | `.archive/` | dated snapshots of folded-in feedback files (gitignored) |

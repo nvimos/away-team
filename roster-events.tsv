@@ -36,3 +36,32 @@ time	agent	event	window	retry_at	detail
 2026-12-13 20:33	google/gemini-flash-latest	suspend	day	~2026-12-14 09:00	Daily 20/day quota exceeded as fallback stacked-help reviewer (PID 17920, exit 1, 0 output); Google says retry in ~12.5h.
 2026-12-13 20:35	opencode/nemotron-3.5-lightning-free	suspend	unknown	unknown	Free usage limit reached as stacked-help verifier (PID 21312, exit 1, 0 output).
 2026-12-13 21:22	opencode/flint-v1.1-free	suspend	unknown	unknown	Free usage limit reached mid-verification of sched-logs (PID 24308, exit 1); evidence gathered, no verdict issued.
+2026-12-13 23:49	opencode/deepseek-v4.1-flash-free	suspend	unknown	2026-12-14	free limit reached as prieagen.profile.D PR-tests reviewer (0 output)
+2026-12-14 00:04	opencode/flint-v1.1-free	resume			verify spawn PASS (prieagen.profile.D PR-tests, 6/6)
+2026-12-14 09:37	ask-gemini	ok			test call
+2026-12-14 09:37	opencode/muse-ember-1.1-free	ok			test call
+2026-12-14 09:37	opencode/flint-v1.1-free	ok			test call
+2026-12-14 09:37	opencode/iceman-free	ok			test call
+2026-12-14 09:37	opencode/mimo-v2.6-flash-free	ok			test call
+2026-12-14 09:37	google/gemini-3.5-flash-lite	ok			test call
+2026-12-14 09:37	google/gemini-3-flash-preview	resume			test call
+2026-12-14 09:37	claude/haiku	ok			test call
+2026-12-14 09:37	opencode/nemotron-3.5-lightning-free	resume			test call
+2026-12-14 09:37	opencode/deepseek-v4.1-flash-free	resume			test call
+2026-12-14 09:37	vibe	suspend	unknown		Vibe budget exhausted.
+2026-12-14 09:37	opencode/hy4-flash-free	ok			test call
+2026-12-14 09:37	opencode/nemotron-3.5-super-vl-free	ok			test call
+2026-12-14 09:38	opencode/subq-savant-1.4-free	ok			test call
+2026-12-14 09:40	opencode/muse-ember-1.1-free	ok			test call
+2026-12-14 09:40	opencode/iceman-free	ok			test call
+2026-12-14 09:40	opencode/flint-v1.1-free	ok			test call
+2026-12-14 09:40	google/gemini-3.5-flash-lite	ok			test call
+2026-12-14 09:40	google/gemini-3-flash-preview	ok			test call
+2026-12-14 09:40	opencode/mimo-v2.6-flash-free	ok			test call
+2026-12-14 09:40	opencode/nemotron-3.5-lightning-free	ok			test call
+2026-12-14 09:40	claude/haiku	ok			test call
+2026-12-14 09:40	opencode/deepseek-v4.1-flash-free	ok			test call
+2026-12-14 09:40	opencode/hy4-flash-free	ok			test call
+2026-12-14 09:40	vibe	suspend	unknown		Vibe budget exhausted.
+2026-12-14 09:40	opencode/nemotron-3.5-super-vl-free	ok			test call
+2026-12-14 09:40	opencode/subq-savant-1.4-free	ok			test call

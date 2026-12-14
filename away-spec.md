@@ -10,6 +10,17 @@ Status: design agreed in discussion, not yet implemented.
 
 ---
 
+## Roster (ops, owner, 2026-12-14)
+
+The agent roster is the ops record of which agents exist, which are in use, and how they perform. Source of truth: the away repo's `roster.md`.
+
+- `roster.md` is plain bullet lists, one dated entry per fact; the former table form was dropped.
+- Per-model capability notes live in the section for that model (Available, Suspended, Poor work, Quota incidents, Evaluation notes).
+- A Transcript section is appended as a dated log of suspend/resume/ok/test events (mirrored in `roster-events.tsv`).
+- An agent out of credits, tokens or quota comes off the active roster at once (Suspended section, reason + retry date). Do not spawn suspended agents.
+
+---
+
 ## Amendments from v1
 - Status line `remaining work = yes|no [count=N]` is printed by EVERY run (dry and real) and parsed with a count-optional regex; runs are NOT re-probed after the fact; killed run prints no line and is stall-neutral; a run killed at its cap increments `consecutive_timeouts`, and 3 consecutive cap-kills with no completed run in between mark a job stalled with reason `cap-loop`; canonical Makefile pattern evaluates count AFTER recipe work.
 - Tick-all is a long-lived supervisor for the logon session (logon to logoff, or until the queue is empty or a stop condition is hit), holding `jobs.lock` only around state mutations; a second instance refuses with `already running (pid N)`.
