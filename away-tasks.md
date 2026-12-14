@@ -113,13 +113,17 @@ deletes or rewrites other boxes.
   `|| true` tolerance and guard comments; tests pin the template bytes.
   Done (957d14e): internal/cli/contract.go; template bytes pinned by
   contract_test.go; routing, prefix matching, help entries covered.
-- [ ] Resumable-agent parameters: model/effort/max-runtime in the template
+- [x] Resumable-agent parameters: model/effort/max-runtime in the template
       and prompt (openspec: .../away-agent-tasks/proposal.md, "Next task").
   Done when: template variables with defaults reach recipe and prompt;
       max-runtime single-source-of-truth decided by the Project Director.
-  Work remaining: add `model`, `effort` and `max-runtime` variables to the
-  away-resume Makefile target and prompt with defaults, and pass the job's
-  `timeout` through; implement and test.
+  Done (merge 2026-12-14, branch PR-resume-params, commits
+  b2ae89c/feb1420/5082db2): Makefile and `away contract` template define
+  model/effort/max-runtime (`max-runtime ?= 45m`) and inject them into the
+  prompt; `away add` recognizes its options anywhere in argv; bare one-liner
+  carries `away add away-resume --timeout 45m`. Review subq-savant VERDICT
+  merge (9 minors deferred); verifier hy4-flash PASS 4/4 (no tests/vet per
+  Director pause).
   > RULED (Project Director, 2026-12-14, audible-wizard round): per-task
   > timeout at add time is the single source — stored with the job, used on
   > every later start, overriding the global default (the pass-through
