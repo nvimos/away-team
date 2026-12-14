@@ -286,7 +286,7 @@ func TestRunBlockedWhenFolderUnreachable(t *testing.T) {
 	j.Dir = filepath.Join(t.TempDir(), "gone") // never created
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 		t.Fatal("runner must not be called for an unreachable job")
 		return runner.RunResult{}, nil
 	}}
@@ -319,7 +319,7 @@ func TestRunSkipsFolderWithFreshClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := 0
-	opts := Options{Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 		runs++
 		return res(0, "no", intp(0), ""), nil
 	}}
@@ -356,7 +356,7 @@ func TestRunYesToDoneEndToEnd(t *testing.T) {
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	runs := 0
-	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			if runs == 1 {
@@ -469,7 +469,7 @@ func TestRunGatesStopThePass(t *testing.T) {
 	st, stored := newTestStore(t, j)
 	j = stored[0]
 	called := false
-	opts := Options{Store: st,
+	opts := Options{SettleDelay: time.Millisecond, Store: st,
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			called = true
 			return res(0, "no", nil, ""), nil
@@ -543,7 +543,7 @@ func TestRunContextCancellationHonoured(t *testing.T) {
 	j = stored[0]
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(0, "no", nil, ""), nil
 		}}
@@ -562,7 +562,7 @@ func TestRunUIAndNonUIDoNotMix(t *testing.T) {
 	st, stored := newTestStore(t, ui, cpu)
 	ui, cpu = stored[0], stored[1]
 	var ran []string
-	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true},
 		Runner: func(_ context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			ran = append(ran, j.ID)
 			return res(0, "no", nil, ""), nil
@@ -583,7 +583,7 @@ func TestReapCrashMarker(t *testing.T) {
 	j.RunningSince = &old
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{Store: st, Idle: fakeIdle{idle: true},
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(0, "no", nil, ""), nil
 		}}
@@ -887,7 +887,7 @@ func TestFooterCleanRunNoPhantomError(t *testing.T) {
 			j.LastError = tc.lastError
 			st, stored := newTestStore(t, j)
 			j = stored[0] // store-computed id; the literal above is replaced by Add
-			opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+			opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
 				Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 					return res(0, "no", intp(0), ""), nil
 				}}
@@ -909,7 +909,7 @@ func TestFooterStallRecordsReason(t *testing.T) {
 	j := activeJob(t, "rlfoot2")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true}, Power: fakePower{allow: true},
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			return res(0, "yes", intp(5), runner.KilledByCap), nil
 		}}
@@ -934,7 +934,7 @@ func TestRunLogRecordErrorSurfaces(t *testing.T) {
 	j = stored[0]
 	held := make(chan struct{})
 	release := make(chan struct{})
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: &store.Store{Dir: st.Dir, LockTimeout: 300 * time.Millisecond, RetryDelay: time.Millisecond},
 		Log: gatedLogger{onRunStart: func() {
 			// A concurrent holder grabs jobs.lock for the whole
@@ -975,7 +975,7 @@ func TestRunLogRecordRechecksRunnability(t *testing.T) {
 	j := activeJob(t, "rlchk01")
 	st, stored := newTestStore(t, j)
 	j = stored[0]
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: st,
 		Log: gatedLogger{onRunStart: func() {
 			// Concurrent cancel: the job goes terminal while the

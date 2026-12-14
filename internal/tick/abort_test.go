@@ -213,7 +213,7 @@ func TestRunAbortedLogEvent(t *testing.T) {
 	logger := &recLogger{}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(context.Canceled)
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: st,
 		Log:   logger,
 		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
@@ -251,7 +251,7 @@ func TestRunOneAbortCause(t *testing.T) {
 	j = stored[0]
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(context.Canceled)
-	opts := Options{
+	opts := Options{SettleDelay: time.Millisecond, 
 		Store: st,
 		Runner: func(ctx context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
 			cancel(terminate.ErrCtrlC)
