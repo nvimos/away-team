@@ -201,6 +201,15 @@ deletes or rewrites other boxes.
   and no `path` field (header line < 1 KB regardless of inherited PATH);
   old logs still stream unchanged; spec section 3 updated in the same
   commit. Owner decision 2026-12-13: replace, do not merely delete.
+- [ ] `away logs .` = the log of the job defined in this folder (TASK-334).
+  Done when: `.` selects the store job whose folder is exactly the current
+  one (`jobsInDir`); one job = exactly `logs <id>` (and `logs . -N` =
+  `logs <id> -N`), several jobs = the `list --logs .` listing plus a stderr
+  hint, `logs -l .` equals `list --logs .`; empty folder exits 0 with
+  `no jobs in this folder`, a job that never ran shows the existing no-log
+  line, `logs . --prune` and `logs . -N` with several jobs exit 2; spec
+  section 3, `logs` help, stacked help and completion updated in the same
+  commit, exact bytes pinned in tests.
 - [x] Find tools in known locations when PATH misses them (TASK-332,
       priority high).
   Done when: one resolver locates sh/make/pwsh/powershell/cmd via
