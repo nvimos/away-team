@@ -61,10 +61,10 @@ type addArgs struct {
 	help      bool
 }
 
-// addSpec is the `away add` option set. StopAtFirstArg preserves the
-// long-standing rule that flags come before the target and everything
-// after the target is taken verbatim (VAR=value pairs must survive
-// intact; `=` is only special after an option name).
+// addSpec is the `away add` option set. Options may appear anywhere in
+// argv (GNU permute style); the target and VAR=value pairs are taken
+// verbatim after option parsing, and `--` terminates option scanning.
+// (`=` is only special after an option name.)
 func addSpec() args.Spec {
 	return withHelp(args.Spec{
 		Longs: map[string]args.Arity{
@@ -75,9 +75,9 @@ func addSpec() args.Spec {
 }
 
 // parseAddArgs splits add arguments into options, the target, and
-// VAR=value pairs. Flags after the target, a second non-var argument,
-// or a malformed VAR argument is an error. A help request (-h/--help)
-// is not an error: addArgs.help reports it.
+// VAR=value pairs. A second non-var positional, or a malformed VAR
+// argument is an error. A help request (-h/--help) is not an error:
+// addArgs.help reports it.
 func parseAddArgs(argv []string) (*addArgs, error) {
 	a := &addArgs{vars: map[string]string{}}
 	res, err := addSpec().Parse(argv)
