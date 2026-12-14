@@ -82,8 +82,8 @@ away-resume away-remaining: .SHELLFLAGS := -c
 # which agent does the work (away add away-resume agent=opencode)
 agent ?= opencode
 # model for opencode (away add away-resume model=<provider>/<model>)
-# model ?= opencode-go/muse-ember-1.1-free
-model ?= opencode-go/muse-ember-1.1-free
+# model ?= opencode-go/deepseek-v4.1-flash
+model ?= opencode-go/deepseek-v4.1-flash
 # effort level for the agent (away add away-resume effort=...)
 effort ?= default
 # max wall-clock for one session (away add away-resume --timeout ...)
