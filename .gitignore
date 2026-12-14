@@ -5,3 +5,4 @@ doc-wip/
 # never dirties the tree (make install needs a clean tree).
 /away-tick-hidden
 /away-tick-hidden.exe
+/away.exe
