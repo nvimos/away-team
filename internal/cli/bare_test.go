@@ -204,9 +204,12 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 	}
 	// The guard line's prose tokens and the assignment/value split are
 	// never printed as one-liners (TASK-340).
-	for _, phantom := range []string{"away add agent", "away add has", "away add no", "away add rule", "away add FOO", "away add a", "away add b", "away add tvar"} {
-		if strings.Contains(got, phantom) {
-			t.Errorf("bare printed a phantom one-liner %q:\n%s", phantom, got)
+	for _, phantom := range []string{"agent", "has", "no", "rule", "FOO", "a", "b", "tvar"} {
+		for _, line := range strings.Split(got, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[0] == "away" && fields[1] == "add" && fields[2] == phantom {
+				t.Errorf("bare printed a phantom one-liner %q:\n%s", "away add "+phantom, got)
+			}
 		}
 	}
 	if strings.Contains(got, "?=") {
