@@ -56,6 +56,7 @@ func runBare(cfg Config, out, errw io.Writer) int {
 	}
 	// Column text per target; targets with no knobs get "-".
 	cols := make([]string, len(targets))
+	cmds := make([]string, len(targets))
 	width := 0
 	for i, t := range targets {
 		var parts []string
@@ -74,12 +75,41 @@ func runBare(cfg Config, out, errw io.Writer) int {
 			parts = []string{"-"}
 		}
 		cols[i] = "    vars: " + strings.Join(parts, " ")
-		if n := len("  away add " + t); n > width {
+		// Carry a per-task timeout on the one-liner when the Makefile
+		// defines max-runtime (the away-resume contract's knob), so the
+		// scheduled job stores it and uses it on every start.
+		cmd := "  away add " + t
+		// Only the away-resume contract (or a target that explicitly
+		// references max-runtime) carries the per-task timeout; other
+		// targets keep the plain one-liner.
+		usesMaxRuntime := (t == "away-resume")
+		if !usesMaxRuntime {
+			for _, name := range makefile.TargetKnobs(wd, t) {
+				if name == "max-runtime" {
+					usesMaxRuntime = true
+					break
+				}
+			}
+		}
+		if usesMaxRuntime {
+			if mr, ok := knobs["max-runtime"]; ok {
+				cmd += " --timeout " + mr.Value
+			} else {
+				for _, v := range makefile.FileVars(wd) {
+					if v.Name == "max-runtime" && v.Op == "?=" {
+						cmd += " --timeout " + v.Value
+						break
+					}
+				}
+			}
+		}
+		cmds[i] = cmd
+		if n := len(cmd); n > width {
 			width = n
 		}
 	}
-	for i, t := range targets {
-		fmt.Fprintf(out, "%-*s%s\n", width, "  away add "+t, cols[i])
+	for i := range targets {
+		fmt.Fprintf(out, "%-*s%s\n", width, cmds[i], cols[i])
 	}
 	printScheduledHere(cfg, wd, out)
 	return ExitOK

@@ -73,7 +73,11 @@ agent ?= opencode
 # model for opencode (away add away-resume model=<provider>/<model>)
 # model ?= opencode-go/muse-ember-1.1-free
 model ?= opencode-go/muse-ember-1.1-free
-prompt = $$(cat away-prompt.md)
+# effort level for the agent (away add away-resume effort=...)
+effort ?= default
+# max wall-clock for one session (away add away-resume --timeout ...)
+max-runtime ?= 45m
+prompt = You are $(model). Budget at most $(max-runtime); effort $(effort). Wrap up before the limit. $$(cat away-prompt.md)
 
 cmd_opencode = opencode run -m "$(model)" "$(prompt)"
 # cmd_vibe = vibe -p "$(prompt)" --trust
