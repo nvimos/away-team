@@ -208,7 +208,7 @@ make <target> <normalized vars> DRY=1
 
 - Real run: `make <target> <normalized vars>` in job folder (without `DRY`). Captured environment, stripped make variables (`MAKEFLAGS`, `MFLAGS`, `MAKELEVEL`, etc.).
 - Target must be resumable and idempotent.
-- Per-run cap: default 3 hours (`--timeout <duration>`, `0` = no cap; D52, was 20 minutes).
+- Per-run cap: default 45 minutes (`--timeout <duration>`, `0` = no cap; D57, OP 2026-12-14 — D52's 3h was temporary, the value before that was 20 minutes).
 - Exit status recorded. Killed runs are tracked via `killed_by` (`cap`, `battery`, `activity`, `cancel`, `timeout`). A killed run prints no status line, is stall-neutral, and is never re-probed; a cap-kill increments `consecutive_timeouts`, and 3 consecutive cap-kills with no completed run in between mark the job `stalled` with reason `cap-loop`.
 
 ### 5.1 Status line and canonical Makefile pattern
@@ -342,7 +342,7 @@ Every question from v1 is decided. The decision column is the contract; the numb
 | 3 | Activity-run gap: 60 seconds? | Yes, 60 seconds, as a named constant |
 | 4 | Mouse injected flag: `LLMHF_INJECTED` and its bit | `LLMHF_INJECTED` (0x01); the decoder is unit-tested, the live flag confirmed in the spike (section 12, items 1–3) |
 | 5 | Output-modification check in the probe: include? | Include, as a snapshot tripwire (directory mtimes and file count, `.git` included, OS and sync artefacts excluded); a tripwire, not a guarantee |
-| 6 | `--max-run` flag in `add`? | Include it: flags before the target, default 3h (D52), `0` = no cap |
+| 6 | `--max-run` flag in `add`? | Include it: flags before the target, default 45m (D57), `0` = no cap |
 | 7 | Prune default age | 30 days, terminal states only, age measured from `Finished` (the terminal-state time), falling back to `Created` for records without it, with `--dry-run` |
 | 8 | Long-path check: reject or warn? | Warn, do not reject |
 | 9 | Should `ui` also block non-UI jobs from running concurrently? | No: one run at a time in v1; `ui.lock` serializes UI jobs only |

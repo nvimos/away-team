@@ -116,13 +116,11 @@ deletes or rewrites other boxes.
   > add time is the single source — stored with the job, used on every
   > later start, overriding the global default (the pass-through
   > option: `away add away-resume timeout=45m`, the bare-invocation
-  > one-liner carries it). The global default timeout for regular
-  > tasks is ~20-25 min (OP named 20 or 25; pin one value at
-  > implementation) and is configuration-changeable; agent tasks pass
-  > their own longer timeout at add time. NOTE: this revisits D52's 3h
-  > default cap — a small follow-up change (config key + default) is
-  > needed before the template bytes are baked. Variable names stand
-  > as model/effort/max-runtime unless the OP objects.
+  > one-liner carries it). The global default timeout is 45 minutes
+  > (OP, 2026-12-14, D57 — D52's 3h was temporary) and is
+  > configuration-changeable; agent tasks pass their own timeout at
+  > add time when they need more. Variable names stand as
+  > model/effort/max-runtime unless the OP objects.
 - [x] Template guards from spec review: loud error on unknown `agent=`,
       required away-prompt.md comment, CRLF count fixture test (openspec:
       .../away-agent-tasks/proposal.md, review reconciliation).
