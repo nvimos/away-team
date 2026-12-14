@@ -55,6 +55,7 @@ var completionFlags = map[string][]string{
 	"prune":      {"--older-than", "--dry-run"},
 	"completion": {"-i", "-y"},
 	"logs":       {"-l", "--list", "--prune", "--keep"},
+	"config":     {"--list", "-l"},
 	"stop":       {},
 	"terminate":  {},
 	"run":        {"--wait"},
@@ -375,7 +376,7 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 		case "completion":
 			cands = append(cands, "bash", "zsh", "pwsh")
 		case "config":
-			cands = append(cands, "get", "set")
+			cands = append(cands, "--list", "-l", "get", "set")
 			cands = append(cands, configKeys...)
 		}
 	}

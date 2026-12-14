@@ -64,13 +64,15 @@ var helpSections = []helpSection{
 		name: "schedule", title: "Scheduling jobs", from: helpBasic,
 		basic: `  away add <target> [VAR=value ...]   run it when the machine is idle
 `,
-		cmds: `  away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
-  away resume <id>
-  away prune [--older-than <duration>] [--dry-run]
+		cmds: `  away add <target> [VAR=value ...]     schedule a make target in this folder
+               --timeout <N(h|m|s)>   per-run cap (default 45m; 0 = no cap)
+               --ui                   UI job
+  away resume <id>                    make a stopped job active again
+  away prune [--older-than <d>]       forget old finished jobs
+               --older-than <duration>  age since finished (default 30d)
+               --dry-run                show what would be removed
 `,
-		notes: `      add schedules a target of the current folder, resume makes a
-      stopped job active again, prune forgets old finished jobs.
-`,
+		notes: ``,
 		full: `
   add      flags may go before or after the target. Prints the job id. The same
            folder, target and variables are one job: adding it again
@@ -90,10 +92,13 @@ var helpSections = []helpSection{
 		basic: `  away list                           all jobs, grouped by state
   away logs <id>|.                    the newest run log
 `,
-		cmds: `  away list [-v|--verbose] [.] [<state>] [--json] [--logs]
-  away status
-  away logs <id>|.
-  away logs -l [<id>|.]           (details: away logs --help)
+		cmds: `  away list [.] [<state>]            all jobs, grouped by state
+               -v, --verbose          add a stats block to each job
+               --json                 machine-readable, with full paths
+               --logs                 list available run logs
+  away status                       job counts and scheduled task state
+  away logs <id>|.                  newest run log (details: away logs --help)
+  away logs -l [<id>|.]             list retained log files
 `,
 		notes: `      . = only the jobs of the current folder. The home folder shows as ~.
       For logs, one folder job shows its log; several show the grouped
@@ -120,9 +125,12 @@ var helpSections = []helpSection{
   away stop <id>                      stop the run of one job
   away terminate                      stop every away process
 `,
-		cmds: `  away run <id> [--wait]          run a job now (no idle or battery gate)
-  away cancel <id> | <dir> <target> | -i [-t <duration>]
-  away remove [<state flags>]     (details: away remove --help)
+		cmds: `  away run <id>                     run a job now (no idle/battery gate)
+               --wait                 block until the run ends
+  away cancel <id> | <dir> <target> | -i
+               -t <duration>          how long -i waits (default 3m)
+  away remove                     delete jobs by state (details: away remove --help)
+               --rejected --cancelled --active --running --scheduled --all
   away stop <id>                  stop the process running that job
   away terminate                  stop every other away process
 `,
@@ -146,15 +154,14 @@ var helpSections = []helpSection{
 	},
 	{
 		name: "task", title: "Task Scheduler", from: helpMore,
-		cmds: `  away enable
-  away disable
-  away tick-all
-  away config [get|set] ...     (details: away config --help)
+		cmds: `  away enable                     register and enable the scheduled task
+  away disable                    disable the scheduled task
+  away tick-all                   process the queue (called by the task)
+  away config --list, -l          list config keys and values
+  away config get <key>           print one config value
+  away config set <key> <value>   set one config value
 `,
-		notes: `      enable registers the Windows task that runs the jobs, disable
-      turns it off. The task calls tick-all; you never need to.
-      config manages where away finds sh/make and friends.
-`,
+		notes: ``,
 		full: `
   enable    the task starts at logon and every 15 minutes. Registering
             needs administrator rights, so Windows may ask. Wake-to-run
@@ -167,18 +174,18 @@ var helpSections = []helpSection{
 	},
 	{
 		name: "contract", title: "Resume contract", from: helpMore,
-		cmds: `  away contract                   (details: away contract --help)
+		cmds: `  away contract                   print the resume-contract template
 `,
-		notes: `      prints the Makefile and prompt template for agent work sessions.
-`,
+		notes:    ``,
 		detailed: []string{"contract"},
 	},
 	{
 		name: "completion", title: "Shell completion", from: helpFull,
-		cmds: `  away completion [bash|zsh|pwsh] [-i] [-y]   (details: away completion --help)
+		cmds: `  away completion [bash|zsh|pwsh]  print completion code
+               -i                     install into ~/.profile.d/
+               -y                     assume yes (only with -i)
 `,
-		notes: `      prints completion code for your shell; -i installs it.
-`,
+		notes:    ``,
 		detailed: []string{"completion"},
 	},
 	{

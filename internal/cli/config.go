@@ -22,7 +22,7 @@ import (
 	"away/internal/log"
 )
 
-const configUsage = "away config [get <key> | set <key> <value> | set tools.<tool> +<path>]"
+const configUsage = "away config [--list|-l | get <key> | set <key> <value>]"
 
 // Behavior key spellings, separate from the per-tool list keys.
 const (
@@ -76,12 +76,16 @@ func truthy(b *bool, def bool) bool {
 }
 
 func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("config", withHelp(args.Spec{}), argv, configUsage, errw)
+	res := parseSub("config", withHelp(args.Spec{
+		Shorts:    map[byte]args.Arity{'l': args.NoArg},
+		ShortLong: map[byte]string{'l': "list"},
+		Longs:     map[string]args.Arity{"list": args.NoArg},
+	}), argv, configUsage, errw)
 	if res == nil {
 		return ExitUsage
 	}
 	if res.Help() {
-		printHelp(out)
+		printCommandHelp(out, "config")
 		return ExitOK
 	}
 	dir, err := stateDir(cfg)
@@ -92,6 +96,29 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 	usageErr := func() int {
 		fmt.Fprintf(errw, "usage: %s (keys: %s)\n", configUsage, strings.Join(configKeys, ", "))
 		return ExitUsage
+	}
+	listMode := res.Bool("list")
+	if listMode && len(res.Args) > 0 {
+		return usageErr()
+	}
+	if listMode {
+		f, err := awayconfig.Load(dir)
+		if err != nil {
+			fmt.Fprintf(errw, "away config: %v\n", err)
+			return ExitRejected
+		}
+		if f == nil {
+			f = awayconfig.Defaults(nil)
+		}
+		eff := f.Effective(nil)
+		for _, t := range awayconfig.Tools {
+			b, _ := json.Marshal(eff.ToolList(t))
+			fmt.Fprintf(out, "tools.%s = %s\n", t, string(b))
+		}
+		fmt.Fprintf(out, "%s = %v\n", keyIdleOnly, truthy(eff.Idle.IdleOnly, true))
+		fmt.Fprintf(out, "%s = %v\n", keyHangAround, truthy(eff.Idle.HangAround, false))
+		fmt.Fprintf(out, "%s = %d\n", keyRestartEvery, eff.Task.RestartEveryMinutes)
+		return ExitOK
 	}
 	if len(res.Args) == 0 {
 		f, err := awayconfig.Load(dir)
