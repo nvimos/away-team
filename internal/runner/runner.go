@@ -306,14 +306,26 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		// exec.CommandContext pattern): it only unblocks Wait when the
 		// verified tree kill could not run or failed. It re-checks
 		// completion immediately before firing and reports false when
-		// the process already finished on its own.
+		// the process already finished on its own. Closing the Job
+		// Object handle (when one is assigned) kills the whole tree via
+		// KILL_ON_JOB_CLOSE, which is more reliable than a bare
+		// TerminateProcess on the leader and prevents cmd.Wait from
+		// hanging on a survivor that holds the output pipe.
 		directKill := func() bool {
 			select {
 			case <-processDone:
 				return false
 			default:
 			}
+			// TerminateProcess first so the leader's exit code is the
+			// conventional 1 (nonzero) rather than relying on the
+			// job-close path's status; then close the job handle to
+			// reap any survivors.
 			_ = cmd.Process.Kill()
+			if js.handle != 0 {
+				closeJobObject(js)
+				js.handle = 0
+			}
 			return true
 		}
 		if !identityOK {
@@ -337,6 +349,12 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		}
 		switch err := killer.Kill(identity); {
 		case err == nil:
+			// Ensure the leader actually exits: a killer that
+			// reports success (including a fake in tests) may not
+			// have terminated the process, and cmd.Wait would
+			// otherwise block on a survivor. directKill is a no-op
+			// once the process has already exited.
+			directKill()
 			killCh <- killOutcome{attempted: true, killed: true, by: by}
 		case errors.Is(err, errProcessGone):
 			// Exited on its own between wake-up and verification:
