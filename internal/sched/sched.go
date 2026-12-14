@@ -67,11 +67,11 @@ type PowerShell interface {
 
 // Task implements job.Scheduler for one task name and executable path.
 type Task struct {
-	Name            string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
-	ExePath         string        // the binary tick-all launches; empty: os.Executable()
-	PS              PowerShell    // nil: the real PowerShell runner
-	Timeout         time.Duration // nil-range: DefaultTimeout
-	RepeatInterval  time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
+	Name           string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
+	ExePath        string        // the binary tick-all launches; empty: os.Executable()
+	PS             PowerShell    // nil: the real PowerShell runner
+	Timeout        time.Duration // nil-range: DefaultTimeout
+	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
 
 	registeredExe string // read back by Status
 }

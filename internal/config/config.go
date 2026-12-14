@@ -21,8 +21,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/BurntSushi/toml"
 	"away/internal/toolpaths"
+	"github.com/BurntSushi/toml"
 )
 
 // SchemaVersion is the only config schema this build reads and writes.
