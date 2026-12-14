@@ -1,9 +1,9 @@
 // Author: DeepSeek V4.1 Flash Free (opencode/deepseek-v4.1-flash-free)
 //
-// Package sleep is W0 spike code for D8: hold the system awake for one run with
+// Package sleep is W0 probe code for D8: hold the system awake for one run with
 // SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED), and deliberately
 // not ES_DISPLAY_REQUIRED. It is built here, not run: the live check is
-// owner-gated (see tool/spike/CHECKLISTS.md).
+// owner-gated (see tool/probe/CHECKLISTS.md).
 //
 // Thread affinity matters. Execution state is per-thread and is dropped when
 // the calling thread exits, so the holder must run on a thread that lives for

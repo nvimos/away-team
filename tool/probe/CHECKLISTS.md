@@ -2,7 +2,7 @@
 
 > **Q3-Q6 BUILT, NOT RUN:** The keyboard/mouse injected-flag, hook-interaction,
 > and activity-grace probe checks (spec section 12 items 1-3 and 6) now have
-> buildable probe code under `tool/spike/hooks/` (legacy path name). They remain
+> buildable probe code under `tool/probe/hooks/` (legacy path name). They remain
 > Project Director-gated: built, NOT run. Live checks are run by the Project
 > Director on the machine.
 
@@ -38,8 +38,8 @@ Rules for whoever runs a check:
 thread keep the machine from sleeping for the run, while deliberately not
 keeping the display on, and does `Release` restore normal sleep?
 
-**Code built (not run):** `tool/spike/sleep/sleep_windows.go` and
-`tool/spike/sleep/cmd/hold`.
+**Code built (not run):** `tool/probe/sleep/sleep_windows.go` and
+`tool/probe/sleep/cmd/hold`.
 
 ### Preconditions and setup
 
@@ -61,14 +61,14 @@ keeping the display on, and does `Release` restore normal sleep?
    ```
 5. Build the holder:
    ```powershell
-   go build -o "$env:TEMP\away-spike-sleep-hold.exe" ./tool/spike/sleep/cmd/hold
+   go build -o "$env:TEMP\away-probe-sleep-hold.exe" ./tool/probe/sleep/cmd/hold
    ```
 
 ### Run
 
 6. Start the holder in a normal PowerShell and note the time:
    ```powershell
-   & "$env:TEMP\away-spike-sleep-hold.exe" -duration 10m
+   & "$env:TEMP\away-probe-sleep-hold.exe" -duration 10m
    ```
    Expected output: `holding ES_CONTINUOUS|ES_SYSTEM_REQUIRED ... display not requested`.
 7. Do not touch keyboard or mouse. Leave it alone for at least 3 minutes.
@@ -76,7 +76,7 @@ keeping the display on, and does `Release` restore normal sleep?
    ```powershell
    powercfg /requests
    ```
-   Expected: a SYSTEM request attributed to `away-spike-sleep-hold.exe`. Paste
+   Expected: a SYSTEM request attributed to `away-probe-sleep-hold.exe`. Paste
    the raw block. (The display may turn off; that is allowed and expected.)
 9. After the hold says `released`, leave the machine idle for 2–3 minutes.
 10. Re-count event 42. Expected: no new 42 during the hold; at least one new 42
@@ -111,8 +111,8 @@ keeping the display on, and does `Release` restore normal sleep?
 keystroke? This gates the v1.1 hook work: only events with neither injection
 bit are treated as real user input.
 
-**Code built (not run):** `tool/spike/hooks/decode.go` (pure decoders,
-unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
+**Code built (not run):** `tool/probe/hooks/decode.go` (pure decoders,
+unit-tested on every OS) and `tool/probe/hooks/` (Windows-only
 `WH_KEYBOARD_LL` logger, `cmd/hooks`).
 
 ### Preconditions and setup
@@ -120,7 +120,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
 1. Project Director at the machine; save work; no away job running.
 2. Build the logger:
    ```powershell
-   go build -o "$env:TEMP\away-spike-hooks.exe" ./tool/spike/hooks/cmd/hooks
+   go build -o "$env:TEMP\away-probe-hooks.exe" ./tool/probe/hooks/cmd/hooks
    ```
 3. Have AutoHotkey installed and an AHK script that sends one key per mode:
    ```ahk
@@ -134,7 +134,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
 
 5. Start the logger:
    ```powershell
-   & "$env:TEMP\away-spike-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q3.log"
+   & "$env:TEMP\away-probe-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q3.log"
    ```
    Expected first line: the tab-separated header
    `ts kind event injected vk scan button x y flags`.
@@ -189,7 +189,7 @@ unit-tested on every OS) and `tool/spike/hooks/` (Windows-only
 
 5. Start the logger:
    ```powershell
-   & "$env:TEMP\away-spike-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q4.log"
+   & "$env:TEMP\away-probe-hooks.exe" -duration 60s -out "$env:TEMP\hooks-q4.log"
    ```
 6. Trigger the AHK click while it runs.
 7. Let it exit; inspect the log for `WM_LBUTTONDOWN` / `WM_LBUTTONUP` lines.
@@ -258,7 +258,7 @@ leaving does not stop a job; over 5 minutes does. In v1 the detector is
 `GetLastInputInfo` plus a 5-minute grace; once hooks land, injected input
 must not count as activity.
 
-**Code built (not run):** the decoder in `tool/spike/hooks/decode.go` (so
+**Code built (not run):** the decoder in `tool/probe/hooks/decode.go` (so
 injected events can be excluded), plus the existing `GetLastInputInfo` path in
 the frozen `internal/*` (not touched by this probe).
 

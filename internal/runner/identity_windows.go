@@ -11,7 +11,7 @@ import (
 // (FILETIME ticks). PIDs are reused, so a bare PID is never permission
 // to kill (D22): the identity is captured at Start and re-verified
 // immediately before the fallback kill fires. Pattern copied from
-// tool/spike/kill's Identity, kept internal to this package; the spike's
+// tool/probe/kill's Identity, kept internal to this package; the probe's
 // Job Object primary remains a later lane (see killer_windows.go).
 type procIdentity struct {
 	PID     int

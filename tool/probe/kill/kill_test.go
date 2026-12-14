@@ -37,12 +37,12 @@ func runTestMain(m *testing.M) int {
 	var err error
 	packageDir, err = os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "spike kill: getwd: %v\n", err)
+		fmt.Fprintf(os.Stderr, "probe kill: getwd: %v\n", err)
 		return 2
 	}
-	helperDir, err = os.MkdirTemp("", "away-spike-kill-")
+	helperDir, err = os.MkdirTemp("", "away-probe-kill-")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "spike kill: temp dir: %v\n", err)
+		fmt.Fprintf(os.Stderr, "probe kill: temp dir: %v\n", err)
 		return 2
 	}
 	defer os.RemoveAll(helperDir)
@@ -52,7 +52,7 @@ func runTestMain(m *testing.M) int {
 	build := exec.CommandContext(ctx, "go", "build", "-o", helperDir+string(os.PathSeparator), "./cmd/...")
 	build.Dir = packageDir
 	if out, err := build.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "spike kill: build helpers: %v\n%s\n", err, out)
+		fmt.Fprintf(os.Stderr, "probe kill: build helpers: %v\n%s\n", err, out)
 		return 2
 	}
 	sleeperExe = filepath.Join(helperDir, "sleeper.exe")
@@ -60,7 +60,7 @@ func runTestMain(m *testing.M) int {
 	supervisorExe = filepath.Join(helperDir, "supervisor.exe")
 	for _, exe := range []string{sleeperExe, spawnerExe, supervisorExe} {
 		if _, err := os.Stat(exe); err != nil {
-			fmt.Fprintf(os.Stderr, "spike kill: helper missing: %v\n", err)
+			fmt.Fprintf(os.Stderr, "probe kill: helper missing: %v\n", err)
 			return 2
 		}
 	}
@@ -120,7 +120,7 @@ func cleanupKill(t *testing.T, pids ...int) {
 }
 
 // TestTerminateJobObjectKillsDetachedTree is proof (a) from the brief: a real
-// make -f spike.mk runs in a kill-on-close job, its recipe spawns a detached
+// make -f probe.mk runs in a kill-on-close job, its recipe spawns a detached
 // child that outlives make and the spawner, and TerminateJobObject kills that
 // child too.
 func TestTerminateJobObjectKillsDetachedTree(t *testing.T) {
@@ -141,7 +141,7 @@ func TestTerminateJobObjectKillsDetachedTree(t *testing.T) {
 	})
 
 	pids := filepath.Join(t.TempDir(), "sleeper.pid")
-	cmd, err := StartInJob(job, packageDir, makeEnv(pids), makeExe, "-f", "spike.mk")
+	cmd, err := StartInJob(job, packageDir, makeEnv(pids), makeExe, "-f", "probe.mk")
 	if err != nil {
 		if IsNestedJobError(err) {
 			t.Fatalf("nested-job restriction on this host, job-object proof cannot run: %v", err)
@@ -154,7 +154,7 @@ func TestTerminateJobObjectKillsDetachedTree(t *testing.T) {
 	cleanupKill(t, cmd.Process.Pid, spawnerPID, sleeperPID)
 
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("make -f spike.mk failed: %v", err)
+		t.Fatalf("make -f probe.mk failed: %v", err)
 	}
 	waitDead(t, spawnerPID, 5*time.Second)
 	if !ProcessAlive(sleeperPID) {

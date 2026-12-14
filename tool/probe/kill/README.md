@@ -1,4 +1,4 @@
-# W0 kill spike (Q1)
+# W0 kill probe (Q1)
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
@@ -11,7 +11,7 @@ we call `TerminateJobObject` and when the process that owns the job handle dies.
 - `StartInJob` starts the real `make.exe` **suspended**, assigns it with
   `AssignProcessToJobObject`, then resumes it (`NtResumeProcess`). Assigning a
   suspended process closes the "make spawned a child before assignment" race.
-- `spike.mk` runs the spike-built `spawner.exe`, which starts `sleeper.exe` with
+- `probe.mk` runs the probe-built `spawner.exe`, which starts `sleeper.exe` with
   `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and exits. The sleeper has no
   live parent and writes its own PID, so it cannot fake being killed.
 - `cmd/supervisor` is the tick-process analogue: create job, run make, wait,
@@ -26,7 +26,7 @@ we call `TerminateJobObject` and when the process that owns the job handle dies.
 ## Proof tests
 
 ```
-go test ./tool/spike/kill -v -count=1
+go test ./tool/probe/kill -v -count=1
 ```
 
 | Test | Proves |

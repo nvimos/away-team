@@ -9,14 +9,14 @@ import (
 )
 
 // createSuspended is CREATE_SUSPENDED (processthreadsapi.h). Defining it here
-// keeps the spike on the standard library; syscall does not export it.
+// keeps the probe on the standard library; syscall does not export it.
 const createSuspended = 0x00000004
 
 // StartInJob starts name with args suspended, assigns it to j, and only then
 // resumes it. Assigning a suspended process is the production-safe order: a
 // process that is already running can spawn a child in the microseconds before
 // AssignProcessToJobObject lands, and that child would escape the job. The
-// spike proves this path against a real make.exe.
+// probe proves this path against a real make.exe.
 func StartInJob(j *Job, dir string, env []string, name string, args ...string) (*exec.Cmd, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir

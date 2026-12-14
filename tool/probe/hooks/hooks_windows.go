@@ -1,9 +1,9 @@
 //go:build windows
 
-// Author: opencode-go/beam-contributor (builder, hooks v1.1 spike)
+// Author: opencode-go/beam-contributor (builder, hooks v1.1 probe)
 //
 // Low-level hook installer + logger for Windows. Owner-gated: do not run
-// without the owner's explicit go-ahead (see tool/spike/CHECKLISTS.md).
+// without the owner's explicit go-ahead (see tool/probe/CHECKLISTS.md).
 package hooks
 
 import (

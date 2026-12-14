@@ -1,6 +1,6 @@
-// Author: opencode-go/beam-contributor (builder, hooks v1.1 spike)
+// Author: opencode-go/beam-contributor (builder, hooks v1.1 probe)
 //
-// Package hooks is W0 spike code for spec section 12 items 1-3 and 6: a
+// Package hooks is W0 probe code for spec section 12 items 1-3 and 6: a
 // standalone low-level input-event logger (WH_KEYBOARD_LL / WH_MOUSE_LL) that
 // records the injected flags, plus the pure decoders below that are unit-tested
 // on every OS.

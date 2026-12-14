@@ -191,7 +191,7 @@ internal/cli/                 ← W3
 internal/sched/               ← W4 (task XML)
 internal/power/               ← W4 (pure decisions + Win32 impl)
 internal/input/               ← W5 gated (hooks) / W4 subset (GetLastInputInfo tracker)
-tool/spike/                   ← W0 (one-off checks; owner-gated to run)
+tool/probe/                   ← W0 (one-off checks; owner-gated to run)
 ```
 
 **Freeze order (D17).** `log`, `dur` and the `tick` contract are shared by streams that merge
@@ -279,7 +279,7 @@ dir+target (cancels all matches, prints them first); one arg = id/prefix.
 
 ### W0 — Spike (PM + 1 agent, owner-gated runs, before the freeze)
 
-Prove or kill the risky primitives; output is `tool/spike/` one-off checks + a spike report
+Prove or kill the risky primitives; output is `tool/probe/` one-off checks + a spike report
 section in `progress.md`. Questions: (a) Job Object kills a detached grandchild; (b) tick
 process death kills the run; (c) `SetThreadExecutionState` holds off sleep mid-run;
 (d) injected flags for AHK SendInput/SendEvent/SendPlay, kbd+mouse; (e) injection while the
@@ -415,7 +415,7 @@ One-off checks (built, not run without the owner's explicit go in that request):
 live tests, hook-interaction, locked-desktop, scheduling on the real machine, activity grace
 with real hardware, RDP/pen/touch injected-bit observation. Every result is recorded in
 `progress.md` stating exactly what was checked; boxes not covered stay open. A retired one-off
-moves to `tool/spike/archive/` (not deleted at once).
+moves to `tool/probe/archive/` (not deleted at once).
 
 ### 6.1 Test plan and verification discipline
 

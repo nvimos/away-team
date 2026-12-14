@@ -16,10 +16,10 @@
 // treats a sustained injected stream as activity. The injected-filter
 // work (low-level WH_KEYBOARD_LL / WH_MOUSE_LL hooks reading
 // LLKHF_INJECTED / LLMHF_INJECTED, plus the 300 ms hook watchdog) is
-// v1.1, spike-gated, NOT in this wave:
+// v1.1, probe-gated, NOT in this wave:
 //
-//	TODO(v1.1, spike-gated): filter injected input once
-//	tool/spike CHECKLISTS Q3-Q5 (injected flag keyboard, injected flag
+//	TODO(v1.1, probe-gated): filter injected input once
+//	tool/probe CHECKLISTS Q3-Q5 (injected flag keyboard, injected flag
 //	mouse, hook interaction) are owner-gated and pass. The seam is
 //	here: IdleSource.LastRealInput is the single choke point, and
 //	Tracker only ever learns of input through it, so a v1.1

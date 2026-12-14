@@ -76,15 +76,15 @@ deletes or rewrites other boxes.
   + claim unit tests; full go test ./... green (harness tripwire flake
   passed standalone).
 - [ ] Input-hook probe (W0 open items Q3-Q5): input-hook probe code in
-      tool/spike (legacy path), CHECKLISTS.md updated with results.
+      tool/probe (legacy path), CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
   > RULED (Project Director, 2026-12-14, audible-wizard round): build the
-  > probe - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/spike is wanted
+  > probe - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/probe is wanted
   > as its own lane; the live checks are run by the Project Director on the
   > machine, per the CHECKLISTS.md rules. The recorded wave-E deferral does
   > NOT satisfy this task. Box open until the lane lands.
   > Build landed 2026-12-14 (beam-contributor, PR-hooks-spike, merged
-  > 3648792): tool/spike/hooks (decode.go, hooks_windows.go, cmd/hooks/main.go,
+  > 3648792): tool/probe/hooks (decode.go, hooks_windows.go, cmd/hooks/main.go,
   > decode_test.go) + CHECKLISTS Q3-Q6. go build/vet/test green. Live checks
   > (Q3-Q6) are run by the Project Director on the machine; the box stays
   > open until the Project Director runs them and records the results.

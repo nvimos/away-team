@@ -1,9 +1,9 @@
 //go:build windows
 
-// Author: opencode-go/beam-contributor (builder, hooks v1.1 spike)
+// Author: opencode-go/beam-contributor (builder, hooks v1.1 probe)
 //
 // hook logger entry point. Owner-gated: do not run without the owner's
-// explicit go-ahead (see tool/spike/CHECKLISTS.md).
+// explicit go-ahead (see tool/probe/CHECKLISTS.md).
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"away/tool/spike/hooks"
+	"away/tool/probe/hooks"
 )
 
 func main() {

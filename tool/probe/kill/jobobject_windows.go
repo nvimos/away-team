@@ -1,6 +1,6 @@
 // Author: DeepSeek V4.1 Flash Free (opencode/deepseek-v4.1-flash-free)
 //
-// Package kill is throwaway W0 spike code for away. It answers the blocking
+// Package kill is throwaway W0 probe code for away. It answers the blocking
 // question: does a Windows Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 // really take a detached grandchild with it, both on TerminateJobObject and on
 // the death of the process that owns the job handle? It also carries the
@@ -18,7 +18,7 @@ import (
 	"unsafe"
 )
 
-// Windows Job Object constants (winnt.h). Spelled out here because the spike
+// Windows Job Object constants (winnt.h). Spelled out here because the probe
 // deliberately avoids a golang.org/x/sys dependency (go.mod is PM-owned).
 const (
 	jobObjectExtendedLimitInformationClass = 9
