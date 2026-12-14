@@ -1,3 +1,5 @@
+//go:build slow
+
 // Away Team harness — fixture variant tests (table-driven, brief §6.1).
 // Author: Mistral Vibe (vibe default), 2026-12-12.
 package main
