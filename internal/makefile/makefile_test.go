@@ -429,3 +429,150 @@ func TestCompatibleTargetsNoMakefile(t *testing.T) {
 		t.Fatal("want error without a Makefile")
 	}
 }
+
+// TestRuleTargetsIgnoresNonRuleLines (TASK-340): only plain rule
+// lines yield targets. The blocker came from one `$(error ... rule:
+// ...)` guard line whose prose the old parser split at its colon into
+// the phantom targets `agent`, `has`, `no`, `rule`.
+func TestRuleTargetsIgnoresNonRuleLines(t *testing.T) {
+	cases := []struct {
+		line string
+		want []string
+	}{
+		// Make function-call lines: prose with a colon is never a rule.
+		{"$(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=opencode)", nil},
+		{"$(info a:b)", nil},
+		{"$(warning x: y)", nil},
+		{"$(eval X:=1)", nil},
+		// Directives and conditionals.
+		{"ifeq ($(strip $(cmd_$(agent))),)", nil},
+		{"ifeq (a:b,c:d)", nil},
+		{"ifneq (,$(filter x:y,$(V)))", nil},
+		{"else", nil},
+		{"endif", nil},
+		{"define REC", nil},
+		{"endef", nil},
+		{"include sub.mk", nil},
+		{"-include maybe.mk", nil},
+		{"sinclude other.mk", nil},
+		{"export FOO", nil},
+		{"override FOO = a:b", nil},
+		{"undefine FOO", nil},
+		{"vpath %.c src", nil},
+		// Assignments with a colon in the value.
+		{"FOO = a:b", nil},
+		{"BAR ?= c:d", nil},
+		{"BAZ := e:f", nil},
+		{"QUX ::= g:h", nil},
+		{"APP += i:j", nil},
+		{"SH != echo x:y", nil},
+		// Target-specific variable assignment: no rule for tvar.
+		{"tvar: X=1", nil},
+		{"tvar2: export X=1", nil},
+		// Comments and empty lines.
+		{"# fake: rule", nil},
+		{"", nil},
+		// Recipe lines.
+		{"\tfake:", nil},
+		// Real rules, including shapes the old parser dropped.
+		{"build: deps", []string{"build"}},
+		{"a b: dep", []string{"a", "b"}},
+		{"tgt:: dep", []string{"tgt"}},
+		{"tgt2::", []string{"tgt2"}},
+		{"sub/dir: dep", []string{"sub/dir"}},
+		{"%.o: %.c", nil},
+		{".PHONY: build", nil},
+		{"$(VAR): dep", nil},
+	}
+	for _, c := range cases {
+		got := ruleTargets(c.line)
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("ruleTargets(%q) = %v, want %v", c.line, got, c.want)
+		}
+	}
+}
+
+// TestCompatibleTargetsSkipsMakeFunctionsAndDefine (TASK-340): the
+// repo's own guard shape (`ifeq` + `$(error ... rule: ...)`), plain
+// assignments with colons in values, a target-specific-only line and a
+// define body with a rule-shaped line inside must yield none of their
+// tokens as targets, while double-colon and path-like rules — real
+// targets make accepts — are listed.
+func TestCompatibleTargetsSkipsMakeFunctionsAndDefine(t *testing.T) {
+	dir := t.TempDir()
+	writeMakefile(t, dir, strings.Join([]string{
+		"agent ?= opencode",
+		"cmd_opencode = resume",
+		"ifeq ($(strip $(cmd_$(agent))),)",
+		"$(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=opencode)",
+		"endif",
+		"FOO = a:b",
+		"BAR ?= c:d",
+		"$(info x:y)",
+		"tvar: X=1",
+		"define REC",
+		"fake:",
+		"\t@:",
+		"endef",
+		"",
+		"real:",
+		"\t@:",
+		"away-resume:",
+		"\t@:",
+		"away-remaining:",
+		"\t@:",
+		"dbl::",
+		"\t@:",
+		"sub/dir:",
+		"\t@:",
+	}, "\n"))
+	got, err := CompatibleTargets(dir)
+	if err != nil {
+		t.Fatalf("CompatibleTargets: %v", err)
+	}
+	want := []string{"away-remaining", "away-resume", "dbl", "real", "sub/dir"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for _, phantom := range []string{"agent", "has", "no", "rule", "FOO", "BAR", "tvar", "fake"} {
+		for _, got := range got {
+			if got == phantom {
+				t.Errorf("CompatibleTargets listed phantom %q", phantom)
+			}
+		}
+	}
+}
+
+// TestTargetKnobsBracedRefHasNoEmptyName (review S5/minor): a `${N}`
+// reference must not insert an empty knob name.
+func TestTargetKnobsBracedRefHasNoEmptyName(t *testing.T) {
+	dir := t.TempDir()
+	writeMakefile(t, dir, "N ?= 200\nbuild:\n\t@echo ${N}\n")
+	got := TargetKnobs(dir, "build")
+	if strings.Join(got, ",") != "N" {
+		t.Fatalf("TargetKnobs = %v, want [N]", got)
+	}
+}
+
+// TestTargetKnobsFollowsIncludesAndMakefileNames (review minors): the
+// knobs scan walks the same files as CompatibleTargets — the whole
+// Makefile set (GNUmakefile first) plus included files — and sees
+// hyphenated knob names like the contract's max-runtime.
+func TestTargetKnobsFollowsIncludesAndMakefileNames(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("GNUmakefile", "n ?= 7\ninclude extra.mk\n\nlocal:\n\t@echo $(n)\n")
+	write("Makefile", "decoy:\n\t@:\n")
+	write("extra.mk", "max-runtime ?= 45m\ndeploy:\n\t@echo $(max-runtime) $(n)\n")
+	if got := TargetKnobs(dir, "deploy"); strings.Join(got, ",") != "max-runtime,n" {
+		t.Errorf("TargetKnobs(deploy) = %v, want [max-runtime n]", got)
+	}
+	// A target from another Makefile-set file is found too.
+	if got := TargetKnobs(dir, "local"); strings.Join(got, ",") != "n" {
+		t.Errorf("TargetKnobs(local) = %v, want [n]", got)
+	}
+}

@@ -589,43 +589,94 @@ func NormalizeVars(user map[string]string, d Discovery) (map[string]string, erro
 // sinclude) with one or more space-separated paths.
 var includeRe = regexp.MustCompile(`^\s*(?:-include|sinclude|include)\s+(.+?)\s*(?:#.*)?$`)
 
-// ruleRe matches a column-0 rule line: one or more blank-separated
-// target names followed by a colon. Recipe lines start with a tab and
-// never match; assignments contain a colon only in `::=`-style tokens,
-// which the target check below excludes.
-var ruleRe = regexp.MustCompile(`^([^\t#=][^=#]*?)\s::(?:=|\s)(.*)$`)
+// defineEndRe ends a define block opened by defineRe.
+var defineEndRe = regexp.MustCompile(`^\s*endef\s*(?:#.*)?$`)
 
-// specialTargets are GNU make's control targets, never user-work.
-var specialTargets = map[string]bool{
-	".PHONY": true, ".DEFAULT": true, ".SUFFIXES": true,
-	".PRECIOUS": true, ".INTERMEDIATE": true, ".SECONDARY": true,
-	".SECONDEXPANSION": true, ".DELETE_ON_ERROR": true, ".IGNORE": true,
-	".LOW_RESOLUTION_TIME": true, ".SILENT": true, ".EXPORT_ALL_VARIABLES": true,
-	".NOTPARALLEL": true, ".ONESHELL": true, ".POSIX": true, ".NOTINTERMEDIATE": true,
+// directiveNames are the GNU make directive/conditional keywords: a
+// line whose first word is one of these is never a rule line, even
+// when it contains a colon (`ifeq (a:b,c:d)`, `define X`, `include
+// sub.mk`). A literal target named exactly like a directive keyword
+// would be misclassified — a text-only limitation, documented in the
+// away-spec bare invocation paragraph.
+var directiveNames = map[string]bool{
+	"ifeq": true, "ifneq": true, "ifdef": true, "ifndef": true,
+	"else": true, "endif": true, "define": true, "endef": true,
+	"include": true, "-include": true, "sinclude": true,
+	"export": true, "unexport": true, "override": true,
+	"undefine": true, "vpath": true, "private": true,
+}
+
+// assignColonRe matches the assignment operators whose colon is part
+// of the operator (`:=`, `::=`); such a colon is never a rule colon.
+var assignColonRe = regexp.MustCompile(`::?=`)
+
+// ruleNameRe is the strict shape of a schedulable literal rule-target
+// name: it must start with a letter, digit, underscore or path
+// separator and may continue with the punctuation make accepts in
+// target names. It rejects what the other checks have not already
+// caught: assignment (`=`), comment (`#`), colon, and the leading
+// recipe-modifier characters (`-`, `+`, `@` as first character).
+var ruleNameRe = regexp.MustCompile(`^[A-Za-z0-9_/.][A-Za-z0-9_./+@-]*$`)
+
+// ruleColon returns the position of the rule colon in line — the
+// first colon that belongs to a rule — or -1 when the line is not a
+// rule-shaped line at all: a recipe line (leading tab), a comment,
+// a make directive/conditional/define/include line, a make
+// function-call line (`$(error ...)`, `$(info ...)`, ...), or an
+// assignment whose colon belongs to `:=`/`::=` or to a value right of
+// an `=` (`FOO = a:b`, `FOO ?= c:d`). This is the shared
+// classification for the bare listing's target scan (ruleTargets) and
+// its knobs scan (TargetKnobs), so both agree on what a rule line is.
+func ruleColon(line string) int {
+	if strings.HasPrefix(line, "\t") {
+		return -1 // recipe line
+	}
+	code := line
+	if idx := strings.Index(code, "#"); idx >= 0 {
+		code = code[:idx]
+	}
+	code = strings.TrimRight(code, " \t")
+	if code == "" {
+		return -1
+	}
+	first := strings.Fields(code)[0]
+	if directiveNames[first] {
+		return -1 // directive, conditional, define, include, export, ...
+	}
+	if strings.HasPrefix(first, "$(") || strings.HasPrefix(first, "${") {
+		return -1 // make function-call line: prose, never a rule
+	}
+	sep := strings.Index(code, ":")
+	if sep < 0 {
+		return -1
+	}
+	if loc := assignColonRe.FindStringIndex(code); loc != nil && loc[0] == sep {
+		return -1 // `:=`/`::=` assignment: the first colon is the operator
+	}
+	if strings.Contains(code[:sep], "=") {
+		return -1 // assignment with a colon in the value (`FOO = a:b`)
+	}
+	return sep
 }
 
 // maxIncludeDepth bounds include following; a cycle or runaway chain
 // simply stops, it is a listing aid, not an admission check.
 const maxIncludeDepth = 8
 
-// CompatibleTargets returns the literal rule targets visible from dir:
-// the Makefile-set files plus every file reachable through include
-// directives (depth-limited, cycle-safe). Pattern rules (targets with
-// `%`), double-suffix rules, special targets, and names containing
-// unexpanded variables are excluded — they are not directly
-// schedulable. The result is sorted and deduplicated. Errors are fatal
-// only when no Makefile is found at all; unreadable includes are
-// skipped (GNU make would error, but this listing must not lie about
-// the files it did read).
-func CompatibleTargets(dir string) ([]string, error) {
-	if _, err := FindMakefile(dir); err != nil {
-		return nil, err
-	}
+// makefileLines is the logical line stream of the folder's Makefile
+// set: the Makefile-set files in GNU make precedence order plus every
+// file reachable through include directives (relative to dir or
+// absolute; depth-limited, cycle-safe; unreadable files and
+// wildcard/glob includes are skipped). Recipe lines (leading tab) stay
+// in the stream — TargetKnobs reads them — but include lines are
+// consumed here and never yielded, and define/endef bodies are
+// dropped: their lines are variable text, and a `fake:` line inside a
+// define body never defines a rule.
+func makefileLines(dir string) []string {
 	seenFiles := map[string]bool{}
-	seen := map[string]bool{}
-	var targets []string
-	var walk func(path, rel string, depth int)
-	walk = func(path, rel string, depth int) {
+	var lines []string
+	var walk func(path string, depth int)
+	walk = func(path string, depth int) {
 		if depth > maxIncludeDepth || seenFiles[path] {
 			return
 		}
@@ -634,35 +685,71 @@ func CompatibleTargets(dir string) ([]string, error) {
 		if err != nil {
 			return
 		}
+		inDefine := false
 		for _, raw := range strings.Split(string(data), "\n") {
 			line := strings.TrimSuffix(raw, "\r")
-			if strings.HasPrefix(line, "\t") {
-				continue // recipe line
-			}
-			if m := includeRe.FindStringSubmatch(line); m != nil {
-				for _, inc := range strings.Fields(m[1]) {
-					if strings.ContainsAny(inc, "$*?[{") {
-						continue // wildcard/glob includes are out of scope
-					}
-					if !filepath.IsAbs(inc) {
-						inc = filepath.Join(dir, inc)
-					}
-					walk(inc, rel, depth+1)
+			if inDefine {
+				if defineEndRe.MatchString(line) {
+					inDefine = false
 				}
 				continue
 			}
-			for _, t := range ruleTargets(line) {
-				if !seen[t] {
-					seen[t] = true
-					targets = append(targets, t)
+			if !strings.HasPrefix(line, "\t") {
+				if m := includeRe.FindStringSubmatch(line); m != nil {
+					for _, inc := range strings.Fields(m[1]) {
+						if strings.ContainsAny(inc, "$*?[{") {
+							continue // wildcard/glob includes are out of scope
+						}
+						if !filepath.IsAbs(inc) {
+							inc = filepath.Join(dir, inc)
+						}
+						walk(inc, depth+1)
+					}
+					continue
+				}
+				if defineRe.MatchString(line) {
+					inDefine = true
+					continue
 				}
 			}
+			lines = append(lines, line)
 		}
 	}
 	for _, name := range MakefileNames {
 		p := filepath.Join(dir, name)
 		if _, err := os.Stat(p); err == nil {
-			walk(p, name, 0)
+			walk(p, 0)
+		}
+	}
+	return lines
+}
+
+// CompatibleTargets returns the literal rule targets visible from dir:
+// the Makefile-set files plus every file reachable through include
+// directives (depth-limited, cycle-safe). Only plain rule lines count:
+// assignments (including a colon inside a value), make
+// directives/conditionals, function-call lines (`$(error ...)` et
+// al.), target-specific variable assignments and define bodies never
+// define a rule. Pattern rules (targets with `%`), double-suffix
+// rules, dot/special targets, and names containing unexpanded
+// variables are excluded — they are not directly schedulable.
+// Double-colon rules (`tgt::`) and path-like names (`sub/dir`) are
+// schedulable and listed. The result is sorted and deduplicated.
+// Errors are fatal only when no Makefile is found at all; unreadable
+// includes are skipped (GNU make would error, but this listing must
+// not lie about the files it did read).
+func CompatibleTargets(dir string) ([]string, error) {
+	if _, err := FindMakefile(dir); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var targets []string
+	for _, line := range makefileLines(dir) {
+		for _, t := range ruleTargets(line) {
+			if !seen[t] {
+				seen[t] = true
+				targets = append(targets, t)
+			}
 		}
 	}
 	sort.Strings(targets)
@@ -670,45 +757,43 @@ func CompatibleTargets(dir string) ([]string, error) {
 }
 
 // ruleTargets extracts the schedulable literal targets from one rule
-// line, or nil when the line is not a plain rule (assignment, define,
-// pattern/suffix rule, special target, or variable-bearing name).
+// line, or nil when the line is not a plain rule (recipe line,
+// assignment, directive, conditional, function call, define,
+// target-specific variable assignment, pattern/suffix rule,
+// special/dot target, or variable-bearing name).
 func ruleTargets(line string) []string {
+	sep := ruleColon(line)
+	if sep < 0 {
+		return nil
+	}
 	code := line
 	if idx := strings.Index(code, "#"); idx >= 0 {
 		code = code[:idx]
 	}
 	code = strings.TrimRight(code, " \t")
-	if code == "" || !strings.Contains(code, ":") {
-		return nil
-	}
-	// Split on the rule colon: the first colon not part of an
-	// assignment operator (::=, :=) and not inside a variable ref.
-	assignColon := regexp.MustCompile(`::?=`)
-	if loc := assignColon.FindStringIndex(code); loc != nil {
-		// `VAR := value` lines with colons in the value are not rules.
-		colon := strings.Index(code, ":")
-		if loc[0] <= colon {
+	lhs, rhs := code[:sep], code[sep+1:]
+	// A second colon right after the rule colon: a `::=` assignment,
+	// or a double-colon rule (`tgt:: dep`) whose targets are real.
+	if strings.HasPrefix(rhs, ":") {
+		if len(rhs) > 1 && rhs[1] == '=' {
 			return nil
 		}
+		rhs = "" // double-colon rule: the second colon is the separator
 	}
-	sep := strings.Index(code, ":")
-	if sep < 0 {
-		return nil
-	}
-	lhs, rhs := code[:sep], code[sep+1:]
-	// Double-colon rule or target-specific variable on the right side.
-	if strings.HasPrefix(rhs, ":") || strings.HasPrefix(strings.TrimSpace(rhs), "=") {
+	// Target-specific variable assignment (`tgt: VAR=1`): make defines
+	// no rule for tgt, so it is not schedulable.
+	if assignRe.MatchString(rhs) {
 		return nil
 	}
 	var out []string
 	for _, t := range strings.Fields(lhs) {
 		switch {
-		case t == "" || strings.ContainsAny(t, "$%/"):
-			continue // variable ref, pattern rule, suffix rule
+		case strings.ContainsAny(t, "$%"):
+			continue // variable ref, pattern rule
 		case strings.HasPrefix(t, "."):
-			continue // dot targets: special rules and suffix rules
-		case strings.HasPrefix(t, ".") && specialTargets[t]:
-			continue
+			continue // dot targets: GNU special rules and suffix rules
+		case !ruleNameRe.MatchString(t):
+			continue // not a plausible literal rule name
 		}
 		out = append(out, t)
 	}
@@ -728,60 +813,51 @@ type FileVar struct {
 // define blocks.
 var fileVarRe = regexp.MustCompile(`^\s*(?:export\s+|override\s+)*([A-Za-z_][A-Za-z0-9_\-]*)\s*(\?=|:=|=)\s*(.*)$`)
 
-// FileVars scans the Makefile set in dir and returns the variable
-// assignments found there, first definition wins, sorted by name. It
-// is text-only (no make invocation, no include following — same
-// limitations as ScanFiles) so it is cheap enough for the bare listing.
+// FileVars scans the folder's Makefile set and returns the variable
+// assignments found there, first definition wins, sorted by name. The
+// scan walks the same files as CompatibleTargets (Makefile set plus
+// includes; define bodies dropped). It is text-only (no make
+// invocation, no conditional evaluation) so it is cheap enough for
+// the bare listing; inactive conditional branches are read like
+// active ones.
 func FileVars(dir string) []FileVar {
 	seen := map[string]bool{}
 	var vars []FileVar
-	for _, name := range MakefileNames {
-		p := filepath.Join(dir, name)
-		data, err := os.ReadFile(p) //nolint:gosec // path is dir-joined from fixed names
-		if err != nil {
+	for _, line := range makefileLines(dir) {
+		if strings.HasPrefix(line, "\t") {
+			continue // recipe line
+		}
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = line[:idx]
+		}
+		m := fileVarRe.FindStringSubmatch(line)
+		if m == nil || seen[m[1]] {
 			continue
 		}
-		for _, raw := range strings.Split(string(data), "\n") {
-			line := strings.TrimSuffix(raw, "\r")
-			if strings.HasPrefix(line, "\t") {
-				continue // recipe line
-			}
-			if idx := strings.Index(line, "#"); idx >= 0 {
-				line = line[:idx]
-			}
-			if defineRe.MatchString(line) {
-				continue
-			}
-			m := fileVarRe.FindStringSubmatch(line)
-			if m == nil || seen[m[1]] {
-				continue
-			}
-			seen[m[1]] = true
-			vars = append(vars, FileVar{Name: m[1], Op: m[2], Value: strings.TrimSpace(m[3])})
-		}
+		seen[m[1]] = true
+		vars = append(vars, FileVar{Name: m[1], Op: m[2], Value: strings.TrimSpace(m[3])})
 	}
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	return vars
 }
 
-// varRefRe finds $(NAME) and ${NAME} references in rule text.
-var varRefRe = regexp.MustCompile(`\$\((\w+)\)|\$\{(\w+)\}`)
+// varRefRe finds $(NAME) and ${NAME} references in rule text. NAME may
+// contain hyphens: the contract's knobs (`max-runtime`) are hyphenated.
+var varRefRe = regexp.MustCompile(`\$\(([\w-]+)\)|\$\{([\w-]+)\}`)
 
 // TargetKnobs returns the variable names relevant to target: names
 // referenced ($(N)/${N}) in any of the target's rule lines or recipe
 // block, plus names set by target-specific assignments on the rule
-// line (e.g. "test: N=2"). Text-only, no make invocation; dependencies
-// of the target are not followed — only the target's own text.
+// line (e.g. "test: N=2"). The scan walks the same files as
+// CompatibleTargets (Makefile set plus includes), so a target defined
+// in an included file is found there. Text-only, no make invocation;
+// dependencies of the target are not followed — only the target's own
+// text.
 func TargetKnobs(dir, target string) []string {
-	data, err := os.ReadFile(filepath.Join(dir, "Makefile")) //nolint:gosec // fixed name
-	if err != nil {
-		return nil
-	}
 	inBlock := false
 	seen := map[string]bool{}
 	add := func(s string) {
 		for _, m := range varRefRe.FindAllStringSubmatch(s, -1) {
-			seen[m[1]] = seen[m[1]] || m[1] != "" || m[2] != ""
 			if m[1] != "" {
 				seen[m[1]] = true
 			}
@@ -790,8 +866,7 @@ func TargetKnobs(dir, target string) []string {
 			}
 		}
 	}
-	for _, raw := range strings.Split(string(data), "\n") {
-		line := strings.TrimSuffix(raw, "\r")
+	for _, line := range makefileLines(dir) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -805,17 +880,13 @@ func TargetKnobs(dir, target string) []string {
 		if idx := strings.Index(line, "#"); idx >= 0 {
 			line = line[:idx]
 		}
-		ci := strings.Index(line, ":")
+		ci := ruleColon(line)
 		if ci < 0 {
 			continue
 		}
-		if strings.Contains(line[:ci], "=") {
-			continue // variable assignment line, not a rule
-		}
 		head := strings.TrimSpace(line[:ci])
-		names := strings.Fields(head)
 		matched := false
-		for _, n := range names {
+		for _, n := range strings.Fields(head) {
 			if n == target {
 				matched = true
 			}

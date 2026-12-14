@@ -4,6 +4,7 @@ package cli
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,7 +13,18 @@ import (
 	"away/internal/makefile"
 )
 
+// requireMake skips the test when no make is on PATH: the bare
+// listing shares admission's real-make target check
+// (makefile.CheckTarget), so without make nothing is listed.
+func requireMake(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skipf("no make on PATH: %v", err)
+	}
+}
+
 func TestBareListsCompatibleTargets(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "SHELL := bash\nn ?= 200\ninclude extra.mk\n\nbuild:\n\t@:\n\ntest: build\n\t@echo $(n)\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -71,6 +83,7 @@ func TestBareBriefHelpWithoutTargets(t *testing.T) {
 }
 
 func TestBareListsScheduledHere(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "build:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -105,6 +118,7 @@ func TestBareListsScheduledHere(t *testing.T) {
 // invocation is strictly read-only — even with compatible targets and
 // an empty state directory, no jobs.json (or any store file) appears.
 func TestBareNeverCreatesStore(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "build:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -130,10 +144,28 @@ func TestBareNeverCreatesStore(t *testing.T) {
 // TestBareSharesAdmissionTargetCheck (bare-invocation review P2/P4):
 // the bare listing and admission agree on what is compatible — every
 // target the bare invocation prints passes admission's target check
-// (make -pn), and a name admission rejects is never printed.
+// (make -pn), and a name admission rejects is never printed. The
+// fixture carries the repo's own guard shape (`ifeq` +
+// `$(error ... rule: ...)`, TASK-340) plus an assignment with a colon
+// in its value and a target-specific-only line, so a parser that turns
+// those into fake targets fails the invariant.
 func TestBareSharesAdmissionTargetCheck(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
-	mk := "build:\n\t@:\n%.gen:\n\t@:\n"
+	mk := strings.Join([]string{
+		"agent ?= opencode",
+		"cmd_opencode = resume",
+		"ifeq ($(strip $(cmd_$(agent))),)",
+		"$(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=opencode)",
+		"endif",
+		"FOO = a:b",
+		"tvar: X=1",
+		"",
+		"build:",
+		"\t@:",
+		"%.gen:",
+		"\t@:",
+	}, "\n")
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -170,9 +202,20 @@ func TestBareSharesAdmissionTargetCheck(t *testing.T) {
 	if ok, err := makefile.CheckTarget(context.Background(), dir, "", "no-such-target"); err != nil || ok {
 		t.Errorf("CheckTarget(no-such-target) = %v, %v; want false, nil", ok, err)
 	}
+	// The guard line's prose tokens and the assignment/value split are
+	// never printed as one-liners (TASK-340).
+	for _, phantom := range []string{"away add agent", "away add has", "away add no", "away add rule", "away add FOO", "away add a", "away add b", "away add tvar"} {
+		if strings.Contains(got, phantom) {
+			t.Errorf("bare printed a phantom one-liner %q:\n%s", phantom, got)
+		}
+	}
+	if strings.Contains(got, "?=") {
+		t.Errorf("bare printed assignment syntax in the listing:\n%s", got)
+	}
 }
 
 func TestBareAwayResumeCarriesTimeoutFlagTrailing(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 45m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -193,6 +236,7 @@ func TestBareAwayResumeCarriesTimeoutFlagTrailing(t *testing.T) {
 }
 
 func TestBareAwayResumeVarsColumnShowsContractKnobs(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "model ?= default\neffort ?= default\nmax-runtime ?= 45m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -212,6 +256,7 @@ func TestBareAwayResumeVarsColumnShowsContractKnobs(t *testing.T) {
 }
 
 func TestBareTargetWithoutMaxRuntimeHasNoTimeout(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "away-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -232,6 +277,7 @@ func TestBareTargetWithoutMaxRuntimeHasNoTimeout(t *testing.T) {
 }
 
 func TestBareAwayResumeNonDefaultMaxRuntime(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 90m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
@@ -252,6 +298,7 @@ func TestBareAwayResumeNonDefaultMaxRuntime(t *testing.T) {
 }
 
 func TestBareAwayResumeInvalidMaxRuntimeOmitsTimeout(t *testing.T) {
+	requireMake(t)
 	dir := t.TempDir()
 	mk := "max-runtime ?= 45 m\naway-resume:\n\t@:\n"
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
