@@ -280,8 +280,14 @@ deletes or rewrites other boxes.
   current main (post TASK-330/332/333) and merged by the 2026-12-14
   resume session after full go vet/test ./... + binary probe.
 
-- [ ] Improve test suite (openspec: nvimos-meta/openspec/changes/away-test-suite/).
+- [x] Improve test suite (openspec: nvimos-meta/openspec/changes/away-test-suite/).
   Done when: go test ./... -timeout 15s green; make test/make test-slow exist; temp count unchanged.
+  Done (2026-12-15): fakemake cache 2919877; independent tests parallelized in
+  tick (7aa8a9c), harness (ec709e0, f2a6e72), cli (7b29aa1, 5dded8c);
+  probe/kill real-process tests behind slow (f942f62); make test and
+  make test-slow exist; full `go test ./... -count=1 -timeout 15s` green
+  (16.3s wall, cli 10.6s) and `make test` green; stale Test* temp folders
+  from killed runs removed (124).
 
 - [x] `away config` help and `--list` flag; help layout per `help-layout.md`.
   Done when: `away config --list`/`-l` lists all keys and effective values;
