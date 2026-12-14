@@ -302,8 +302,39 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - Managed via Windows Scheduled Task: `away-tick-<username>`, through the PowerShell `ScheduledTasks` cmdlets only: `Register-ScheduledTask` to create/update, `Get-ScheduledTask` to read back, `Enable-ScheduledTask` and `Disable-ScheduledTask`. **No XML files anywhere** — none is written, read or stored.
 - Update path reads the existing task's settings, changes only away's own triggers/settings, and re-registers; it never blindly clobbers a user's tweak such as `WakeToRun`.
 - Triggers: User logon and periodic repeat every 15 minutes (`ONIDLE` dropped).
-- Hidden action (TASK-339): the task never shows a console window. The action is `wscript.exe //B <wrapper>`; `enable` rewrites a three-line VBScript launcher next to the registered away binary (`away-tick-hidden.vbs`) that starts `away.exe tick-all` with `Shell.Run` window style 0 (hidden), not waiting. Windows allocates and shows a console window for a console-subsystem exe (`away.exe`) that Task Scheduler starts in the interactive session; `wscript.exe` is a GUI-subsystem host, so it allocates none, and style 0 hands the child `STARTF_USESHOWWINDOW`/`SW_HIDE`, so away's console is created hidden instead of flashing. The tick stays in the user's interactive session (activity hooks, stay-awake unchanged). A `powershell -WindowStyle Hidden` action was rejected (conhost shows the window before the style applies); a non-interactive logon type would be windowless but moves the tick out of the interactive session. `//B` (batch mode) also suppresses wscript's error dialog if the wrapper is missing or broken; the repair is `away enable`, which rewrites the wrapper and the action.
-- Registered-program read-back (D54) understands both action forms: a legacy direct `-Execute <away>` is reported as registered, and for a hidden action `status` unwraps the away path from the wrapper, so the "task runs another away" warning still compares away binaries; a missing or edited wrapper reports the program as unknown rather than `wscript.exe`.
+- Hidden action (TASK-339, redone without VBScript for TASK-341): the task never
+  shows a console window. The action is
+  `<dir>\away-tick-hidden.exe "<away path>" tick-all`: a compiled Go launcher
+  (`cmd/away-tick-hidden`) beside the registered away binary, linked
+  `-H=windowsgui` (GUI subsystem, so it gets no console window of its own),
+  which starts the tick with `CreateProcess` using `CREATE_NO_WINDOW` plus
+  `STARTF_USESHOWWINDOW`/`SW_HIDE`, waits for it and exits with its exit code.
+  - Why no window: Windows allocates and shows a console window for a
+    console-subsystem exe (`away.exe`) that Task Scheduler starts in the
+    interactive session; `CREATE_NO_WINDOW` creates away's console without ever
+    making it a window and `SW_HIDE` covers the show-window path too, so
+    nothing can flash. The tick stays in the user's interactive session
+    (activity hooks, stay-awake unchanged). The launcher waits, so the task
+    instance lasts as long as the tick and the 15-minute repeat with
+    `IgnoreNew` cannot start a second supervisor (section 6.2).
+  - Rejected: `powershell -WindowStyle Hidden` (conhost shows the window before
+    the style applies); a non-interactive logon type (windowless, but moves the
+    tick out of the interactive session); the TASK-339 VBScript wrapper
+    (`wscript.exe //B away-tick-hidden.vbs`, rejected by the Project Director,
+    2026-12-14: no scripting host runs the tick).
+  - Build/install: `make build` builds the launcher beside `away`, `make
+    install` copies both binaries, `make clean` removes it. The launcher
+    carries no version because its contract with away is argv-only
+    (`"<away path>" tick-all`), so the two cannot skew. `enable` refuses to
+    register when the launcher is missing beside the registered away binary
+    (repair: `make build` or `make install`) and never writes a file itself.
+- Registered-program read-back (D54) understands three action forms: a legacy
+  direct `-Execute <away>` is reported as registered; a hidden launcher action
+  is unwrapped to the away path carried in its arguments, so the "task runs
+  another away" warning still compares away binaries; a legacy TASK-339
+  `wscript.exe` action reports the program as unknown until `away enable`
+  refreshes it — never `wscript.exe` and never the `.vbs` path as the away
+  binary.
 - The protective settings are set explicitly as cmdlet parameters on `New-ScheduledTaskSettingsSet` (passed to `Register-ScheduledTask -Settings`): `-DisallowStartIfOnBatteries $false`, `-StopIfGoingOnBatteries $false`, `-ExecutionTimeLimit (New-TimeSpan -Seconds 0)` (`PT0S`), `-StartWhenAvailable`, `-WakeToRun`, `-MultipleInstancesPolicy IgnoreNew`, `-Hidden`.
 - `disable` disables the task (reversible, never deletes it). `status` reads the task back with `Get-ScheduledTask` and reports state, last and next run time, and whether wake-to-run is set; when the task starts another binary than the one asked, it names both (D54). `status` also reports the `away` build the scheduled task last ticked with (the `away=` field every `tick-all` writes on its `tick_start` line; a build that logs none is itself reported): a tick binary that lags the running build is named with its version, because such a binary predates some behavior — a build without run logs leaves a run of a job with no log file at all.
 - `enable` refuses a binary inside the temp folder (a test build): the task would keep running old code after every later install (D54).

@@ -5,6 +5,17 @@ GOEXE    := $(shell go env GOEXE)
 BIN_DIR  ?= $(HOME)/.local/bin
 BINARY   := $(BIN_DIR)/away$(GOEXE)
 
+# Hidden launcher for the scheduled task (away-spec.md section 8,
+# TASK-341): cmd/away-tick-hidden starts `away tick-all` with no window.
+# It is built beside away$(GOEXE), installed beside it and removed by
+# clean. -H=windowsgui (GUI subsystem, no console of its own) is a
+# windows-only linker flag, so it is passed only for a windows target.
+LAUNCHER        := away-tick-hidden$(GOEXE)
+TARGET_GOOS     := $(shell go env GOOS)
+ifeq ($(TARGET_GOOS),windows)
+LAUNCHER_LDFLAGS := -H=windowsgui
+endif
+
 # Version for `away -V`: base version plus the short commit hash when a
 # git repo is present. A plain `go build` without these flags falls back
 # to the source default (v1.0.0-dev).
@@ -14,14 +25,17 @@ VERSION  ?= v1.0.0-dev$(if $(HASH),-g$(HASH),)
 .PHONY: build install test test-slow vet clean
 build: vet
 	@go build -ldflags "-X main.version=$(VERSION)" -o away$(GOEXE) ./cmd/away
-	@echo ">> built away$(GOEXE) ($(VERSION))"
+	@go build -ldflags "$(LAUNCHER_LDFLAGS)" -o $(LAUNCHER) ./cmd/away-tick-hidden
+	@echo ">> built away$(GOEXE) + $(LAUNCHER) ($(VERSION))"
 
 # Install (TASK-317): briefly disable the scheduled task so no
 # 15-min/logon trigger can start an old-binary supervisor in the
 # window (re-enabled after, also on failure), then ask running away
 # processes to stop (up to 4 terminate rounds, stderr to a temp file,
 # exact "signaled: 0" line, 1 s pauses; never force-kills), then copy
-# with the move-fallback for a busy binary.
+# away and its hidden launcher with the move-fallback for a busy
+# binary. Both must land together: `away enable` refuses to register a
+# task whose launcher is missing beside the away binary (TASK-341).
 install: build
 	@mkdir -p "$(BIN_DIR)"
 	@disable_ok=0; \
@@ -44,8 +58,14 @@ install: build
 	  echo ">> in use, moved old binary to $$old (safe to delete later)"; \
 	  cp away$(GOEXE) "$(BINARY)"; \
 	fi; \
+	if ! cp "$(LAUNCHER)" "$(BIN_DIR)/$(LAUNCHER)" 2>/dev/null; then \
+	  old="$$(mktemp -d)/$(LAUNCHER)"; \
+	  mv "$(BIN_DIR)/$(LAUNCHER)" "$$old" 2>/dev/null || { old="$(BIN_DIR)/$(LAUNCHER).old.$$$$"; mv "$(BIN_DIR)/$(LAUNCHER)" "$$old"; }; \
+	  echo ">> launcher in use, moved old copy to $$old (safe to delete later)"; \
+	  cp "$(LAUNCHER)" "$(BIN_DIR)/$(LAUNCHER)"; \
+	fi; \
 	re_enable; trap - EXIT INT TERM; \
-	echo ">> installed $(BINARY)"
+	echo ">> installed $(BINARY) + $(BIN_DIR)/$(LAUNCHER)"
 
 test:
 	@go test ./... -timeout 15s
@@ -59,7 +79,7 @@ vet:
 	@go vet ./...
 
 clean:
-	@rm -f away$(GOEXE)
+	@rm -f away$(GOEXE) $(LAUNCHER)
 	@rm -rf "$(TMPDIR)/nvimos-fakemake-cache" "$(TEMP)/nvimos-fakemake-cache"
 
 # Interactive input-hook probe runner (TASK-337). Project Director-gated.

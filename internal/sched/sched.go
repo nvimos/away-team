@@ -11,12 +11,14 @@
 //     written, read or stored; triggers are passed as objects built with
 //     `New-ScheduledTaskTrigger`.
 //   - Triggers: user logon plus a 15-minute repeat (ONIDLE dropped).
-//   - Action: tick-all starts hidden (TASK-339). The task runs
-//     `wscript.exe //B <wrapper>`; the register script writes the wrapper
-//     (a three-line VBScript) next to the registered away binary, and it
-//     launches `away.exe tick-all` with Shell.Run window style 0, so no
-//     console window is ever shown. Status unwraps that action back to
-//     the away path so the D54 other-binary warning keeps working.
+//   - Action: tick-all starts hidden (TASK-339, redone without VBScript
+//     for TASK-341). The task runs the compiled GUI-subsystem launcher
+//     `away-tick-hidden.exe` beside the registered away binary as
+//     `"<away path>" tick-all`; the launcher (cmd/away-tick-hidden)
+//     starts the tick with CREATE_NO_WINDOW + SW_HIDE and waits for it,
+//     so no console window is ever shown. `enable` refuses to register
+//     without that launcher, and Status unwraps the away path from the
+//     action's arguments so the D54 other-binary warning keeps working.
 //   - Protective settings are explicit cmdlet parameters on
 //     `New-ScheduledTaskSettingsSet` (verified PS 5.1 parameter names,
 //     D34): -AllowStartIfOnBatteries, -DontStopIfGoingOnBatteries,
@@ -40,10 +42,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"away/internal/job"
 )
@@ -77,7 +77,7 @@ type PowerShell interface {
 type Task struct {
 	Name           string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
 	ExePath        string        // the binary tick-all launches; empty: os.Executable()
-	WrapperPath    string        // hidden launcher script (TASK-339); empty: beside ExePath
+	LauncherPath   string        // hidden launcher exe (TASK-341); empty: beside ExePath
 	PS             PowerShell    // nil: the real PowerShell runner
 	Timeout        time.Duration // nil-range: DefaultTimeout
 	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
@@ -167,6 +167,13 @@ func (t *Task) Enable() error {
 	if underTemp(exe) {
 		return fmt.Errorf("%w: %s; run the installed away (make install)", ErrTempExe, filepath.ToSlash(exe))
 	}
+	// The hidden launcher is a built binary beside the away binary
+	// (TASK-341); without it every trigger would fail to start, so
+	// refuse here with the repair instead of registering a dead task.
+	launcher := t.launcher(exe)
+	if err := checkLauncher(launcher); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	name := t.taskName()
 	// WakeToRun (F5/spec section 8): set at creation; on re-register,
@@ -189,7 +196,7 @@ func (t *Task) Enable() error {
 			wake = false
 		}
 	}
-	script := buildRegisterScript(name, exe, t.wrapper(exe), wake, t.repeatMinutes())
+	script := buildRegisterScript(name, exe, launcher, wake, t.repeatMinutes())
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
@@ -219,8 +226,8 @@ func realPath(p string) string {
 }
 
 // RegisteredExe is the away program the task starts, as read by the last
-// Status call; the wrapper of a hidden action is unwrapped to its away
-// path, so this names the binary the tick actually runs. Empty when
+// Status call; the hidden launcher action (TASK-341) is unwrapped to its
+// away path, so this names the binary the tick actually runs. Empty when
 // unknown. job.TaskStatus is frozen, so it is not a field there.
 func (t *Task) RegisteredExe() string { return t.registeredExe }
 
@@ -262,8 +269,10 @@ func (t *Task) Status() (job.TaskStatus, error) {
 		}
 		return job.TaskStatus{}, err
 	}
-	// ARGS= carries the hidden action's wrapper path (TASK-339); a legacy
-	// direct action leaves it as tick-all and the unwrap falls through.
+	// ARGS= carries the hidden action's arguments (TASK-341): the
+	// launcher's first token is the away path resolveRegisteredExe
+	// unwraps. A legacy direct action leaves it as tick-all and the
+	// unwrap falls through.
 	script := `
 $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -288,10 +297,13 @@ if ($info) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if v, ok := strings.CutPrefix(line, "EXE="); ok {
+			// A path Task Scheduler hands back quoted is unquoted
+			// here; ARGS is never trimmed, its quotes are the
+			// launcher action's own argument quoting (TASK-341).
 			exe = strings.Trim(v, `"`)
 		}
 		if v, ok := strings.CutPrefix(line, "ARGS="); ok {
-			args = strings.Trim(v, `"`)
+			args = v
 		}
 	}
 	t.registeredExe = resolveRegisteredExe(exe, args)
@@ -329,28 +341,43 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 	return "", errNotRegistered
 }
 
-// wrapperName is the hidden launcher script written beside the registered
-// away binary (TASK-339): the scheduled task runs it through wscript.exe so
-// no console window ever appears.
-const wrapperName = "away-tick-hidden.vbs"
+// launcherName is the hidden launcher executable that sits beside the
+// registered away binary (TASK-341): the scheduled task runs it instead
+// of away directly, so no console window is ever shown.
+const launcherName = "away-tick-hidden.exe"
 
-// wrapperPath is the launcher path for a registered exe: appended to the
-// exe's own folder, keeping the exe's separator style (these are Windows
-// paths on any build host, so no filepath.Join here).
-func wrapperPath(exe string) string {
+// launcherPath is the launcher path for a registered exe: appended to
+// the exe's own folder, keeping the exe's separator style (these are
+// Windows paths on any build host, so no filepath.Join here).
+func launcherPath(exe string) string {
 	if i := strings.LastIndexAny(exe, `/\`); i >= 0 {
-		return exe[:i+1] + wrapperName
+		return exe[:i+1] + launcherName
 	}
-	return wrapperName
+	return launcherName
 }
 
-// wrapper returns the launcher path for this task: the explicit override
+// launcher returns this task's launcher path: the explicit override
 // when set, else beside the registered exe.
-func (t *Task) wrapper(exe string) string {
-	if t.WrapperPath != "" {
-		return t.WrapperPath
+func (t *Task) launcher(exe string) string {
+	if t.LauncherPath != "" {
+		return t.LauncherPath
 	}
-	return wrapperPath(exe)
+	return launcherPath(exe)
+}
+
+// ErrNoLauncher refuses to register a task whose hidden launcher is
+// missing: every trigger would fail to start. The launcher is a built
+// binary (make build writes it beside away, make install copies it),
+// which `away enable` cannot generate itself the way it once wrote the
+// VBScript wrapper (TASK-341).
+var ErrNoLauncher = errors.New("sched: hidden launcher missing beside the away binary (run make build or make install)")
+
+// checkLauncher reports whether the launcher exists as a file.
+func checkLauncher(launcher string) error {
+	if info, err := os.Stat(launcher); err != nil || info.IsDir() {
+		return fmt.Errorf("%w: %s", ErrNoLauncher, filepath.ToSlash(launcher))
+	}
+	return nil
 }
 
 // buildRegisterScript is the one place the cmdlet arguments live; tests
@@ -359,15 +386,17 @@ func (t *Task) wrapper(exe string) string {
 // property names. $ErrorActionPreference='Stop' ensures a mid-script
 // cmdlet failure cannot exit 0 behind a later succeeding statement.
 //
-// The action is hidden (TASK-339): the script first rewrites the VBScript
-// wrapper beside the exe, then registers `wscript.exe //B <wrapper>` as the
-// task action instead of starting away directly. Windows allocates a console
-// window for a console-subsystem exe (away.exe) whenever Task Scheduler
-// starts it in the interactive session; wscript.exe is a GUI-subsystem host,
-// so it gets no console at all, and its Shell.Run with window style 0 hands
-// the child SW_HIDE in STARTUPINFO, so away's console is created hidden
-// instead of flashing. bWaitOnReturn=False lets wscript exit right away.
-func buildRegisterScript(name, exe, wrapper string, wake bool, minutes int) string {
+// The action is hidden (TASK-341): it runs the compiled launcher beside
+// the registered away binary as `"<away path>" tick-all` instead of
+// starting away directly. Windows allocates and shows a console window
+// for a console-subsystem exe (away.exe) whenever Task Scheduler starts
+// it in the interactive session; the launcher is a GUI-subsystem binary
+// (-H=windowsgui), so it gets no console of its own, and it starts away
+// with CREATE_NO_WINDOW plus STARTF_USESHOWWINDOW/SW_HIDE, so away's
+// console is created without a window and nothing can flash. No script
+// file is written: the TASK-339 VBScript wrapper was rejected by the
+// Project Director (2026-12-14).
+func buildRegisterScript(name, exe, launcher string, wake bool, minutes int) string {
 	if minutes <= 0 {
 		minutes = int(RepeatInterval / time.Minute)
 	}
@@ -379,17 +408,11 @@ func buildRegisterScript(name, exe, wrapper string, wake bool, minutes int) stri
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
 $exe = ` + quotePS(exe) + `
-$wrapper = ` + quotePS(wrapper) + `
-$vbsRun = 'shell.Run """' + $exe + '"" tick-all", 0, False'
-Set-Content -LiteralPath $wrapper -Encoding Unicode -Value @(
-  "' away tick-all hidden launcher: written by away enable; re-run away enable to refresh it.",
-  'Set shell = CreateObject("WScript.Shell")',
-  $vbsRun
-)
+$launcher = ` + quotePS(launcher) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes ` + fmt.Sprintf("%d", minutes) + `)
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
-$a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('//B "' + $wrapper + '"')
+$a = New-ScheduledTaskAction -Execute $launcher -Argument ('"' + $exe + '" tick-all')
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `
 }
@@ -403,81 +426,49 @@ func baseName(p string) string {
 	return p
 }
 
-// hiddenHost reports whether a task action starts the hidden VBScript
-// launcher rather than away directly (TASK-339).
-func hiddenHost(exe string) bool {
-	switch strings.ToLower(baseName(exe)) {
-	case "wscript.exe", "wscript":
-		return true
-	}
-	return false
-}
+// legacyScriptHost is the TASK-339 action's host, recognized only so
+// a still-registered VBScript action never reads as the away binary.
+const legacyScriptHost = "wscript.exe"
 
-// wrapperRunRe matches the generated wrapper's Run line:
-// shell.Run """<exe>" tick-all", 0, False — the exe is double-quoted for
-// the child command line, so it appears as "" pairs inside the VBScript
-// string literal.
-var wrapperRunRe = regexp.MustCompile(`Run\s+"""(.+?)""\s+tick-all`)
-
-// resolveRegisteredExe returns the away binary the task really starts: a
-// direct action reports it as registered; a hidden action is unwrapped from
-// the generated wrapper so the D54 other-binary warning keeps comparing
-// away paths, not wscript.exe (TASK-339). Unknown (empty) when the wrapper
-// is missing or edited past recognition — better unknown than a bogus
-// wscript.exe that would never match this binary.
+// resolveRegisteredExe returns the away binary the task really starts:
+// a direct action reports it as registered; the hidden launcher action
+// (TASK-341) is unwrapped from its arguments, so the D54 other-binary
+// warning keeps comparing away paths, not the launcher. A legacy
+// TASK-339 wscript action resolves to unknown (empty) rather than to
+// wscript.exe or to the .vbs file its arguments name: this build reads
+// no VBScript, and unknown beats a program that would never match this
+// binary. `away enable` refreshes such an action to the launcher form.
 func resolveRegisteredExe(exe, args string) string {
-	if !hiddenHost(exe) {
+	switch strings.ToLower(baseName(exe)) {
+	case launcherName, "away-tick-hidden":
+		return launchedExe(args)
+	case legacyScriptHost, "wscript":
+		return ""
+	default:
 		return exe
 	}
-	return wrappedExe(args)
 }
 
-// wrappedExe reads the away path out of the hidden launcher: args carry the
-// wrapper file ("//B <path>", the flag tolerated either way), the wrapper
-// carries the Run line. Empty when either step fails.
-func wrappedExe(args string) string {
-	path := strings.TrimSpace(args)
-	if len(path) >= 3 && strings.EqualFold(path[:3], "//B") {
-		path = strings.TrimSpace(path[3:])
-	}
-	path = strings.Trim(path, `"`)
-	if path == "" {
+// launchedExe reads the away path out of the hidden launcher's
+// arguments: the register script writes `"<away path>" tick-all`, so
+// the first token — quoted when it holds spaces — is the program the
+// task starts. Empty when there is no such token.
+func launchedExe(args string) string {
+	s := strings.TrimSpace(args)
+	if s == "" {
 		return ""
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	m := wrapperRunRe.FindStringSubmatch(decodeWrapper(data))
-	if m == nil {
-		return ""
-	}
-	return strings.TrimSpace(m[1])
-}
-
-// decodeWrapper returns the wrapper's text. Set-Content -Encoding Unicode
-// (what the register script uses) writes UTF-16 with a BOM, which wscript
-// reads natively; a hand-saved ANSI/UTF-8 copy needs no decoding.
-func decodeWrapper(data []byte) string {
-	if len(data) >= 2 && data[0] == 0xFF && data[1] == 0xFE {
-		return decodeUTF16(data[2:], false)
-	}
-	if len(data) >= 2 && data[0] == 0xFE && data[1] == 0xFF {
-		return decodeUTF16(data[2:], true)
-	}
-	return string(data)
-}
-
-func decodeUTF16(b []byte, bigEndian bool) string {
-	u := make([]uint16, 0, len(b)/2)
-	for i := 0; i+1 < len(b); i += 2 {
-		if bigEndian {
-			u = append(u, uint16(b[i])<<8|uint16(b[i+1]))
-		} else {
-			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+	if s[0] == '"' {
+		end := strings.Index(s[1:], `"`)
+		if end < 0 {
+			return ""
 		}
+		return s[1 : 1+end]
 	}
-	return string(utf16.Decode(u))
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // parseStatus reads the KEY=value lines Status emits.
