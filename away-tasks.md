@@ -127,8 +127,8 @@ deletes or rewrites other boxes.
   > RULED (Project Director, 2026-12-14, audible-wizard round): per-task
   > timeout at add time is the single source — stored with the job, used on
   > every later start, overriding the global default (the pass-through
-  > option: `away add away-resume timeout=45m`, the bare-invocation one-liner
-  > carries it). The global default timeout is 45 minutes (Project Director,
+  > option: `away add away-resume --timeout 45m`, the bare-invocation one-liner
+  > carries it; `timeout=45m` would be a make variable, not the job timeout). The global default timeout is 45 minutes (Project Director,
   > 2026-12-14, D57 — D52's 3h was temporary) and is configuration-changeable;
   > agent tasks pass their own timeout at add time when they need more.
   > Variable names stand as model/effort/max-runtime unless the Project
@@ -279,3 +279,6 @@ deletes or rewrites other boxes.
   probe; spec section 3 wording in the same commit. Re-verified against
   current main (post TASK-330/332/333) and merged by the 2026-12-14
   resume session after full go vet/test ./... + binary probe.
+
+- [ ] Improve test suite (openspec: nvimos-meta/openspec/changes/away-test-suite/).
+  Done when: go test ./... -timeout 15s green; make test/make test-slow exist; temp count unchanged.
