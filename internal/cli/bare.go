@@ -1,10 +1,13 @@
 // Bare `away` invocation: context-aware listing of schedulable make
 // targets in the current directory, with schedule one-liners; brief
 // help when the directory offers nothing compatible (owner, 2026-12-13;
-// openspec away-bare-invocation).
+// openspec away-bare-invocation). The listing shares admission's
+// target check (makefile.CheckTarget, the `away add` step-2 check), so
+// it never prints a name `away add` would reject.
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +19,7 @@ import (
 	"away/internal/job"
 	"away/internal/makefile"
 	"away/internal/store"
+	"away/internal/toolpaths"
 )
 
 // bareBrief is the no-compatible-targets text: one line of what away
@@ -28,8 +32,22 @@ const bareBrief = `away runs make targets while the machine is idle.
 
 run "away -h" for full help.`
 
+// truncateValue shortens a knob value for display: past 20 characters
+// (counted in runes, so a multi-byte value never splits mid-character)
+// it cuts and appends `...`. Display only: the away-resume one-liner
+// still carries the full max-runtime value after --timeout.
+func truncateValue(v string) string {
+	r := []rune(v)
+	if len(r) <= 20 {
+		return v
+	}
+	return string(r[:20]) + "..."
+}
+
 // runBare implements the no-argument invocation. It never schedules
-// anything and never creates state: the store is not opened.
+// anything and never creates state: the store is not opened, and make
+// resolution stays at PATH/built-ins (the tier-1 config list is not
+// read here — reading it could log to the state dir).
 func runBare(cfg Config, out, errw io.Writer) int {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -40,6 +58,31 @@ func runBare(cfg Config, out, errw io.Writer) int {
 	if err != nil || len(targets) == 0 {
 		// No Makefile, unreadable set, or nothing schedulable: the
 		// brief text is the answer (absorbed, not an error).
+		fmt.Fprintln(out, bareBrief)
+		printScheduledHere(cfg, wd, out)
+		return ExitOK
+	}
+	// Admission parity (bare-invocation review B1/M1, TASK-340): the
+	// bare listing runs the same target check `away add` runs at
+	// admission step 2 (makefile.CheckTarget: `make -pn <target>`,
+	// classified by exit code only), so a name the listing prints is
+	// always a name admission accepts. A check that fails to run (no
+	// make, or make exiting unusually) drops the name too: the listing
+	// never prints a target it could not verify. With nothing left, the
+	// brief help is the answer.
+	ctx := cfg.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	makeExe := toolpaths.Lookup("make", cfg.toolConfig, nil)
+	verified := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if ok, err := makefile.CheckTarget(ctx, wd, makeExe, t); err == nil && ok {
+			verified = append(verified, t)
+		}
+	}
+	targets = verified
+	if len(targets) == 0 {
 		fmt.Fprintln(out, bareBrief)
 		printScheduledHere(cfg, wd, out)
 		return ExitOK
@@ -66,10 +109,7 @@ func runBare(cfg Config, out, errw io.Writer) int {
 			if !ok {
 				continue
 			}
-			val := v.Value
-			if len(val) > 20 {
-				val = val[:20] + "..."
-			}
+			val := truncateValue(v.Value)
 			parts = append(parts, name+"="+val)
 		}
 		if len(parts) == 0 {
@@ -78,7 +118,9 @@ func runBare(cfg Config, out, errw io.Writer) int {
 		// away-resume reaches model, effort and max-runtime through
 		// $(prompt) rather than direct $(...) refs, so TargetKnobs
 		// cannot see them. Surface any of the three contract knobs that
-		// are defined with `?=` so they stay visible in the vars column.
+		// are defined with `?=` so they stay visible in the vars
+		// column. Documented exception in away-spec §152 (bare
+		// invocation): approved behaviour, 2026-12-13.
 		if t == "away-resume" {
 			if len(parts) == 1 && parts[0] == "-" {
 				parts = []string{}
@@ -99,10 +141,7 @@ func runBare(cfg Config, out, errw io.Writer) int {
 				if found {
 					continue
 				}
-				val := v.Value
-				if len(val) > 20 {
-					val = val[:20] + "..."
-				}
+				val := truncateValue(v.Value)
 				parts = append(parts, name+"="+val)
 			}
 			if len(parts) == 0 {
