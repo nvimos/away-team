@@ -313,10 +313,15 @@ deletes or rewrites other boxes.
   rewritten, tests added; go build ok, tests/vet not run per pause. Follow-up:
   mirror §152 wording into nvimos-meta proposal; help.go mention optional.
 
-- [ ] Scheduled `tick-all` runs hidden: no visible terminal window when the task fires.
+- [x] Scheduled `tick-all` runs hidden: no visible terminal window when the task fires.
       TASK-339.
   Done when: task registration uses a hidden launch; `away enable` refreshes the
       existing task; status stays accurate; generated script tests updated.
+  Done (merge 6b832dc, PR-hidden-tick, 1b79e02): wscript/VBS hidden wrapper
+  (away-tick-hidden.vbs beside exe, Shell.Run SW_HIDE), status unwraps exe/args,
+  spec §8 updated, script/hidden tests added; build + test compile ok (tests/vet
+  not run per pause). Project Director must run `away enable` once to refresh the
+  live task and `make install` for the new binary.
 
 - [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
