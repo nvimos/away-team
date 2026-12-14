@@ -28,6 +28,7 @@ Rules:
 - **Concurrency rule (owner, updated 2026-12-12): 4 slots at a time** (was 3).
   Slots are role-agnostic - any mix of builders, reviewers, and spike agents; the
   PM does not occupy a slot. Vibe headless runs are retired (Vibe budget exhausted).
+- Prefer deep seek during off-peak, be careful about the pro model, use it only when specifically requested
 
 ## Agents
 
@@ -40,6 +41,43 @@ Rules:
   e5079e4d32ae-5888155a8507549d59f5755a. Historical lane, now complete.
 - All other slots idle. Planning-era agents (brief editor, spec repair, planning
   writer) finished 2026-12-12 and are recorded in `progress.md` §4.
+
+## Expensive models
+
+do not use these without explicit instruction.
+do not schedule subagents with these without explicit isntructions.
+These instructions must come from the user/owner.
+
+
+| Model | Est. req / 5 hr (Go / Go+) | Monthly limit (Go / Go+) | Input $/1M | Output $/1M | Cache read $/1M |
+|---|---|---|---|---|---|
+| DeepSeek V4 Pro | 1,040 / 4,180 | $15 / $60 | 0.66 (1.32 peak) | 1.98 (3.96 peak) | 0.022 |
+| GLM-5.3 | 2,640 / 5,280 | $200 / $400 | 1.40 | 4.40 | 0.26 |
+| GLM-5.4 | 198 / 792 | $15 / $60 | 1.40 | 4.40 | 0.26 |
+| GPT-5.6 Luna | 2,050 / 8,200 | $15 / $60 | 0.20 | 1.20 | 0.02 |
+| Gemini 4 Argon | 142 / 566 | $15 / $60 | 4.00 | 20.00 | 0.20 |
+| Grok 4.7 | 169 / 676 | $15 / $60 | 2.00 | 6.00 | 0.50 |
+| Hy4 | 2,710 / 10,800 | $60 / $240 | 0.834 | 2.501 | 0.042 |
+| Kimi K3 | 98 / 392 | $15 / $60 | 3.00 | 15.00 | 0.30 |
+| Kimi K3.1 Pro | 588 / 1,180 | $60 / $120 | 2.00 | 10.00 | 0.20 |
+| MiMo-V2.6-Pro | 3,260 / 13,000 | $15 / $60 | 0.435 | 0.87 | 0.003625 |
+| MiniMax M4 | 790 / 3,160 | $15 / $60 | 0.80 | 3.10 | 0.05 |
+| MiniMax-M3 | 3,210 / 9,620 | $60 / $180 | 0.30 | 1.20 | 0.06 |
+| Qwen3.8 Max | 162 / 647 | $15 / $60 | 2.00 | 6.00 | 0.25 |
+| Qwen4 Max | 463 / 1,850 | $15 / $60 | 1.50 | 4.50 | 0.075 |
+| Step 5 | 1,700 / 5,110 | $60 / $180 | 1.00 | 2.70 | 0.10 |
+
+Never use these (no discount)
+
+| Model | Type | Input $/1M | Output $/1M | Context |
+|---|---|---|---|---|
+| Jev 1.14 | decision | 0.042 | 0 | 64,000 |
+| Gemini Decision 1 | decision | 0.10 | 0 | 262,144 |
+| GPT-6 Luna Decision | decision | 0.10 (0.20 >272K) | 0 | 1,050,000 |
+| text-embedding-3-small | embedding | 0.02 | 0 | 8,192 |
+| Qwen3 Embedding 8B | embedding | 0.01 | 0 | 32,768 |
+| Gemini Embedding 2 | embedding | 0.20 | 0 | 8,192 |
+
 
 ### Available — OpenCode Go models (paid; D58)
 
@@ -133,12 +171,60 @@ do-not-spawn ruling.
   sections; LaTeX markup in markdown. Verdict: only with a checklist-style
   verification pass afterwards.
 
-## Strengths source
+## Strengths source (free models)
 
 - `~/Notez26/roster-free.strengths.txt` — per-model sections for the strength
   descriptions (deepseek, flint, hy4, iceman, mimo, muse, nemotron-lightning,
   nemotron-super, subq, tidepool). The list influences role choice but does not
   pin a model to one role forever; rotation is wanted (D58).
+
+## Cross-reference: console page names ↔ `opencode models` (CLI/tool) names
+
+Console page name → `opencode-go/<id>` (display name in `opencode models` output). Decision/embedding IDs also listed.
+
+| Console page name | `opencode models` ID | Display name |
+|---|---|---|
+| Kimi K3 | opencode-go/kimi-k3 | Kimi K3 |
+| Gemini 4 Argon | opencode-go/gemini-4-argon | Gemini 4 Argon |
+| Qwen3.8 Max | opencode-go/qwen3.8-max | Qwen3.8 Max |
+| Grok 4.7 | opencode-go/grok-4.7 | Grok 4.7 |
+| GLM-5.4 | opencode-go/glm-5.4 | GLM-5.4 |
+| Qwen4 Max | opencode-go/qwen4-max | Qwen4 Max |
+| Kimi K3.1 Pro | opencode-go/kimi-k3.1-pro | Kimi K3.1 Pro |
+| MiniMax M4 | opencode-go/minimax-m4 | MiniMax M4 |
+| DeepSeek V4 Pro | opencode-go/deepseek-v4-pro | DeepSeek V4 Pro |
+| Step 5 | opencode-go/step-5 | Step 5 |
+| GPT-5.6 Luna | opencode-go/gpt-5.6-luna | GPT-5.6 Luna |
+| GLM-5.3 | opencode-go/glm-5.3 | GLM-5.3 |
+| Hy4 | opencode-go/hy4 | Hy4 |
+| MiniMax-M3 | opencode-go/minimax-m3 | MiniMax-M3 |
+| MiMo-V2.6-Pro | opencode-go/mimo-v2.6-pro | MiMo-V2.6-Pro |
+| Claude Haiku 5.5 | opencode-go/claude-haiku-5-5 | Claude Haiku 5.5 |
+| MiniMax M3.1 Flash | opencode-go/minimax-m3.1-flash | MiniMax M3.1 Flash |
+| GPT-6 Luna | opencode-go/gpt-6-luna | GPT-6 Luna |
+| Qwen3.7 Plus | opencode-go/qwen3.7-plus | Qwen3.7 Plus |
+| Qwen3.8 Flash | opencode-go/qwen3.8-flash | Qwen3.8 Flash |
+| GLM-5.3-Flash | opencode-go/glm-5.3-flash | GLM-5.3-Flash |
+| LongCat-2.5 | opencode-go/longcat-2.5 | LongCat-2.5 |
+| MiMo-V2.6-Flash | opencode-go/mimo-v2.6-flash | MiMo-V2.6-Flash |
+| DeepSeek V4.1 Flash 1017 | opencode-go/deepseek-v4.1-flash | DeepSeek V4.1 Flash 1017 |
+| Muse Spark 1.2 Contributor | opencode-go/muse-spark-1.2-contributor | Muse Spark 1.2 Contributor |
+| Muse Spark 1.3 Contributor | opencode-go/muse-spark-1.3-contributor | Muse Spark 1.3 Contributor |
+| Hy4 flash | opencode-go/hy4-flash | Hy4 flash |
+| Beam Contributor | opencode-go/beam-contributor | Beam Contributor |
+| Iceman Contributor Free | opencode-go/iceman-contributor-free | Iceman Contributor Free |
+| Muse Ember 1.1 Free | opencode-go/muse-ember-1.1-free | Muse Ember 1.1 Free |
+| SubQ Savant 1.4 Free | opencode-go/subq-savant-1.4-free | SubQ Savant 1.4 Free |
+| Jev 1.14 | opencode-go/jev-1.14 | Jev 1.14 |
+| Gemini Decision 1 | opencode-go/gemini-decision-1 | Gemini Decision 1 |
+| GPT-6 Luna Decision | opencode-go/gpt-6-luna-decision | GPT-6 Luna Decision |
+| text-embedding-3-small | (not listed in `opencode models`) | — |
+| Qwen3 Embedding 8B | (not listed in `opencode models`) | — |
+| Gemini Embedding 2 | (not listed in `opencode models`) | — |
+
+Note: `opencode models` by default shows only the newest version per family; use `opencode models --all` (or `all: true` via the tool) to list every version (e.g. GLM-5.3 alongside GLM-5.4, Muse Spark 1.2 alongside 1.3).
+
+
 
 ## Free-tier quota incidents (history)
 
@@ -255,3 +341,5 @@ do-not-spawn ruling.
 - 2026-12-14 ~11:46 - opencode/flint-v1.1-free - fail - free usage limit on PR-cap-45m builder spawn (PID 20556); worktree clean
 - 2026-12-14 - OP - rule - paid OpenCode Go subscription: only `opencode-go/*` models, no direct other providers, no free tier (D58)
 - 2026-12-14 - OP - rule - strengths list guides roles; strong builders build; review/reflection rotates among capable models; Claude/ask-gemini ranked down (D58)
+
+
