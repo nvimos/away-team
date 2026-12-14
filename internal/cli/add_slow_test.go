@@ -2,6 +2,20 @@
 
 package cli
 
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"away/internal/job"
+	"away/internal/pathutil"
+	"away/internal/runner"
+	"away/internal/store"
+)
+
 func TestAddRejectsNoMakefile(t *testing.T) {
 	st := admitFixture(t)
 	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")

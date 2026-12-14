@@ -7,8 +7,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"away/internal/job"
 )
 
 func TestConcurrentAdds(t *testing.T) {
