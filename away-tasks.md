@@ -201,7 +201,15 @@ deletes or rewrites other boxes.
   and no `path` field (header line < 1 KB regardless of inherited PATH);
   old logs still stream unchanged; spec section 3 updated in the same
   commit. Owner decision 2026-12-13: replace, do not merely delete.
-- [ ] `away logs .` = the log of the job defined in this folder (TASK-334).
+- [x] `away logs .` = the log of the job defined in this folder (TASK-334).
+  Done (merge 4d09334): review beam-contributor VERDICT merge (no deviations,
+  no findings), verifier beam-contributor VERDICT PASS (7/7); both same
+  family as the PM, so treated as self-review evidence. Commits 29dd338
+  (sharing refactor) + acbde0e (feature); `go vet` + full `go test` green in
+  the worktree. `.` resolves to the store job(s) in exactly the current
+  folder; one job streams byte-for-byte `logs <id>` (incl. -N), several
+  print the grouped listing + stderr hint, `-N` with several exits 2, empty
+  folder exits 0; `-l .` = `list --logs .`; spec/help/completion updated.
   Done when: `.` selects the store job whose folder is exactly the current
   one (`jobsInDir`); one job = exactly `logs <id>` (and `logs . -N` =
   `logs <id> -N`), several jobs = the `list --logs .` listing plus a stderr
