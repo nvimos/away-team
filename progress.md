@@ -198,6 +198,11 @@ Coordination events (claims, stash create/drop, worktree add/remove, handoff
 files) also take a row here: `Role` = `coordination`, `Model` = the session's
 agent, `Result` names the paths/stash and state. A stash row records who
 created it and when it was verified/dropped.
+Every failed delegation attempt gets a row in the same turn — timeout,
+provider protocol error, quota/token limit, model restriction, scope refusal,
+or no output — with `Result` = **FAILED** and the cause, plus whether any
+work was done. This includes subagent-tool delegations as well as CLI spawns;
+model-limit failures also go in `roster-events.tsv`.
 
 | When | Role | Model | Session | Result |
 |---|---|---|---|---|

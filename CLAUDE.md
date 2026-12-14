@@ -40,6 +40,13 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   2026-12-14, D58).
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
+- **Failure logging rule (Project Director, 2026-12-14):** a delegation that
+  fails for any reason — timeout, provider protocol error, quota/token limit,
+  model restriction, scope refusal, or no output — is logged in the same turn
+  as a `progress.md` §4 row with the cause and whether any work was done.
+  This covers subagent-tool delegations too, not only CLI spawns. Model
+  availability failures also go in `roster-events.tsv` / `roster.md` so later
+  delegation decisions see them.
 - **Prompt archive rule (owner, 2026-12-13):** every agent's task prompt is kept
   in the repo at `.prompts/<ymd-hm>-<builder-agent>-<task>.md` (timestamped to
   the minute, e.g. `2026-12-13-0120-states-builder-running-scheduled-split.md`),

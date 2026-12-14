@@ -80,3 +80,4 @@ time	agent	event	window	retry_at	detail
 2026-12-14 09:55	opencode/subq-savant-1.4-free	ok			test call
 2026-12-14 09:55	claude/haiku	ok			test call
 2026-12-14 09:55	google/gemini-flash-latest	suspend	unknown		! retrying (attempt 2): This model is currently experiencing high demand. Spikes in demand are usually tempora
+2026-12-14 18:45	opencode-go/iceman-contributor-free	error	unknown		cannot preserve messages[2].reasoning_details across protocols; delegated make install failed before any work
