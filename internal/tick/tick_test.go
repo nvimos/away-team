@@ -440,29 +440,7 @@ func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
 	}
 }
 
-// TestRunUnknownStatusDoesNotHangLoop pins the no-progress exit: an
-// always-unknown job is run once per Run and the supervisor exits
-// instead of spinning on it indefinitely.
-func TestRunUnknownStatusDoesNotHangLoop(t *testing.T) {
-	j := activeJob(t, "unk00001")
-	st, stored := newTestStore(t, j)
-	j = stored[0]
-	runs := 0
-	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: time.Millisecond,
-		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
-			runs++
-			return res(0, "unknown", nil, ""), nil
-		}}
-	if err := Run(context.Background(), opts); err != nil {
-		t.Fatal(err)
-	}
-	if runs != 1 {
-		t.Fatalf("runs = %d, want exactly 1 (no-progress cycle exits)", runs)
-	}
-	if got := findJob(t, st, j.ID); got.State != job.StateActive {
-		t.Fatalf("state = %s, want active (unknown is stall-neutral)", got.State)
-	}
-}
+// TestRunUnknownStatusDoesNotHangLoop moved to hang_slow_test.go (slow tag).
 
 func TestRunGatesStopThePass(t *testing.T) {
 	j := activeJob(t, "gate001")
