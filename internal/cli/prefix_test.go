@@ -81,9 +81,9 @@ func TestHelpWithPrefix(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "stale markers") {
 		t.Fatalf("help rem: exit %d, stdout %q", code, out)
 	}
-	// A command without detailed help answers the no-more-help line.
+	// A command without detailed help prints the section that lists it.
 	code, out, _ = runMainArgs(t, []string{"help", "li"})
-	if code != ExitOK || !strings.Contains(out, `no more help for "list"`) {
+	if code != ExitOK || !strings.Contains(out, "Checking state:") || strings.Contains(out, "no more help") {
 		t.Fatalf("help li: exit %d, stdout %q", code, out)
 	}
 	// Ambiguous prefix refuses with candidates, exit 2.
