@@ -291,6 +291,40 @@ adds the real key/click reference steps to Q3/Q4.
 
 ---
 
+## Q6 live check: v1.1 production hook source (TASK-338, 2026-12-15)
+
+Run by an away job on the interactive desktop with AutoHotkey v2 installed.
+Command: a temporary live-check program (removed after the run) imported
+`away/internal/idle`, called `idle.Source()`, polled `LastRealInput()` every
+50 ms for 8 s, and logged hook events through `idle.SetHookLogger`; AHK
+`SendInput "x"` targeted `tool/probe/inputbox` (window class
+`AwayProbeInputBox`) at ~2 s into the run.
+
+Raw output:
+
+```
+AHK_EXIT=0
+--- livehook stdout ---
+source_mode=hook_input
+t=0ms last_real_input=2026-12-15T19:22:27.7965275+01:00
+changes=0
+hook_log t=+-499ms hook_installed keyboard=true mouse=true
+--- livehook stderr ---
+--- inputbox keys ---
+40	ready	away-probe-input
+2390	WM_KEYDOWN	0x58
+2390	WM_CHAR	0x78
+8957	exit	stop-file
+```
+
+Result: PASS (partial). `SourceMode()` reports `hook_input`; both hooks
+installed; the AHK-injected key reached the input box (`WM_KEYDOWN 0x58`),
+and `LastRealInput()` did not move (`changes=0`), so injected input is not
+counted as activity. The 8 s run covered ~26 watchdog ticks with no
+`hook_reinstalled` event. Skipped: a real hardware key/click reference
+(no physical input available to the away job) and the 5-minute live grace
+window (pinned by unit tests `TestTrackerShouldStop*`). Temp files removed.
+
 ## Q6 - Activity grace (spec section 12 item 6)
 
 **Question:** with real hardware input, under 5 minutes of input followed by

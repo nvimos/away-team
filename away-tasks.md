@@ -372,7 +372,7 @@ deletes or rewrites other boxes.
   not run per pause). Project Director must run `away enable` once to refresh the
   live task and `make install` for the new binary.
 
-- [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
+- [x] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
   Done when: hooks implemented in internal/idle, wired on Windows, fallback
       kept, spec updated; live checks run (by the away job) and recorded;
@@ -381,8 +381,10 @@ deletes or rewrites other boxes.
   filter, 300 ms watchdog best-effort (zero-handle reinstall), GetLastInputInfo
   fallback, tickall logger seam, spec updated; build ok, no tests/vet per pause.
   Clean worktree check at 6137647: go vet and go test green.
-  Next: the away job runs the live checks; box stays open until the checks
-  have run and results (partial included) are recorded.
+  Live check run 2026-12-15 by away job (recorded in tool/probe/CHECKLISTS.md
+  Q6): SourceMode=hook_input, hooks installed, AHK SendInput key ignored
+  (LastRealInput unchanged), no watchdog reinstall in 8 s. Partial: real
+  hardware key skipped; 5 min grace pinned by unit tests.
 
 - [x] `away logs -l` / `away list --logs` and `away list`: job ID on each log-file
       line with dir basename + target columns, timestamp display 2026-12-14-2351,
@@ -413,3 +415,15 @@ deletes or rewrites other boxes.
       after the stable tag/version, drop historical `away.exe`/binaries from history;
       `*.exe` is already gitignored (2026-12-15). Coordinate clones/worktrees; no
       force-push without Project Director approval.
+
+## Synced by away-sync
+
+- [ ] away team: improve test suite (measure, split, clean up). TASK-335 (backlog: To Do).
+  Done when: backlog TASK-335 is Done, tested and committed.
+
+- [ ] gofmt away cli and store files. TASK-346 (backlog: To Do).
+  Done when: backlog TASK-346 is Done, tested and committed.
+
+- [ ] Finish the open tasks of the change (openspec: away-test-suite, 0/18).
+  Done when: every box in openspec/changes/away-test-suite/tasks.md is ticked, tested and committed.
+
