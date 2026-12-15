@@ -118,10 +118,10 @@ endif
 # wet=1 works the agent.
 away-resume: ## one agent work session
 	@if [ "$(wet)" != "1" ]; then \
-	  echo "DRY (use wet=1 to run): $(cmd_$(agent))"; \
+	  echo 'DRY (use wet=1 to run): $(cmd_$(agent))'; \
 	  echo "--- prompt ---"; cat away-prompt.md; \
 	else \
-	  ($(cmd_$(agent)) || true)  # agent exit never fails the session; \
+	  ($(cmd_$(agent)) || true); \
 	fi
 	@$(MAKE) -s away-remaining
 
