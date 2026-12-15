@@ -22,7 +22,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), true, 15)
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {

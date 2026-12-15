@@ -1,7 +1,5 @@
 .archive/
 doc-wip/
-# Ignore all Windows build binaries (Project Director, 2026-12-15);
-# history rewrite to remove previously committed binaries is TASK-344.
+# Ignore build binaries (Project Director, 2026-12-15);
+# history rewrite to remove committed binaries is TASK-344.
 *.exe
-/away-tick-hidden
-/away.exe

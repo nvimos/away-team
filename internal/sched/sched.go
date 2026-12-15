@@ -11,14 +11,13 @@
 //     written, read or stored; triggers are passed as objects built with
 //     `New-ScheduledTaskTrigger`.
 //   - Triggers: user logon plus a 15-minute repeat (ONIDLE dropped).
-//   - Action: tick-all starts hidden (TASK-339, redone without VBScript
-//     for TASK-341). The task runs the compiled GUI-subsystem launcher
-//     `away-tick-hidden.exe` beside the registered away binary as
-//     `"<away path>" tick-all`; the launcher (cmd/away-tick-hidden)
-//     starts the tick with CREATE_NO_WINDOW + SW_HIDE and waits for it,
-//     so no console window is ever shown. `enable` refuses to register
-//     without that launcher, and Status unwraps the away path from the
-//     action's arguments so the D54 other-binary warning keeps working.
+//   - Action: direct `<away path>` with argument `tick-all` (TASK-342).
+//     The Windows away.exe is itself a GUI-subsystem binary (-H=windowsgui):
+//     Task Scheduler launches it with no console window, and tick-all skips
+//     the parent-console attach in internal/cli. Status still unwraps a
+//     legacy TASK-341 launcher action to its away path and treats a legacy
+//     TASK-339 wscript action as unknown, so the D54 other-binary warning
+//     keeps comparing away paths.
 //   - Protective settings are explicit cmdlet parameters on
 //     `New-ScheduledTaskSettingsSet` (verified PS 5.1 parameter names,
 //     D34): -AllowStartIfOnBatteries, -DontStopIfGoingOnBatteries,
@@ -77,7 +76,6 @@ type PowerShell interface {
 type Task struct {
 	Name           string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
 	ExePath        string        // the binary tick-all launches; empty: os.Executable()
-	LauncherPath   string        // hidden launcher exe (TASK-341); empty: beside ExePath
 	PS             PowerShell    // nil: the real PowerShell runner
 	Timeout        time.Duration // nil-range: DefaultTimeout
 	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
@@ -167,13 +165,6 @@ func (t *Task) Enable() error {
 	if underTemp(exe) {
 		return fmt.Errorf("%w: %s; run the installed away (make install)", ErrTempExe, filepath.ToSlash(exe))
 	}
-	// The hidden launcher is a built binary beside the away binary
-	// (TASK-341); without it every trigger would fail to start, so
-	// refuse here with the repair instead of registering a dead task.
-	launcher := t.launcher(exe)
-	if err := checkLauncher(launcher); err != nil {
-		return err
-	}
 	ctx := context.Background()
 	name := t.taskName()
 	// WakeToRun (F5/spec section 8): set at creation; on re-register,
@@ -196,7 +187,7 @@ func (t *Task) Enable() error {
 			wake = false
 		}
 	}
-	script := buildRegisterScript(name, exe, launcher, wake, t.repeatMinutes())
+	script := buildRegisterScript(name, exe, wake, t.repeatMinutes())
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
@@ -226,9 +217,9 @@ func realPath(p string) string {
 }
 
 // RegisteredExe is the away program the task starts, as read by the last
-// Status call; the hidden launcher action (TASK-341) is unwrapped to its
-// away path, so this names the binary the tick actually runs. Empty when
-// unknown. job.TaskStatus is frozen, so it is not a field there.
+// Status call; a legacy hidden launcher action (TASK-341) is unwrapped to
+// its away path, so this names the binary the tick actually runs. Empty
+// when unknown. job.TaskStatus is frozen, so it is not a field there.
 func (t *Task) RegisteredExe() string { return t.registeredExe }
 
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
@@ -269,10 +260,10 @@ func (t *Task) Status() (job.TaskStatus, error) {
 		}
 		return job.TaskStatus{}, err
 	}
-	// ARGS= carries the hidden action's arguments (TASK-341): the
-	// launcher's first token is the away path resolveRegisteredExe
-	// unwraps. A legacy direct action leaves it as tick-all and the
-	// unwrap falls through.
+	// ARGS= is read back for legacy actions: a TASK-341 launcher action
+	// carries the away path as its first argument token, which
+	// resolveRegisteredExe unwraps. A direct action leaves it as tick-all
+	// and the unwrap falls through.
 	script := `
 $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -298,7 +289,7 @@ if ($info) {
 		line = strings.TrimSpace(line)
 		if v, ok := strings.CutPrefix(line, "EXE="); ok {
 			// A path Task Scheduler hands back quoted is unquoted
-			// here; ARGS is never trimmed, its quotes are the
+			// here; ARGS is never trimmed, its quotes are a legacy
 			// launcher action's own argument quoting (TASK-341).
 			exe = strings.Trim(v, `"`)
 		}
@@ -341,62 +332,25 @@ func (t *Task) resolveName(ctx context.Context) (string, error) {
 	return "", errNotRegistered
 }
 
-// launcherName is the hidden launcher executable that sits beside the
-// registered away binary (TASK-341): the scheduled task runs it instead
-// of away directly, so no console window is ever shown.
-const launcherName = "away-tick-hidden.exe"
-
-// launcherPath is the launcher path for a registered exe: appended to
-// the exe's own folder, keeping the exe's separator style (these are
-// Windows paths on any build host, so no filepath.Join here).
-func launcherPath(exe string) string {
-	if i := strings.LastIndexAny(exe, `/\`); i >= 0 {
-		return exe[:i+1] + launcherName
-	}
-	return launcherName
-}
-
-// launcher returns this task's launcher path: the explicit override
-// when set, else beside the registered exe.
-func (t *Task) launcher(exe string) string {
-	if t.LauncherPath != "" {
-		return t.LauncherPath
-	}
-	return launcherPath(exe)
-}
-
-// ErrNoLauncher refuses to register a task whose hidden launcher is
-// missing: every trigger would fail to start. The launcher is a built
-// binary (make build writes it beside away, make install copies it),
-// which `away enable` cannot generate itself the way it once wrote the
-// VBScript wrapper (TASK-341).
-var ErrNoLauncher = errors.New("sched: hidden launcher missing beside the away binary (run make build or make install)")
-
-// checkLauncher reports whether the launcher exists as a file.
-func checkLauncher(launcher string) error {
-	if info, err := os.Stat(launcher); err != nil || info.IsDir() {
-		return fmt.Errorf("%w: %s", ErrNoLauncher, filepath.ToSlash(launcher))
-	}
-	return nil
-}
+// legacyLauncherName is the TASK-341 hidden launcher binary a still-
+// registered task action may name. It is no longer built or installed
+// (TASK-342): this build only recognizes that legacy action in Status so
+// its away path can be unwrapped for the D54 other-binary warning.
+const legacyLauncherName = "away-tick-hidden.exe"
 
 // buildRegisterScript is the one place the cmdlet arguments live; tests
 // assert on it (D29: no XML anywhere, triggers as objects). Parameter
-// names are the verified PS 5.1 cmdlet names (D34), NOT the XML/CIM
-// property names. $ErrorActionPreference='Stop' ensures a mid-script
+// names are the verified PS 5.1 cmdlet names (D34), NOT the
+// XML/CIM property names. $ErrorActionPreference='Stop' ensures a mid-script
 // cmdlet failure cannot exit 0 behind a later succeeding statement.
 //
-// The action is hidden (TASK-341): it runs the compiled launcher beside
-// the registered away binary as `"<away path>" tick-all` instead of
-// starting away directly. Windows allocates and shows a console window
-// for a console-subsystem exe (away.exe) whenever Task Scheduler starts
-// it in the interactive session; the launcher is a GUI-subsystem binary
-// (-H=windowsgui), so it gets no console of its own, and it starts away
-// with CREATE_NO_WINDOW plus STARTF_USESHOWWINDOW/SW_HIDE, so away's
-// console is created without a window and nothing can flash. No script
-// file is written: the TASK-339 VBScript wrapper was rejected by the
-// Project Director (2026-12-14).
-func buildRegisterScript(name, exe, launcher string, wake bool, minutes int) string {
+// The action runs the registered away binary directly with `tick-all`
+// (TASK-342). On Windows away.exe is a GUI-subsystem binary (-H=windowsgui),
+// so Task Scheduler starts it with no console window; tick-all also skips
+// the parent-console attach in internal/cli. No script file or second
+// launcher binary is involved (the TASK-339 VBScript wrapper and the
+// TASK-341 GUI launcher are both gone).
+func buildRegisterScript(name, exe string, wake bool, minutes int) string {
 	if minutes <= 0 {
 		minutes = int(RepeatInterval / time.Minute)
 	}
@@ -408,11 +362,10 @@ func buildRegisterScript(name, exe, launcher string, wake bool, minutes int) str
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
 $exe = ` + quotePS(exe) + `
-$launcher = ` + quotePS(launcher) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes ` + fmt.Sprintf("%d", minutes) + `)
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
-$a = New-ScheduledTaskAction -Execute $launcher -Argument ('"' + $exe + '" tick-all')
+$a = New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'
 Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `
 }
@@ -431,16 +384,17 @@ func baseName(p string) string {
 const legacyScriptHost = "wscript.exe"
 
 // resolveRegisteredExe returns the away binary the task really starts:
-// a direct action reports it as registered; the hidden launcher action
-// (TASK-341) is unwrapped from its arguments, so the D54 other-binary
-// warning keeps comparing away paths, not the launcher. A legacy
-// TASK-339 wscript action resolves to unknown (empty) rather than to
-// wscript.exe or to the .vbs file its arguments name: this build reads
-// no VBScript, and unknown beats a program that would never match this
-// binary. `away enable` refreshes such an action to the launcher form.
+// a direct action (the canonical TASK-342 form) reports it as registered;
+// a legacy TASK-341 launcher action is unwrapped from its arguments, so
+// the D54 other-binary warning keeps comparing away paths, not the
+// launcher. A legacy TASK-339 wscript action resolves to unknown (empty)
+// rather than to wscript.exe or to the .vbs file its arguments name:
+// this build reads no VBScript, and unknown beats a program that would
+// never match this binary. `away enable` refreshes either legacy action
+// to the direct form.
 func resolveRegisteredExe(exe, args string) string {
 	switch strings.ToLower(baseName(exe)) {
-	case launcherName, "away-tick-hidden":
+	case legacyLauncherName, "away-tick-hidden":
 		return launchedExe(args)
 	case legacyScriptHost, "wscript":
 		return ""
@@ -449,10 +403,10 @@ func resolveRegisteredExe(exe, args string) string {
 	}
 }
 
-// launchedExe reads the away path out of the hidden launcher's
-// arguments: the register script writes `"<away path>" tick-all`, so
-// the first token — quoted when it holds spaces — is the program the
-// task starts. Empty when there is no such token.
+// launchedExe reads the away path out of a legacy TASK-341 launcher
+// action's arguments: that register script wrote `"<away path>" tick-all`,
+// so the first token — quoted when it holds spaces — is the program the
+// task started. Empty when there is no such token.
 func launchedExe(args string) string {
 	s := strings.TrimSpace(args)
 	if s == "" {

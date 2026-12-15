@@ -122,6 +122,7 @@ Rules:
 - The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `terminate`, `logs`, `tick-all`, `remove`, `run`, `config`. Otherwise it is a make target and away treats the invocation as `add`.
 - Make-program prefix (owner, 2026-12-13): a leading `make` or `gmake` first argument is stripped and the rest routed as if typed directly, so `away make away-resume wet=1` and `away gmake list` work. Only a literal first argument is stripped; `away add make foo` keeps `make` as a positional. Bare `away make` falls through to the bare-invocation behaviour.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C / console interrupt), `143` (the `away terminate`/`stop` named-event abort path, including an idle supervisor signalled with no job running — D56).
+- One `away.exe` on Windows (TASK-342): the installed binary is a GUI-subsystem executable (`-H=windowsgui`). For terminal commands it attaches to the parent console only when a standard handle is missing, reopens only the missing `CONIN$`/`CONOUT$` handles, and preserves inherited pipes, file redirects and NUL; it never allocates a console. `away tick-all` never attaches to or allocates a console, so the scheduled task stays windowless (section 8). The background `away run` child keeps `CREATE_NO_WINDOW` with NUL std handles and stays windowless. `go run`, `go test` and non-Windows builds remain console-subsystem binaries.
 
 GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
 - Short options bundle: `-jwf` == `-j -w -f`. A bundled short option that takes a value consumes the rest of the bundle as the value (`-j5`), or the next argv element when it ends the bundle (`-j 5`).
@@ -302,39 +303,45 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 - Managed via Windows Scheduled Task: `away-tick-<username>`, through the PowerShell `ScheduledTasks` cmdlets only: `Register-ScheduledTask` to create/update, `Get-ScheduledTask` to read back, `Enable-ScheduledTask` and `Disable-ScheduledTask`. **No XML files anywhere** — none is written, read or stored.
 - Update path reads the existing task's settings, changes only away's own triggers/settings, and re-registers; it never blindly clobbers a user's tweak such as `WakeToRun`.
 - Triggers: User logon and periodic repeat every 15 minutes (`ONIDLE` dropped).
-- Hidden action (TASK-339, redone without VBScript for TASK-341): the task never
-  shows a console window. The action is
-  `<dir>\away-tick-hidden.exe "<away path>" tick-all`: a compiled Go launcher
-  (`cmd/away-tick-hidden`) beside the registered away binary, linked
-  `-H=windowsgui` (GUI subsystem, so it gets no console window of its own),
-  which starts the tick with `CreateProcess` using `CREATE_NO_WINDOW` plus
-  `STARTF_USESHOWWINDOW`/`SW_HIDE`, waits for it and exits with its exit code.
-  - Why no window: Windows allocates and shows a console window for a
-    console-subsystem exe (`away.exe`) that Task Scheduler starts in the
-    interactive session; `CREATE_NO_WINDOW` creates away's console without ever
-    making it a window and `SW_HIDE` covers the show-window path too, so
-    nothing can flash. The tick stays in the user's interactive session
-    (activity hooks, stay-awake unchanged). The launcher waits, so the task
-    instance lasts as long as the tick and the 15-minute repeat with
-    `IgnoreNew` cannot start a second supervisor (section 6.2).
+- Action (TASK-342, folding the TASK-341 launcher back into away.exe): the
+  task never shows a console window. The action runs the registered away
+  binary directly: `New-ScheduledTaskAction -Execute <away path> -Argument
+  'tick-all'`.
+  - Why no window: the installed Windows `away.exe` is linked `-H=windowsgui`
+    (GUI subsystem), so Windows gives it no console of its own when Task
+    Scheduler starts it in the interactive session; `away tick-all` skips the
+    parent-console attach/allocate path in `internal/cli` entirely. The tick
+    stays in the user's interactive session (activity hooks, stay-awake
+    unchanged), the task instance lasts as long as the tick, and the
+    15-minute repeat with `IgnoreNew` cannot start a second supervisor
+    (section 6.2). Job processes started by the runner (`make` and its
+    descendants) are created with `CREATE_NO_WINDOW` plus `SW_HIDE`, so with
+    no inherited console they get a hidden console and never flash a window.
+    The same binary serves terminal use: when a standard handle is missing it
+    attaches to the parent console and reopens only the missing
+    `CONIN$`/`CONOUT$` handles, while inherited pipes, file redirects and NUL
+    are preserved; it never calls `AllocConsole`. With no parent console
+    (Task Scheduler, Explorer double-click) the attach fails silently and the
+    command exits without a window. Ctrl-C/Ctrl-Break on the attached console
+    reach the process (a handler is installed after the late attach) and keep
+    the exit code 130.
   - Rejected: `powershell -WindowStyle Hidden` (conhost shows the window before
     the style applies); a non-interactive logon type (windowless, but moves the
     tick out of the interactive session); the TASK-339 VBScript wrapper
     (`wscript.exe //B away-tick-hidden.vbs`, rejected by the Project Director,
-    2026-12-14: no scripting host runs the tick).
-  - Build/install: `make build` builds the launcher beside `away`, `make
-    install` copies both binaries, `make clean` removes it. The launcher
-    carries no version because its contract with away is argv-only
-    (`"<away path>" tick-all`), so the two cannot skew. `enable` refuses to
-    register when the launcher is missing beside the registered away binary
-    (repair: `make build` or `make install`) and never writes a file itself.
-- Registered-program read-back (D54) understands three action forms: a legacy
-  direct `-Execute <away>` is reported as registered; a hidden launcher action
-  is unwrapped to the away path carried in its arguments, so the "task runs
-  another away" warning still compares away binaries; a legacy TASK-339
-  `wscript.exe` action reports the program as unknown until `away enable`
-  refreshes it — never `wscript.exe` and never the `.vbs` path as the away
-  binary.
+    2026-12-14: no scripting host runs the tick); the TASK-341 second GUI
+    launcher `away-tick-hidden.exe` (folded back into `away.exe`, 2026-12-15).
+  - Build/install: on Windows `make build` builds `away$(GOEXE)` with
+    `-H=windowsgui`; non-Windows targets keep a console binary. `make install`
+    copies that single binary and `make clean` removes it. `away enable`
+    needs no launcher beside the binary and never writes a file itself.
+- Registered-program read-back (D54) understands the action forms: the
+  canonical direct `-Execute <away>` action is reported as registered; a legacy
+  TASK-341 launcher action is unwrapped to the away path carried in its
+  arguments, so the "task runs another away" warning still compares away
+  binaries; a legacy TASK-339 `wscript.exe` action reports the program as
+  unknown until `away enable` refreshes it — never `wscript.exe` and never the
+  `.vbs` path as the away binary.
 - The protective settings are set explicitly as cmdlet parameters on `New-ScheduledTaskSettingsSet` (passed to `Register-ScheduledTask -Settings`): `-DisallowStartIfOnBatteries $false`, `-StopIfGoingOnBatteries $false`, `-ExecutionTimeLimit (New-TimeSpan -Seconds 0)` (`PT0S`), `-StartWhenAvailable`, `-WakeToRun`, `-MultipleInstancesPolicy IgnoreNew`, `-Hidden`.
 - `disable` disables the task (reversible, never deletes it). `status` reads the task back with `Get-ScheduledTask` and reports state, last and next run time, and whether wake-to-run is set; when the task starts another binary than the one asked, it names both (D54). `status` also reports the `away` build the scheduled task last ticked with (the `away=` field every `tick-all` writes on its `tick_start` line; a build that logs none is itself reported): a tick binary that lags the running build is named with its version, because such a binary predates some behavior — a build without run logs leaves a run of a job with no log file at all.
 - `enable` refuses a binary inside the temp folder (a test build): the task would keep running old code after every later install (D54).

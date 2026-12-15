@@ -4,9 +4,12 @@ package runner
 
 import (
 	"context"
+	"debug/pe"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -35,6 +38,7 @@ const (
 	jobObjectExtendedLimitInformationClass = 9
 	jobObjectLimitKillOnJobClose           = 0x00002000
 	createSuspended                        = 0x00000004
+	createNoWindow                         = 0x08000000
 	processTerminate                       = 0x0001
 	processSetQuota                        = 0x0100
 	processSuspendResume                   = 0x0800
@@ -48,7 +52,44 @@ var (
 	procAssignProcessToJobObject = kernel32Jobs.NewProc("AssignProcessToJobObject")
 	procTerminateJobObject       = kernel32Jobs.NewProc("TerminateJobObject")
 	procNtResumeProcess          = ntdllJobs.NewProc("NtResumeProcess")
+	procGetConsoleWindow         = kernel32Jobs.NewProc("GetConsoleWindow")
 )
+
+// processHasConsole reports whether this process is attached to a console
+// (including a ConPTY console). Package var for the Windows test seam.
+var processHasConsole = func() bool {
+	r, _, _ := procGetConsoleWindow.Call()
+	return r != 0
+}
+
+// processIsGUI reports whether this executable is linked as a GUI-subsystem
+// binary (-H=windowsgui, the installed away.exe since TASK-342). Package var
+// for the Windows test seam.
+var processIsGUI = detectGUISubsystem
+
+func detectGUISubsystem() bool {
+	var gui bool
+	guiOnce.Do(func() {
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+		f, err := pe.Open(exe)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		switch oh := f.OptionalHeader.(type) {
+		case *pe.OptionalHeader32:
+			gui = oh.Subsystem == pe.IMAGE_SUBSYSTEM_WINDOWS_GUI
+		case *pe.OptionalHeader64:
+			gui = oh.Subsystem == pe.IMAGE_SUBSYSTEM_WINDOWS_GUI
+		}
+	})
+	return gui
+}
+
+var guiOnce sync.Once
 
 type jobObjectBasicLimitInformation struct {
 	PerProcessUserTimeLimit int64
@@ -239,7 +280,21 @@ func (taskkillKiller) Kill(id procIdentity) error {
 // defaultKiller is the process-tree kill used by Run.
 var defaultKiller treeKiller = taskkillKiller{}
 
-// setSysProcAttr applies OS-specific process attributes. On Windows
-// the Job Object (prepareJobObject) or taskkill /T (fallback) handles
-// the tree; no group setup is needed.
-func setSysProcAttr(cmd *exec.Cmd) {}
+// setSysProcAttr applies OS-specific process attributes. On Windows the Job
+// Object (prepareJobObject) or taskkill /T (fallback) handles the tree; no
+// group setup is needed. When the installed GUI-subsystem away.exe has no
+// console (a scheduled tick-all, or a detached background run child), make
+// and its descendants get CREATE_NO_WINDOW plus SW_HIDE so they run in a
+// console that is never shown as a window; otherwise Windows would create a
+// visible console for make (TASK-342). A console-subsystem build and an
+// attached console keep inheriting the console as before.
+func setSysProcAttr(cmd *exec.Cmd) {
+	if !processIsGUI() || processHasConsole() {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= createNoWindow
+	cmd.SysProcAttr.HideWindow = true
+}
