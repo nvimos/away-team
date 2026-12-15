@@ -11,6 +11,7 @@ import (
 
 	"away/internal/args"
 	awayconfig "away/internal/config"
+	"away/internal/errcode"
 	"away/internal/job"
 	"away/internal/runlogs"
 )
@@ -214,7 +215,7 @@ func printInfoRunner(out io.Writer, cfg Config, dir string) {
 		}
 	}
 	if hasLastResult && lastResult != 0 {
-		fmt.Fprintf(out, "last result  %d (0x%08X)\n", lastResult, uint32(lastResult))
+		fmt.Fprintf(out, "last result  %s\n", errcode.Format(lastResult))
 	}
 	idleOnly, hang, every := true, false, awayconfig.DefaultRestartEveryMinutes
 	if cf, err := awayconfig.Load(dir); err == nil && cf != nil {

@@ -34,7 +34,8 @@ One-screen overview, read-only, three sections:
   recent runs    the 3 newest runs across all jobs, newest at bottom
 Columns: exit  id  start  age  dir  target  vars, as away runs; recent runs
 adds bytes (log size: bytes below 1024 KiB, else whole KiB with k) and path.
-An empty section prints -.
+An empty section prints -. A nonzero task last result is explained when the
+code is in away's code table (e.g. 0x80070002: file not found).
 Colours follow away logs -l; none on a non-TTY or with NO_COLOR.
 `,
 	"runs": `away runs [.]

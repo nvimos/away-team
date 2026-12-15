@@ -529,6 +529,10 @@ deletes or rewrites other boxes.
   the `logs dir:` stderr line is gone; spec §3, help, CLAUDE.md updated; full
   `go test ./...` green.
 
-- [ ] away: explain 0x80070002 (file not found); code table setup (ac: 0/5). TASK-371 (backlog: To Do).
+- [x] away: explain 0x80070002 (file not found); code table setup (ac: 5/5). TASK-371 (backlog: Done).
   Done when: backlog TASK-371 is Done, tested and committed.
+  Done: internal/errcode table + Lookup/LookupString/Format/Annotate (signed,
+  unsigned hex, Win32 2 forms; unknown unchanged with hex); `away info` explains
+  nonzero task result, `away list -v` annotates stored reason/last error codes;
+  table-driven tests; spec §3 and info help updated.
 

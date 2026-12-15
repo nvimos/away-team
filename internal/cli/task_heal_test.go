@@ -26,6 +26,9 @@ func TestInfoFlagsMissingActionExeAndLastResult(t *testing.T) {
 	if !strings.Contains(got, "last result") || !strings.Contains(got, "0x80070002") {
 		t.Errorf("last result missing:\n%s", got)
 	}
+	if !strings.Contains(got, "file not found") {
+		t.Errorf("last result code not explained:\n%s", got)
+	}
 }
 
 func TestEnableReportsConfiguredInterval(t *testing.T) {

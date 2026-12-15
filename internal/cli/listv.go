@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"away/internal/errcode"
 	"away/internal/job"
 	"away/internal/log"
 )
@@ -162,10 +163,10 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 		}
 	}
 	if j.LastError != "" {
-		add("last error", quoteValue(j.LastError))
+		add("last error", quoteValue(errcode.Annotate(j.LastError)))
 	}
 	if j.Reason != "" {
-		add("reason", quoteValue(j.Reason))
+		add("reason", quoteValue(errcode.Annotate(j.Reason)))
 	}
 	if stats != nil && stats.HasDuration {
 		add("last run duration", stats.Duration.String())
