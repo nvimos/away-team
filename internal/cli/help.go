@@ -151,8 +151,9 @@ var helpSections = []helpSection{
 `,
 		cmds: `  away run <id>|.                   run a job now (no idle/battery gate); . = this folder's jobs
                --wait                 block until the run ends
-  away cancel <id> | <dir> <target> | -i
-               -t <duration>          how long -i waits (default 3m)
+  away cancel <id>                  take a job off the schedule
+  away cancel <dir> <target>        cancel by folder and target
+  away cancel -i [-t <duration>]    pick from a list; -t wait (default 3m)
   away remove [.]                 delete jobs by id, state, or folder (details: away remove --help)
                --id <id> --rejected --failed --cancelled --stalled --active --running --scheduled --all
   away stop <id>|.                stop the process running that job

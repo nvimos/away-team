@@ -520,8 +520,11 @@ deletes or rewrites other boxes.
 - [ ] away: drift checks between binary, task and job store (ac: 0/4). TASK-368 (backlog: To Do).
   Done when: backlog TASK-368 is Done, tested and committed.
 
-- [ ] away help: usage forms stacked, flags in columns (ac: 0/4). TASK-369 (backlog: To Do).
+- [x] away help: usage forms stacked, flags in columns (ac: 4/4). TASK-369 (backlog: Done).
   Done when: backlog TASK-369 is Done, tested and committed.
+  Done: stackUsage/printUsage compute one form per line with shared flag
+  columns (logs, config, remove, cancel); usage errors and command help updated;
+  no ` | ` between usage forms; help-layout.md documents rule; presence tests.
 
 - [x] away logs -l: log path as last column (ac: 4/4). TASK-370 (backlog: Done).
   Done when: backlog TASK-370 is Done, tested and committed.

@@ -19,7 +19,10 @@ import (
 	"away/internal/store"
 )
 
-const removeUsage = "away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all] | ."
+var removeUsage = stackUsage(
+	usageForm{head: "away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active|--running|--scheduled|--all]"},
+	usageForm{head: "away remove ."},
+)
 
 // runRemove implements `away remove`. Flags: --id <id>, --rejected,
 // --failed, --cancelled, --stalled, --active, --running, --scheduled,
@@ -54,11 +57,13 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	if len(res.Args) > 0 {
 		if res.Args[0] != "." {
-			fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[0], removeUsage)
+			fmt.Fprintf(errw, "away remove: unexpected argument %q\n", res.Args[0])
+			printUsage(errw, removeUsage)
 			return ExitUsage
 		}
 		if len(res.Args) > 1 {
-			fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[1], removeUsage)
+			fmt.Fprintf(errw, "away remove: unexpected argument %q\n", res.Args[1])
+			printUsage(errw, removeUsage)
 			return ExitUsage
 		}
 	}
@@ -69,7 +74,8 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 			continue
 		}
 		if o.Value == "" {
-			fmt.Fprintf(errw, "away remove: --id requires a non-empty id\nusage: %s\n", removeUsage)
+			fmt.Fprintln(errw, "away remove: --id requires a non-empty id")
+			printUsage(errw, removeUsage)
 			return ExitUsage
 		}
 		ids = append(ids, o.Value)
@@ -93,16 +99,18 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		states[job.StateActive] = true
 	}
 	if len(ids) > 0 && (all || len(states) > 0 || markerFlags) {
-		fmt.Fprintf(errw, "away remove: --id cannot be combined with other selection flags\nusage: %s\n", removeUsage)
+		fmt.Fprintln(errw, "away remove: --id cannot be combined with other selection flags")
+		printUsage(errw, removeUsage)
 		return ExitUsage
 	}
 	if folder && (len(ids) > 0 || all || len(states) > 0 || markerFlags) {
-		fmt.Fprintf(errw, "away remove: . cannot be combined with other selection flags\nusage: %s\n", removeUsage)
+		fmt.Fprintln(errw, "away remove: . cannot be combined with other selection flags")
+		printUsage(errw, removeUsage)
 		return ExitUsage
 	}
 	if len(ids) == 0 && !all && len(states) == 0 && !markerFlags && !folder {
 		fmt.Fprintf(errw, "away remove: pick what to remove: --id <id>, --rejected, --failed, --cancelled, --stalled, --active, --running, --scheduled, --all, or . (removing active jobs must be deliberate)\n")
-		fmt.Fprintln(errw, "usage: "+removeUsage)
+		printUsage(errw, removeUsage)
 		return ExitUsage
 	}
 	st, err := openStore(cfg)

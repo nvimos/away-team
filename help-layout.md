@@ -12,6 +12,18 @@ Rules for away's help output (`away -h` / `-hh` / `-hhh`, section help, and per-
   the help output (main help or the command's own `--help`).
 - Tests cover command/flag presence, not layout/column snapshots (too brittle to maintain).
 
+Usage forms (Project Director, 2026-12-15, TASK-369):
+
+- Never join forms with ` | `; one form per line under `usage:` in usage errors
+  and `<cmd> --help`.
+- `away <cmd>` aligns under the first form; order forms by likeness (single id
+  or `.`, list form, maintenance last).
+- Each shared flag gets its own column; a missing flag leaves a gap.
+- Forms sharing no flags are not aligned.
+- Lay out by computing columns (`stackUsage` in `internal/cli/parse.go`), not
+  hand-padded strings.
+- Tests check that every form is present, not column positions.
+
 Canonical layout sketch:
 
 ```

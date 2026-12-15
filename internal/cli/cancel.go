@@ -34,7 +34,11 @@ var cancellableStates = map[job.State]bool{
 	job.StateActive: true, job.StateStalled: true, job.StateFailed: true,
 }
 
-const cancelUsage = "away cancel <id> | away cancel <dir> <target> | away cancel -i [-t <duration>]"
+var cancelUsage = stackUsage(
+	usageForm{head: "away cancel <id>"},
+	usageForm{head: "away cancel <dir> <target>"},
+	usageForm{head: "away cancel -i [-t <duration>]"},
+)
 
 func runCancel(ctx context.Context, cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("cancel", withHelp(args.Spec{
@@ -74,7 +78,7 @@ func runCancel(ctx context.Context, cfg Config, out, errw io.Writer, argv []stri
 	case 2:
 		return cancelByDirTarget(cfg, out, errw, rest[0], rest[1])
 	default:
-		fmt.Fprintln(errw, "usage: away cancel <id> | away cancel <dir> <target> | away cancel -i [-t <duration>]")
+		printUsage(errw, cancelUsage)
 		return ExitUsage
 	}
 }
@@ -403,7 +407,7 @@ func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
 		age = d
 	}
 	if len(res.Args) > 0 {
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -531,7 +535,12 @@ func scanLogIndex(argv []string) ([]string, logIndex) {
 }
 
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
-	const usage = "away logs <id> [-N] [-v] [-r] | away logs . [-N] [-v] [-r] | away logs -l [<id>|.] [-v] [-r] | away logs --prune --keep N"
+	usage := stackUsage(
+		usageForm{head: "away logs <id>", flags: map[int]string{0: "[-N]", 1: "[-v]", 2: "[-r]"}},
+		usageForm{head: "away logs .", flags: map[int]string{0: "[-N]", 1: "[-v]", 2: "[-r]"}},
+		usageForm{head: "away logs -l [<id>|.]", flags: map[int]string{1: "[-v]", 2: "[-r]"}},
+		usageForm{head: "away logs --prune --keep N"},
+	)
 	argv, idx := scanLogIndex(argv)
 	res := parseSub("logs", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'l': args.NoArg, 'v': args.NoArg, 'r': args.NoArg},
@@ -550,7 +559,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	if idx.err != "" {
 		fmt.Fprintf(errw, "away logs: %s\n", idx.err)
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	prune := res.Bool("prune")
@@ -581,42 +590,42 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	reverse := res.Bool("reverse")
 	if list && prune {
 		fmt.Fprintln(errw, "away logs: -l cannot be combined with --prune")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if verbose && prune {
 		fmt.Fprintln(errw, "away logs: -v cannot be combined with --prune")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if reverse && prune {
 		fmt.Fprintln(errw, "away logs: -r cannot be combined with --prune")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if idx.present && prune {
 		fmt.Fprintln(errw, "away logs: -N cannot be combined with --prune")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if list && idx.present {
 		fmt.Fprintln(errw, "away logs: -N cannot be combined with -l (the listing shows every file)")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if idx.present && verbose {
 		fmt.Fprintln(errw, "away logs: -N cannot be combined with -v (verbose streams every log)")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if idx.present && reverse {
 		fmt.Fprintln(errw, "away logs: -N cannot be combined with -r (one selected log has no order)")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	if reverse && !list && !verbose {
 		fmt.Fprintln(errw, "away logs: -r requires -l or -v")
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	dir, err := stateDir(cfg)
@@ -644,7 +653,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	if list {
 		if len(res.Args) > 1 {
-			fmt.Fprintln(errw, "usage: "+usage)
+			printUsage(errw, usage)
 			return ExitUsage
 		}
 		var groups []runlogs.JobLogs
@@ -713,7 +722,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
-		fmt.Fprintln(errw, "usage: "+usage)
+		printUsage(errw, usage)
 		return ExitUsage
 	}
 	// "." is the only special selector: the store job(s) defined in
@@ -734,7 +743,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		case len(folderJobs) > 1:
 			if idx.present {
 				fmt.Fprintln(errw, "away logs: several jobs in this folder; name one to read a log")
-				fmt.Fprintln(errw, "usage: "+usage)
+				printUsage(errw, usage)
 				return ExitUsage
 			}
 			all, lerr := runlogs.List(dir)

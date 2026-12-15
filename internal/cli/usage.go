@@ -51,9 +51,9 @@ no colour on a non-TTY or with NO_COLOR.
 "." lists only the runs of jobs registered to the current folder (exact
 folder, no subfolders). No runs: "no runs found", exit 0.
 `,
-	"logs": `away logs <id> [-N | -v] [-r]
-away logs . [-N | -v] [-r]
-away logs -l [<id>|.] [-v] [-r]
+	"logs": `away logs <id>          [-N] [-v] [-r]
+away logs .             [-N] [-v] [-r]
+away logs -l [<id>|.]        [-v] [-r]
 away logs --prune --keep N
 
 Every run of a job writes one log file under <state dir>/logs/<job id>/
@@ -128,9 +128,12 @@ With none it prints "no jobs in this folder" (exit 0).
                      usage error. Usage errors exit 2 and touch
                      nothing.
 `,
-	"config": `away config [--list | -l]
-away config get <key> | <key> [get]
-away config set <key> <value> | <key> <value> set
+	"config": `away config
+away config --list|-l
+away config get <key>
+away config <key> [get]
+away config set <key> <value>
+away config <key> <value> set
 
 Manages <state dir>/config.toml (schema 1): one tool search list per
 tool (tools.sh, tools.make, tools.pwsh, tools.powershell, tools.cmd)
@@ -152,7 +155,8 @@ Commands:
   away config (bare)           dump the effective config as TOML (writes the
                                seeded defaults when the file is missing)
   away config get <key>        print one effective value
-  away config <key> | <key> get  same as get <key>
+  away config <key>            same as get <key>
+  away config <key> get        same as get <key>
   away config set <key> <value>
   away config <key> <value> set  same as set <key> <value>
       tools.<tool> <path>    replace the list with one path
@@ -220,7 +224,8 @@ syntax, a missing or repeated --vars, or extra arguments is a usage error
 (exit 2) and leaves the job unchanged. Unknown or ambiguous id exits 1.
 Prints "rescheduled <id>".
 `,
-	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all] | .
+	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active|--running|--scheduled|--all]
+away remove .
 
 Removes tasks from the list by id, state, or current folder; without
 a selector nothing is removed (a plain summary is printed). --help is

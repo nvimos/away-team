@@ -22,7 +22,14 @@ import (
 	"away/internal/log"
 )
 
-const configUsage = "away config [--list|-l | get <key> | <key> [get] | set <key> <value> | <key> <value> set]"
+var configUsage = stackUsage(
+	usageForm{head: "away config"},
+	usageForm{head: "away config --list|-l"},
+	usageForm{head: "away config get <key>"},
+	usageForm{head: "away config <key> [get]"},
+	usageForm{head: "away config set <key> <value>"},
+	usageForm{head: "away config <key> <value> set"},
+)
 
 // Behavior key spellings, separate from the per-tool list keys.
 const (
@@ -94,7 +101,8 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	usageErr := func() int {
-		fmt.Fprintf(errw, "usage: %s (keys: %s)\n", configUsage, strings.Join(configKeys, ", "))
+		printUsage(errw, configUsage)
+		fmt.Fprintf(errw, "keys: %s\n", strings.Join(configKeys, ", "))
 		return ExitUsage
 	}
 	listMode := res.Bool("list")

@@ -41,7 +41,7 @@ func runReschedule(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
-		fmt.Fprintln(errw, "usage: "+rescheduleUsage)
+		printUsage(errw, rescheduleUsage)
 		return ExitUsage
 	}
 	seenVars := 0
@@ -55,18 +55,18 @@ func runReschedule(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	if seenVars == 0 {
 		fmt.Fprintln(errw, "away reschedule: --vars is required")
-		fmt.Fprintln(errw, "usage: "+rescheduleUsage)
+		printUsage(errw, rescheduleUsage)
 		return ExitUsage
 	}
 	if seenVars > 1 {
 		fmt.Fprintln(errw, "away reschedule: --vars may be given only once")
-		fmt.Fprintln(errw, "usage: "+rescheduleUsage)
+		printUsage(errw, rescheduleUsage)
 		return ExitUsage
 	}
 	vars, err := parseVarsSpec(rawVars)
 	if err != nil {
 		fmt.Fprintf(errw, "away reschedule: %v\n", err)
-		fmt.Fprintln(errw, "usage: "+rescheduleUsage)
+		printUsage(errw, rescheduleUsage)
 		return ExitUsage
 	}
 	vars = userVars(vars)

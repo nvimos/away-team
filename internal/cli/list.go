@@ -205,7 +205,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		case a != "." && filter == "":
 			filter = a
 		default:
-			fmt.Fprintln(errw, "usage: "+listUsage)
+			printUsage(errw, listUsage)
 			return ExitUsage
 		}
 	}
@@ -217,7 +217,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		}{{jsonOut, "--json"}, {verbose, "-v"}, {res.Bool("logs"), "--logs"}} {
 			if c.on {
 				fmt.Fprintf(errw, "away list: --table cannot be combined with %s\n", c.flag)
-				fmt.Fprintln(errw, "usage: "+listUsage)
+				printUsage(errw, listUsage)
 				return ExitUsage
 			}
 		}
@@ -226,12 +226,12 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		// Text listing only: --json and -v are usage errors here.
 		if jsonOut {
 			fmt.Fprintln(errw, "away list: --logs cannot be combined with --json")
-			fmt.Fprintln(errw, "usage: "+listUsage)
+			printUsage(errw, listUsage)
 			return ExitUsage
 		}
 		if verbose {
 			fmt.Fprintln(errw, "away list: --logs cannot be combined with -v")
-			fmt.Fprintln(errw, "usage: "+listUsage)
+			printUsage(errw, listUsage)
 			return ExitUsage
 		}
 		if filter != "" && !knownFilter(filter) {

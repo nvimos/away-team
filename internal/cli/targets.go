@@ -24,7 +24,7 @@ func runTargets(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) > 0 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: "+targetsUsage)
+		printUsage(errw, targetsUsage)
 		return ExitUsage
 	}
 	wd, err := os.Getwd()

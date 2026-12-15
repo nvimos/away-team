@@ -82,7 +82,7 @@ func TestLogsDotSeveralJobs(t *testing.T) {
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "dddd")
 	chdir(t, dirA)
 
-	want := wantLogGroups(map[string][]string{
+	want := wantLogGroups(state, map[string][]string{
 		jA1.ID: {"2026-12-13-0000  1  " + filepath.Base(dirA) + "  all"},
 		jA2.ID: {"2026-12-13-0000  2  " + filepath.Base(dirA) + "  other"},
 	})
@@ -102,7 +102,10 @@ func TestLogsDotSeveralJobs(t *testing.T) {
 		t.Fatalf("logs -l .: code %d out %q err %q, want %q and logs dir on stderr", code, out, errw, want)
 	}
 	wantUsageErr := "away logs: several jobs in this folder; name one to read a log\n" +
-		"usage: away logs <id> [-N] [-v] [-r] | away logs . [-N] [-v] [-r] | away logs -l [<id>|.] [-v] [-r] | away logs --prune --keep N\n"
+		"usage: away logs <id>          [-N] [-v] [-r]\n" +
+		"       away logs .             [-N] [-v] [-r]\n" +
+		"       away logs -l [<id>|.]        [-v] [-r]\n" +
+		"       away logs --prune --keep N\n"
 	code, out, errw = logsCall(t, state, "logs", ".", "-1")
 	if code != ExitUsage || out != "" || errw != wantUsageErr {
 		t.Fatalf("logs . -1: code %d out %q err %q, want 2, no stdout, %q", code, out, errw, wantUsageErr)
@@ -122,7 +125,7 @@ func TestLogsListDotEqualsListLogsDot(t *testing.T) {
 	writeRunLog(t, state, jB.ID, "20261213T000001.000Z.log", "yy")
 	chdir(t, dirA)
 
-	want := wantLogGroups(map[string][]string{jA1.ID: {"2026-12-13-0000  1  " + filepath.Base(dirA) + "  all"}})
+	want := wantLogGroups(state, map[string][]string{jA1.ID: {"2026-12-13-0000  1  " + filepath.Base(dirA) + "  all"}})
 	for _, args := range [][]string{{"logs", "-l", "."}, {"logs", ".", "-l"}, {"list", "--logs", "."}} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) || strings.Contains(out, jA2.ID) {
@@ -184,7 +187,7 @@ func TestLogsDotEmptyFolder(t *testing.T) {
 		t.Fatalf("logs <id>: code %d out %q err %q", code, out, errw)
 	}
 	code, out, errw = logsCall(t, state, "logs", "-l")
-	want := wantLogGroups(map[string][]string{jB.ID: {
+	want := wantLogGroups(state, map[string][]string{jB.ID: {
 		"2026-12-13-0000  " + fmt.Sprint(len(selectionBody(7))) + "  " + filepath.Base(dirB) + "  all",
 	}})
 	if code != ExitOK || out != want || errw != logsDirLine(state) {
