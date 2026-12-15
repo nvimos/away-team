@@ -101,6 +101,7 @@ var helpSections = []helpSection{
   away logs <id>|.                  newest run log (details: away logs --help)
   away logs -l [<id>|.]             list retained log files
   away runs [.]                     recent runs with exit code (details: away runs --help)
+  away info                         one-screen overview (details: away info --help)
 `,
 		notes: `      . = only the jobs of the current folder. The home folder shows as ~.
       For logs, one folder job shows its log; several show the grouped
@@ -116,9 +117,10 @@ var helpSections = []helpSection{
     --json     machine-readable, with full paths
     --logs     list the available run logs instead of the jobs
   status       job counts and the state of the scheduled task
+  info         runs per job, runner, recent logs, latest runs
 
 `,
-		detailed: []string{"logs", "runs"},
+		detailed: []string{"logs", "runs", "info"},
 	},
 	{
 		name: "control", title: "Controlling runs", from: helpBasic,
