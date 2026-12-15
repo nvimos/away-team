@@ -494,8 +494,11 @@ deletes or rewrites other boxes.
   stalled/no-progress, checker answer done, neither answer stays active +
   no-status-line log; each scenario under 1 s.
 
-- [ ] away scenario sim: re-add, cancel/resume, remove between ticks (ac: 0/3). TASK-360 (backlog: To Do).
+- [x] away scenario sim: re-add, cancel/resume, remove between ticks (ac: 3/3). TASK-360 (backlog: Done).
   Done when: backlog TASK-360 is Done, tested and committed.
+  Done: scenarios_changes_test.go covers re-add new vars -> new id with next
+  run using them, re-add checker -> next tick uses it, cancel blocks tick then
+  resume runs, remove deletes record but tick never reruns and run log stays.
 
 - [ ] away scenario sim: --ui fairness and gates mid-tick (ac: 0/3). TASK-361 (backlog: To Do).
   Done when: backlog TASK-361 is Done, tested and committed.

@@ -307,8 +307,7 @@ func (s *Sim) MustCLI(args ...string) string {
 // updated job id (the last token of stdout).
 func (s *Sim) Add(target string, extra ...string) string {
 	s.T.Helper()
-	args := append([]string{"add"}, extra...)
-	args = append(args, target)
+	args := append([]string{"add", target}, extra...)
 	out := s.MustCLI(args...)
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
