@@ -132,6 +132,7 @@ type jobState struct{}
 func prepareJobObject(*exec.Cmd) jobState { return jobState{} }
 func finishJobStart(*jobState, int) bool  { return false }
 func closeJobObject(jobState)             {}
+func closeJobOnDirectKill(*jobState)      {}
 func jobAssigned(jobState) bool           { return false }
 func primaryKillerReady(jobState) bool    { return true }
 func killerForRun(jobState) treeKiller    { return defaultKiller }

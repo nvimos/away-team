@@ -322,10 +322,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 			// job-close path's status; then close the job handle to
 			// reap any survivors.
 			_ = cmd.Process.Kill()
-			if js.handle != 0 {
-				closeJobObject(js)
-				js.handle = 0
-			}
+			closeJobOnDirectKill(&js)
 			return true
 		}
 		if !identityOK {

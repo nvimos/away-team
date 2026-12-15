@@ -277,6 +277,16 @@ func (taskkillKiller) Kill(id procIdentity) error {
 	return nil
 }
 
+// closeJobOnDirectKill closes the run's Job Object (killing survivors via
+// KILL_ON_JOB_CLOSE) after the leader was killed directly, and clears the
+// handle so a later close is a no-op.
+func closeJobOnDirectKill(js *jobState) {
+	if js.handle != 0 {
+		closeJobObject(*js)
+		js.handle = 0
+	}
+}
+
 // defaultKiller is the process-tree kill used by Run.
 var defaultKiller treeKiller = taskkillKiller{}
 
