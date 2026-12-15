@@ -61,10 +61,10 @@ func TestInfoPrintRows(t *testing.T) {
 	}, infoNow)
 	var out bytes.Buffer
 	printInfoRows(&out, colorNone, "exit", false, rows)
-	want := "  exit  id   start                age   dir  target  vars\n" +
-		"    12  aa   2026-12-14-1000  14h ago  proj  build   -\n" +
-		"     -  bbb  2026-12-14-1200  12h ago     -  -       -\n" +
-		"    12  aa   2026-12-14-2351   8m ago  proj  build   -\n"
+	want := "  exit  id   start            age   dir  target  vars\n" +
+		"    12  aa   2026-12-14-1000  14h  proj  build   -\n" +
+		"     -  bbb  2026-12-14-1200  12h     -  -       -\n" +
+		"    12  aa   2026-12-14-2351   8m  proj  build   -\n"
 	if out.String() != want {
 		t.Errorf("rows:\n%s\nwant:\n%s", out.String(), want)
 	}

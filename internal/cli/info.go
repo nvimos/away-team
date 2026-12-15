@@ -84,7 +84,7 @@ type infoRow struct {
 func newInfoRow(jobID string, f runlogs.File, jobs map[string]job.Job, value string, now time.Time) infoRow {
 	m := runMetaFor(jobID, f, jobs)
 	home, _ := os.UserHomeDir()
-	return infoRow{runRow: runRow{id: jobID, stamp: logListStamp(f.Name), age: runAge(f.Name, now), value: value,
+	return infoRow{runRow: runRow{id: jobID, stamp: logListStamp(f.Name), age: strings.TrimSuffix(runAge(f.Name, now), " ago"), value: value,
 		base: m.base, target: m.target, dirKey: m.dirKey}, vars: m.vars, path: tildeDir(f.Path, home)}
 }
 
