@@ -480,3 +480,6 @@ deletes or rewrites other boxes.
 - [ ] away scenario sim: dead run auto-detected, job marked failed (ac: 0/5). TASK-364 (backlog: To Do).
   Done when: backlog TASK-364 is Done, tested and committed.
 
+- [ ] away: heal a scheduled task that still runs the removed launcher (ac: 0/4). TASK-365 (backlog: To Do).
+  Done when: backlog TASK-365 is Done, tested and committed.
+
