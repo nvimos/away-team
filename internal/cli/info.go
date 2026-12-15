@@ -21,7 +21,7 @@ const infoUsage = "away info"
 const infoCount = 3
 
 // runInfo implements `away info`: a one-screen overview with four
-// sections: recent runs per job, runner, recent logs, latest runs.
+// sections: runs per job, runner, recent runs.
 // Read-only: it never creates or changes the scheduled task.
 func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("info", withHelp(args.Spec{}), argv, infoUsage, errw)
@@ -56,18 +56,13 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 
 	fmt.Fprintln(out, "runs per job:")
 	now := cfgNow(cfg)
-	printInfoRows(out, level, "exit", false, perJobRows(groups, jobs, exitOf, now))
+	printInfoRows(out, level, false, perJobRows(groups, jobs, exitOf, now))
 
 	fmt.Fprintln(out, "\nrunner:")
 	printInfoRunner(out, cfg, dir)
 
-	fmt.Fprintln(out, "\nrecent logs:")
-	printInfoRows(out, level, "bytes", true, latestRows(groups, jobs, func(f runlogs.File) string {
-		return fmt.Sprint(f.Size)
-	}, now))
-
-	fmt.Fprintln(out, "\nlatest runs:")
-	printInfoRows(out, level, "exit", false, latestRows(groups, jobs, exitOf, now))
+	fmt.Fprintln(out, "\nrecent runs:")
+	printInfoRows(out, level, true, latestRows(groups, jobs, exitOf, now))
 	return ExitOK
 }
 
@@ -75,7 +70,16 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 // "<vars>  [<path>]"; dirKey picks the palette colour.
 type infoRow struct {
 	runRow
-	vars, path string
+	vars, bytes, path string
+}
+
+// infoBytes formats a log size: plain bytes below 1024 KiB, else whole
+// KiB with a `k` suffix.
+func infoBytes(size int64) string {
+	if size < 1024*1024 {
+		return fmt.Sprint(size)
+	}
+	return fmt.Sprintf("%dk", size/1024)
 }
 
 // newInfoRow fills a row: dir/target/vars from the store, or from the
@@ -85,7 +89,7 @@ func newInfoRow(jobID string, f runlogs.File, jobs map[string]job.Job, value str
 	m := runMetaFor(jobID, f, jobs)
 	home, _ := os.UserHomeDir()
 	return infoRow{runRow: runRow{id: jobID, stamp: logListStamp(f.Name), age: strings.TrimSuffix(runAge(f.Name, now), " ago"), value: value,
-		base: m.base, target: m.target, dirKey: m.dirKey}, vars: m.vars, path: tildeDir(f.Path, home)}
+		base: m.base, target: m.target, dirKey: m.dirKey}, vars: m.vars, bytes: infoBytes(f.Size), path: tildeDir(f.Path, home)}
 }
 
 // perJobRows keeps each job's infoCount newest runs, newest first,
@@ -138,25 +142,25 @@ func latestRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(
 }
 
 // printInfoRows prints a header row and the rows indented two spaces,
-// in the runCells column order (as `away runs` for exit, `away logs -l`
-// for bytes) followed by vars and, with showPath, the log path; or "-"
-// when there are none.
-func printInfoRows(out io.Writer, level colorLevel, valueName string, showPath bool, rows []infoRow) {
+// in the `away runs` column order followed by vars and, with showLog,
+// bytes (right-aligned) and the log path; or "-" when there are none.
+func printInfoRows(out io.Writer, level colorLevel, showLog bool, rows []infoRow) {
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "  -")
 		return
 	}
-	extra := func(vars, path string) []tableCell {
+	extra := func(vars, bytes, path string) []tableCell {
 		cells := []tableCell{{text: vars}}
-		if showPath {
-			cells = append(cells, tableCell{text: path})
+		if showLog {
+			cells = append(cells, tableCell{text: bytes, right: true}, tableCell{text: path})
 		}
 		return cells
 	}
-	table := [][]tableCell{append(runCells(runHeader(valueName), valueName), extra("vars", "path")...)}
+	const valueName = "exit"
+	table := [][]tableCell{append(runCells(runHeader(valueName), valueName), extra("vars", "bytes", "path")...)}
 	keys := []string{""}
 	for _, r := range rows {
-		table = append(table, append(runCells(r.runRow, valueName), extra(r.vars, r.path)...))
+		table = append(table, append(runCells(r.runRow, valueName), extra(r.vars, r.bytes, r.path)...))
 		keys = append(keys, r.dirKey)
 	}
 	for _, line := range formatTable(level, table, keys) {
@@ -168,7 +172,13 @@ func printInfoRows(out io.Writer, level colorLevel, valueName string, showPath b
 // and its repeat interval from the config (read-only).
 func printInfoRunner(out io.Writer, cfg Config, dir string) {
 	task := "unknown"
-	if s, err := scheduler(cfg); err != nil {
+	quick, quickOK := "", false
+	if cfg.Scheduler == nil {
+		quick, quickOK = quickTaskState()
+	}
+	if quickOK {
+		task = quick
+	} else if s, err := scheduler(cfg); err != nil {
 		task = err.Error()
 	} else if ts, err := s.Status(); err != nil {
 		task = err.Error()

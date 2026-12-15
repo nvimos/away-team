@@ -512,3 +512,9 @@ func (t *Task) ElevateEnable() error {
 	}
 	return nil
 }
+
+// TaskNames lists the scheduled task names to look for, canonical
+// `away-tick-<username>` first, then the legacy plain `away-tick`.
+func TaskNames() []string {
+	return []string{DefaultName + "-" + userName(), DefaultName}
+}

@@ -28,13 +28,13 @@ func printVersion(w io.Writer, version string) {
 var commandHelp = map[string]string{
 	"info": `away info
 
-One-screen overview, read-only, four sections:
+One-screen overview, read-only, three sections:
   runs per job   the 3 newest runs of each job
   runner         scheduled task state, trigger (idle or schedule), interval
-  recent logs    the 3 newest log files (bytes in the third column)
-  latest runs    the 3 newest runs across all jobs, newest at bottom
-Run lines: <id>  <YYYY-MM-DD-HHMM UTC start>  <exit>  <dir-basename>  <target>,
-as away runs; log lines as away logs -l. An empty section prints -.
+  recent runs    the 3 newest runs across all jobs, newest at bottom
+Columns: exit  id  start  age  dir  target  vars, as away runs; recent runs
+adds bytes (log size: bytes below 1024 KiB, else whole KiB with k) and path.
+An empty section prints -.
 Colours follow away logs -l; none on a non-TTY or with NO_COLOR.
 `,
 	"runs": `away runs [.]
