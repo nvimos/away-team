@@ -575,6 +575,60 @@ func TestRunUIAndNonUIDoNotMix(t *testing.T) {
 	}
 }
 
+// TASK-354: a UI job whose runs change nothing ("unknown": no status
+// line) used to end the Run before the plain job ever got a cycle.
+func TestRunPlainJobNotStarvedByStallNeutralUIJob(t *testing.T) {
+	t.Parallel()
+	ui := activeJob(t, "ui00001")
+	ui.UI = true
+	cpu := activeJob(t, "cpu0001")
+	st, stored := newTestStore(t, ui, cpu)
+	ui, cpu = stored[0], stored[1]
+	ran := map[string]int{}
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true},
+		Runner: func(_ context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
+			ran[j.ID]++
+			return res(0, "unknown", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if ran[ui.ID] != 1 || ran[cpu.ID] != 1 {
+		t.Fatalf("runs = %v, want exactly one run each of %s (UI) and %s (plain)", ran, ui.ID, cpu.ID)
+	}
+}
+
+// TASK-354: a status-line-less job must run once per Run even while
+// another job keeps the loop going with real progress.
+func TestRunStallNeutralJobRunsOncePerRun(t *testing.T) {
+	t.Parallel()
+	quiet := activeJob(t, "quiet01")
+	busy := activeJob(t, "busy001")
+	st, stored := newTestStore(t, quiet, busy)
+	quiet, busy = stored[0], stored[1]
+	ran := map[string]int{}
+	opts := Options{SettleDelay: time.Millisecond, Store: st, Idle: fakeIdle{idle: true},
+		Runner: func(_ context.Context, j job.Job, _ io.Writer) (runner.RunResult, error) {
+			ran[j.ID]++
+			if j.ID == quiet.ID {
+				return res(0, "unknown", nil, ""), nil
+			}
+			if ran[j.ID] < 3 {
+				return res(0, "yes", intp(10-ran[j.ID]), ""), nil // count falls: progress
+			}
+			return res(0, "no", nil, ""), nil
+		}}
+	if err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if ran[quiet.ID] != 1 {
+		t.Fatalf("quiet job ran %d times, want 1 (runs = %v)", ran[quiet.ID], ran)
+	}
+	if ran[busy.ID] != 3 {
+		t.Fatalf("busy job ran %d times, want 3 (runs = %v)", ran[busy.ID], ran)
+	}
+}
+
 func TestReapCrashMarker(t *testing.T) {
 	t.Parallel()
 	j := activeJob(t, "crash001")

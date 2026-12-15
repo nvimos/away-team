@@ -15,13 +15,10 @@
 //     Discovery therefore accepts exit 0 or 1 with a parseable dump
 //     and treats exit >= 2 (or a spawn failure, or an unparseable dump)
 //     as make failure -> regex fallback.
-//   - `make -pn <target>` exits 0 when the target exists (recipes are
-//     printed, nothing runs) and 2 when it does not. Missing-rule
-//     classification uses ONLY the exit code, never localized text
-//     (stderr is quoted in errors for humans). Caveat: other make
-//     errors (e.g. a parse error) also exit 2 and would read as
-//     "missing"; run discovery first, which succeeds only on a
-//     parseable Makefile, before classifying a target.
+//   - Target and status-line checks read the rule database of
+//     `make -pqRr <nonexistent>` (never -n or -q on a real target: both
+//     still run `+` recipe lines and $(MAKE) lines). No database (a
+//     parse error) is an error, quoting stderr.
 //
 // Discovery still evaluates $(shell ...) lines at parse time, exactly
 // like any make invocation: callers must run it inside the probe
@@ -461,57 +458,177 @@ func ScanFiles(dir string) (Discovery, error) {
 	return Discovery{Vars: vars, Source: SourceRegex}, nil
 }
 
-// CheckTarget reports whether target has a rule, via `make -pn
-// <target>` classified ONLY by exit code (0 = exists, 2 = missing).
-// See the package caveat about exit 2. Stderr text is never inspected
-// for the decision, only quoted in errors.
+// probeTarget is a target name no Makefile defines. `make -pqRr
+// <probeTarget>` prints the whole rule database and runs nothing:
+// -n and -q both still EXECUTE recipe lines prefixed with `+` and lines
+// containing $(MAKE) (GNU make manual, "Instead of Executing Recipes"),
+// so the add-time checks never use them with a real target.
+const probeTarget = "away--no-such-target"
+
+// ruleInfo is one rule of the `make -p` database.
+type ruleInfo struct {
+	prereqs []string
+	recipe  []string
+}
+
+// readRules runs `make -pqRr <probeTarget> <vars>` and returns the rules
+// of the "# Files" section (entries marked "# Not a target:" are not
+// rules). The exit code is not inspected: 2 (no rule for the probe) is
+// the normal answer. No database means make could not read the
+// Makefile and is an error quoting stderr.
+func readRules(ctx context.Context, dir, makeExe string, vars []string, r Runner) (map[string]ruleInfo, error) {
+	if dir == "" {
+		return nil, fmt.Errorf("makefile: empty directory")
+	}
+	if r == nil {
+		r = execRunner{}
+	}
+	args := append([]string{"-pqRr", probeTarget}, vars...)
+	stdout, stderr, code, rerr := r.Run(ctx, dir, defaultMake(makeExe), args...)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("makefile: rule check interrupted: %w", ctx.Err())
+	}
+	if rerr != nil {
+		return nil, fmt.Errorf("makefile: make -p failed to run: %w", rerr)
+	}
+	rules, ok := parseRules(stdout)
+	if !ok {
+		return nil, fmt.Errorf("makefile: make -p exited %d without a rule database: %s", code, truncate(stderr, 500))
+	}
+	return rules, nil
+}
+
+// parseRules reads the "# Files" section of a `make -p` dump. ok is
+// false when the dump has no such section.
+func parseRules(dump string) (map[string]ruleInfo, bool) {
+	rules := map[string]ruleInfo{}
+	inFiles, notTarget := false, false
+	cur := ""
+	inRecipe := false
+	for _, line := range strings.Split(strings.ReplaceAll(dump, "\r\n", "\n"), "\n") {
+		switch {
+		case line == "# Files":
+			inFiles = true
+			continue
+		case !inFiles:
+			continue
+		case strings.HasPrefix(line, "# files hash-table stats"):
+			return rules, true
+		case line == "# Not a target:":
+			notTarget = true
+			continue
+		case strings.HasPrefix(line, "#"):
+			inRecipe = strings.HasPrefix(line, "#  recipe to execute")
+			continue
+		case line == "":
+			cur, inRecipe, notTarget = "", false, false
+			continue
+		case strings.HasPrefix(line, "\t"):
+			if inRecipe && cur != "" {
+				ri := rules[cur]
+				ri.recipe = append(ri.recipe, strings.TrimPrefix(line, "\t"))
+				rules[cur] = ri
+			}
+			continue
+		}
+		name, rest, found := strings.Cut(line, ":")
+		if !found || strings.ContainsAny(name, "= \t") {
+			cur = ""
+			continue
+		}
+		inRecipe = false
+		if notTarget {
+			cur, notTarget = "", false
+			continue
+		}
+		cur = name
+		ri := rules[name]
+		ri.prereqs = append(ri.prereqs, strings.Fields(strings.ReplaceAll(rest, "|", " "))...)
+		rules[name] = ri
+	}
+	return rules, inFiles
+}
+
+// CheckTarget reports whether target has a rule, read from the
+// `make -pqRr` database (see probeTarget): no recipe runs, not even `+`
+// lines. A target that only exists as a file is not a rule.
 func CheckTarget(ctx context.Context, dir, makeExe, target string) (bool, error) {
 	return CheckTargetWithRunner(ctx, dir, makeExe, target, execRunner{})
 }
 
 // CheckTargetWithRunner is CheckTarget with an injected Runner.
 func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r Runner) (bool, error) {
-	if dir == "" {
-		return false, fmt.Errorf("makefile: empty directory")
-	}
 	if target == "" || strings.HasPrefix(target, "-") || strings.ContainsAny(target, " \t\r\n") {
 		return false, fmt.Errorf("makefile: invalid target name %q", target)
 	}
-	if r == nil {
-		r = execRunner{}
+	// away_check names the asked target; real make ignores the variable,
+	// the test fakemake answers with a rule for it.
+	rules, err := readRules(ctx, dir, makeExe, []string{"away_check=" + target}, r)
+	if err != nil {
+		return false, err
 	}
-	makeExe = defaultMake(makeExe)
-	_, stderr, code, rerr := r.Run(ctx, dir, makeExe, "-pn", target)
-	if ctx.Err() != nil {
-		return false, fmt.Errorf("makefile: target check interrupted: %w", ctx.Err())
-	}
-	if rerr != nil {
-		return false, fmt.Errorf("makefile: make -pn %s failed to run: %w", target, rerr)
-	}
-	switch code {
-	case 0:
-		return true, nil
-	case 2:
-		return false, nil
-	default:
-		return false, fmt.Errorf("makefile: make -pn %s exited %d: %s", target, code, truncate(stderr, 500))
-	}
+	_, ok := rules[target]
+	return ok, nil
 }
 
-// ShowsStatusLine reports whether `make -n <target> <vars>` prints a
-// recipe line mentioning the status line ("remaining work"), recursive
-// make lines included (make -n runs $(MAKE) lines). Output of a failing
-// dry run is still searched. A spawn failure is returned as an error.
+// ShowsStatusLine reports whether the recipe of target shows the status
+// line ("remaining work"), following prerequisites and recursive
+// `$(MAKE) ... <target>` lines to the targets they name. The recipes
+// come from the rule database and are never executed (see probeTarget);
+// variable references stay unexpanded. A spawn failure is returned as
+// an error.
 func ShowsStatusLine(ctx context.Context, dir, makeExe, target string, vars []string, r Runner) (bool, error) {
-	if r == nil {
-		r = execRunner{}
-	}
-	args := append([]string{"-n", target}, vars...)
-	stdout, stderr, _, err := r.Run(ctx, dir, defaultMake(makeExe), args...)
+	rules, err := readRules(ctx, dir, makeExe, vars, r)
 	if err != nil {
-		return false, fmt.Errorf("makefile: make -n %s failed to run: %w", target, err)
+		return false, err
 	}
-	return strings.Contains(strings.ToLower(stdout+"\n"+stderr), "remaining work"), nil
+	seen := map[string]bool{}
+	var walk func(name string, depth int) bool
+	walk = func(name string, depth int) bool {
+		ri, ok := rules[name]
+		if !ok || seen[name] || depth > 8 {
+			return false
+		}
+		seen[name] = true
+		for _, line := range ri.recipe {
+			if strings.Contains(strings.ToLower(line), "remaining work") {
+				return true
+			}
+			for _, t := range recursiveMakeTargets(line) {
+				if walk(t, depth+1) {
+					return true
+				}
+			}
+		}
+		for _, p := range ri.prereqs {
+			if walk(p, depth+1) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(target, 0), nil
+}
+
+// recursiveMakeTargets returns the plain target words of a recipe line
+// that calls $(MAKE) (flags, VAR=value words and $(...) words dropped).
+func recursiveMakeTargets(line string) []string {
+	i := strings.Index(line, "$(MAKE)")
+	n := len("$(MAKE)")
+	if i < 0 {
+		i = strings.Index(line, "${MAKE}")
+	}
+	if i < 0 {
+		return nil
+	}
+	var out []string
+	for _, w := range strings.Fields(line[i+n:]) {
+		if strings.HasPrefix(w, "-") || strings.ContainsAny(w, "=$;&|<>\"'") {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // UnknownVarError is returned by NormalizeVars for a variable make

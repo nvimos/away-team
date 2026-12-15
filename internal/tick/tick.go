@@ -380,6 +380,11 @@ func Run(ctx context.Context, opts Options) error {
 		opts.Progress = map[string]*progressStreak{}
 	}
 	streaks := opts.Progress
+	// tried holds jobs that already got a turn in this Run without a
+	// material change (stall-neutral run, busy folder): they are not
+	// picked again, so one tick-all runs such a job once (TASK-354).
+	tried := map[string]bool{}
+	lastUI := false // kind served by the previous cycle (UI lock fairness)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -388,7 +393,7 @@ func Run(ctx context.Context, opts Options) error {
 		if err != nil {
 			return fmt.Errorf("tick: load store: %w", err)
 		}
-		pick := pickable(jobs)
+		pick := without(pickable(jobs), tried)
 		if len(pick) == 0 {
 			// Queue empty: settle briefly and re-check so a job added
 			// during the window is seen before exiting (§6.2). Poll
@@ -401,7 +406,7 @@ func Run(ctx context.Context, opts Options) error {
 				if err != nil {
 					return fmt.Errorf("tick: load store: %w", err)
 				}
-				pick = pickable(jobs)
+				pick = without(pickable(jobs), tried)
 			} else {
 				poll := 10 * time.Millisecond
 				if poll > delay {
@@ -420,7 +425,7 @@ func Run(ctx context.Context, opts Options) error {
 					if err != nil {
 						return fmt.Errorf("tick: load store: %w", err)
 					}
-					pick = pickable(jobs)
+					pick = without(pickable(jobs), tried)
 				}
 			}
 			if len(pick) == 0 {
@@ -437,10 +442,27 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		// UI lock (OPEN-9): one UI job at a time, and UI and non-UI
 		// jobs do not mix within one cycle.
-		if hasUI(pick) {
-			pick = uiOnly(pick)
+		// The kind served alternates between cycles and starts with the
+		// lowest id, so a UI job never starves a plain job (TASK-354);
+		// every job left out is logged with its reason.
+		if hasUI(pick) && len(uiOnly(pick)) < len(pick) {
+			wantUI := pick[0].UI
+			if lastUI == wantUI {
+				wantUI = !wantUI
+			}
+			var keep []job.Job
+			for _, j := range pick {
+				if j.UI == wantUI {
+					keep = append(keep, j)
+				} else {
+					opts.logf("job_skipped", j.ID, job.KV{Key: "reason", Value: "ui-lock: other kind runs this cycle"})
+				}
+			}
+			pick = keep
 		}
+		lastUI = pick[0].UI
 		cycleProgress := false
+		stopped := false
 		tracker := newActivityTracker(opts)
 		for _, j := range pick {
 			if err := ctx.Err(); err != nil {
@@ -452,15 +474,28 @@ func Run(ctx context.Context, opts Options) error {
 				return rerr // fatal store-level error: stop condition (§6.2)
 			}
 			cycleProgress = cycleProgress || progress
+			if !progress {
+				tried[j.ID] = true
+			}
 			if stop {
+				stopped = true
 				break // gate closed for every remaining job this cycle
 			}
 		}
+		if stopped && !cycleProgress {
+			return nil // gate closed: the next trigger retries
+		}
 		if !cycleProgress {
-			// Nothing ran or changed this cycle (gates closed, or
-			// every outcome was stall-neutral with no state change):
-			// exit rather than spin; the next trigger retries.
-			return nil
+			// Nothing changed this cycle (every outcome was stall-neutral
+			// with no state change): run any job not yet tried (the other
+			// UI kind), else exit rather than spin; the next trigger retries.
+			left, lerr := opts.Store.Load()
+			if lerr != nil {
+				return fmt.Errorf("tick: load store: %w", lerr)
+			}
+			if len(without(pickable(left), tried)) == 0 {
+				return nil
+			}
 		}
 	}
 }
@@ -1056,6 +1091,17 @@ func pickable(jobs []job.Job) []job.Job {
 		}
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].ID < out[b].ID })
+	return out
+}
+
+// without drops the jobs whose id is in skip.
+func without(js []job.Job, skip map[string]bool) []job.Job {
+	var out []job.Job
+	for _, j := range js {
+		if !skip[j.ID] {
+			out = append(out, j)
+		}
+	}
 	return out
 }
 

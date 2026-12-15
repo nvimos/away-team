@@ -10,11 +10,14 @@ import (
 	"away/internal/runner"
 )
 
-// stubStatusDry makes the `make -n` status-line check answer with out.
+// stubStatusDry makes the status-line check see a rule database whose
+// target `all` has the one recipe line out.
 type stubStatusDry struct{ out string }
 
 func (s stubStatusDry) Run(context.Context, string, string, ...string) (string, string, int, error) {
-	return s.out, "", 0, nil
+	dump := "# Files\n\nall:\n#  recipe to execute (from 'Makefile', line 2):\n\t" +
+		strings.TrimSpace(s.out) + "\n\n# files hash-table stats:\n"
+	return dump, "", 2, nil
 }
 
 func useStatusDry(t *testing.T, out string) {

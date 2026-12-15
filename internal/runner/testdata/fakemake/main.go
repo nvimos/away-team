@@ -35,6 +35,18 @@ func main() {
 	if os.Getenv("FAKE_SHOWENV") == "1" {
 		fmt.Printf("MAKEFLAGS %s\n", os.Getenv("MAKEFLAGS"))
 	}
+	// Rule-database probe (`make -pqRr <probe> away_check=<target>`, the
+	// add-time target check): a rule for <target> unless FAKE_EXIT=2.
+	if len(os.Args) > 1 && os.Args[1] == "-pqRr" {
+		fmt.Print("# Files\n\n")
+		for _, a := range os.Args[2:] {
+			if t, ok := strings.CutPrefix(a, "away_check="); ok && os.Getenv("FAKE_EXIT") != "2" {
+				fmt.Printf("%s:\n#  recipe to execute (from 'Makefile', line 1):\n\t@echo fake\n\n", t)
+			}
+		}
+		fmt.Print("# files hash-table stats:\n")
+		os.Exit(2)
+	}
 	lines := os.Getenv("FAKE_LINES")
 	// FAKE_LINES_<TARGET> (target upper-cased, first argument) overrides
 	// FAKE_LINES for that target (checker fallback tests).
