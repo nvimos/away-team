@@ -52,9 +52,26 @@ func TestDriftWarningsEach(t *testing.T) {
 
 	t.Run("task runs another away", func(t *testing.T) {
 		_, cfg := base(t)
-		cfg.Scheduler = stubScheduler{status: job.TaskStatus{Exists: true, Enabled: true}, exe: `C:\old\away.exe`}
+		other := filepath.Join(t.TempDir(), "old-away.exe")
+		if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Scheduler = stubScheduler{status: job.TaskStatus{Exists: true, Enabled: true}, exe: other}
 		got := driftWarnings(cfg)
-		if len(got) != 1 || !strings.Contains(got[0], "task runs another away: C:/old/away.exe") {
+		if len(got) != 1 || !strings.Contains(got[0], "task runs another away: "+filepath.ToSlash(other)) {
+			t.Fatalf("warnings = %v", got)
+		}
+	})
+
+	t.Run("task action exe missing", func(t *testing.T) {
+		_, cfg := base(t)
+		cfg.Scheduler = stubScheduler{
+			status:    job.TaskStatus{Exists: true, Enabled: true},
+			exe:       self,
+			actionExe: `C:\missing\away-tick-hidden.exe`,
+		}
+		got := driftWarnings(cfg)
+		if len(got) != 1 || !strings.Contains(got[0], "task action exe does not exist: C:/missing/away-tick-hidden.exe") {
 			t.Fatalf("warnings = %v", got)
 		}
 	})
@@ -94,17 +111,22 @@ func TestDriftWarningsEach(t *testing.T) {
 
 func TestListAndInfoPrintDriftWarnings(t *testing.T) {
 	self := selfExe(t)
+	other := filepath.Join(t.TempDir(), "old-away.exe")
+	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := "warning: task runs another away: " + filepath.ToSlash(other)
 	dir := t.TempDir()
 	cfg := Config{
 		StateDir:  dir,
-		Scheduler: stubScheduler{status: job.TaskStatus{Exists: true, Enabled: true}, exe: `C:\old\away.exe`},
+		Scheduler: stubScheduler{status: job.TaskStatus{Exists: true, Enabled: true}, exe: other},
 	}
 	code, out, _ := runMain(cfg, "list")
-	if code != ExitOK || !strings.Contains(out.String(), "warning: task runs another away: C:/old/away.exe") {
+	if code != ExitOK || !strings.Contains(out.String(), want) {
 		t.Fatalf("list code %d out %q", code, out.String())
 	}
 	code, out, _ = runMain(cfg, "info")
-	if code != ExitOK || !strings.Contains(out.String(), "warning: task runs another away: C:/old/away.exe") {
+	if code != ExitOK || !strings.Contains(out.String(), want) {
 		t.Fatalf("info code %d out %q", code, out.String())
 	}
 	// Matching task produces no warning line on either surface.

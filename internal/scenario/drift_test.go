@@ -49,13 +49,18 @@ func TestScenarioDriftWarnings(t *testing.T) {
 
 	t.Run("task runs another away", func(t *testing.T) {
 		s := New(t)
-		s.Scheduler = driftScheduler{exists: true, exe: `C:\old\away.exe`}
+		other := filepath.Join(s.Root, "old-away.exe")
+		if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s.Scheduler = driftScheduler{exists: true, exe: other}
+		want := "warning: task runs another away: " + filepath.ToSlash(other)
 		_, out, _ := s.CLI("list")
-		if !strings.Contains(out, "warning: task runs another away: C:/old/away.exe") {
+		if !strings.Contains(out, want) {
 			t.Fatalf("list:\n%s", out)
 		}
 		_, info, _ := s.CLI("info")
-		if !strings.Contains(info, "warning: task runs another away: C:/old/away.exe") {
+		if !strings.Contains(info, want) {
 			t.Fatalf("info:\n%s", info)
 		}
 	})

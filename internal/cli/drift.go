@@ -36,12 +36,22 @@ func driftWarnings(cfg Config) []string {
 			fmt.Sprintf("warning: job store schema_version %d is newer than this away (supports %d): upgrade away before it can read jobs", v, store.SchemaVersion))
 	}
 
-	// 2. Registered task runs another binary than this one.
-	if exe, exists, known := driftTaskExe(cfg); known && exists && exe != "" {
-		if self, err := os.Executable(); err == nil && !sameFile(self, exe) {
+	// 2. Registered task action binary: missing exe, or another binary
+	// than this one.
+	if task := driftTaskInfo(cfg); task.known && task.exists {
+		action := task.actionExe
+		if action == "" {
+			action = task.exe
+		}
+		self, selfErr := os.Executable()
+		switch {
+		case action != "" && !fileExists(action):
+			warnings = append(warnings,
+				fmt.Sprintf("warning: task action exe does not exist: %s (the task cannot start; run: away enable)", filepath.ToSlash(action)))
+		case task.exe != "" && selfErr == nil && !sameFile(self, task.exe):
 			warnings = append(warnings,
 				fmt.Sprintf("warning: task runs another away: %s (this one: %s); run: away enable",
-					filepath.ToSlash(exe), filepath.ToSlash(self)))
+					filepath.ToSlash(task.exe), filepath.ToSlash(self)))
 		}
 	}
 
@@ -89,41 +99,57 @@ func jobsSchemaVersion(dir string) (int, bool) {
 	return *probe.SchemaVersion, true
 }
 
-// driftTaskExe returns the scheduled task action executable using the
-// injected Scheduler seat when present, else the fast schtasks XML probe
-// (no PowerShell). known=false when the task state could not be read.
-func driftTaskExe(cfg Config) (exe string, exists, known bool) {
+// driftTaskInfo describes the scheduled task action using the injected
+// Scheduler seam when present, else the fast schtasks XML probe (never
+// PowerShell). known=false when the task state could not be read.
+type driftTask struct {
+	exe       string // away binary the tick runs (legacy launcher unwrapped)
+	actionExe string // raw action executable (before unwrapping)
+	exists    bool
+	known     bool
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func driftTaskInfo(cfg Config) driftTask {
 	if cfg.Scheduler != nil {
 		ts, err := cfg.Scheduler.Status()
 		if err != nil {
-			return "", false, false
+			return driftTask{}
 		}
+		t := driftTask{exists: ts.Exists, known: true}
 		if !ts.Exists {
-			return "", false, true
+			return t
 		}
-		if r, ok := cfg.Scheduler.(interface{ RegisteredExe() string }); ok && r.RegisteredExe() != "" {
-			return r.RegisteredExe(), true, true
+		if r, ok := cfg.Scheduler.(interface{ RegisteredExe() string }); ok {
+			t.exe = r.RegisteredExe()
 		}
-		if a, ok := cfg.Scheduler.(interface{ ActionExe() string }); ok && a.ActionExe() != "" {
-			return a.ActionExe(), true, true
+		if a, ok := cfg.Scheduler.(interface{ ActionExe() string }); ok {
+			t.actionExe = a.ActionExe()
 		}
-		return "", true, true
+		if t.exe == "" {
+			t.exe = t.actionExe
+		}
+		return t
 	}
 	// Library/test calls with neither an injected scheduler nor a binary
 	// version do not probe the host Task Scheduler (tests never want
 	// warnings from the machine's real installed task); the real CLI
 	// always carries a version string.
 	if cfg.Version == "" {
-		return "", false, false
+		return driftTask{}
 	}
 	q := driftTaskProbe()
 	if !q.ok {
-		return "", false, false
+		return driftTask{}
 	}
 	if q.state == "not registered (run: away enable)" {
-		return "", false, true
+		return driftTask{known: true}
 	}
-	return q.exe, true, true
+	return driftTask{exe: q.exe, actionExe: q.exe, exists: true, known: true}
 }
 
 // lockDriftWarnings flags leftover holder sidecars (.lock.pid) and
