@@ -939,22 +939,11 @@ func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[s
 	} else {
 		var lines []string
 		for _, g := range groups {
-			dirKey := g.JobID
-			dirBase, target := "-", "-"
-			if j, ok := jobs[g.JobID]; ok {
-				if j.Dir != "" {
-					dirKey = j.Dir
-				}
-				if b := filepath.Base(filepath.Clean(j.Dir)); b != "" && b != "." && b != string(filepath.Separator) {
-					dirBase = b
-				}
-				if j.Target != "" {
-					target = j.Target
-				}
-			}
-			id := colorizeDir(level, dirKey, g.JobID)
-			base := colorizeDir(level, dirKey, dirBase)
 			for _, f := range g.Files {
+				m := runMetaFor(g.JobID, f, jobs)
+				dirKey, target := m.dirKey, m.target
+				id := colorizeDir(level, dirKey, g.JobID)
+				base := colorizeDir(level, dirKey, m.base)
 				lines = append(lines, fmt.Sprintf("%s  %s  %d  %s  %s",
 					id, colorizeDir(level, dirKey, logListStamp(f.Name)), f.Size, base, target))
 			}

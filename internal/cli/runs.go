@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -97,18 +96,8 @@ func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job,
 	})
 	level := listColorLevel(out)
 	for _, e := range entries {
-		dirKey, dirBase, target := e.jobID, "-", "-"
-		if j, ok := jobs[e.jobID]; ok {
-			if j.Dir != "" {
-				dirKey = j.Dir
-			}
-			if b := filepath.Base(filepath.Clean(j.Dir)); b != "" && b != "." && b != string(filepath.Separator) {
-				dirBase = b
-			}
-			if j.Target != "" {
-				target = j.Target
-			}
-		}
+		m := runMetaFor(e.jobID, e.file, jobs)
+		dirKey, dirBase, target := m.dirKey, m.base, m.target
 		fmt.Fprintf(out, "%s  %s  %s  %s  %s\n",
 			colorizeDir(level, dirKey, e.jobID),
 			colorizeDir(level, dirKey, logListStamp(e.file.Name)),
