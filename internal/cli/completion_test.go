@@ -315,11 +315,15 @@ func TestCompleteHelper(t *testing.T) {
 	if code != ExitOK || out != ".\n" {
 		t.Fatalf("logs completion with prefix . = %q, want just .", out)
 	}
-	for _, cmd := range []string{"cancel", "resume"} {
-		code, out, _ = runC(t, []string{"__complete", cmd, ""}, cfg)
-		if code != ExitOK || strings.Contains(out, ".\n") {
-			t.Fatalf("%s completion must not offer .:\n%s", cmd, out)
-		}
+	// cancel does not take "."; resume does (resume . acts on the
+	// current folder's jobs), alongside the ids.
+	code, out, _ = runC(t, []string{"__complete", "cancel", ""}, cfg)
+	if code != ExitOK || strings.Contains(out, ".\n") {
+		t.Fatalf("cancel completion must not offer .:\n%s", out)
+	}
+	code, out, _ = runC(t, []string{"__complete", "resume", ""}, cfg)
+	if code != ExitOK || !strings.Contains(out, ".\n") || !strings.Contains(out, "abc123\n") {
+		t.Fatalf("resume completion must offer . with the ids:\n%s", out)
 	}
 
 	code, out, _ = runC(t, []string{"__complete", "remove", "--"}, cfg)

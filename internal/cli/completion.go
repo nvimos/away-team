@@ -372,7 +372,7 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 			cands = append(cands, listStates...)
 		case "remove":
 			cands = append(cands, jobIDs(cfg)...)
-		case "run", "resume", "stop", "cancel":
+		case "run", "resume", "stop":
 			cands = append(cands, ".")
 			cands = append(cands, jobIDs(cfg)...)
 		case "runs":

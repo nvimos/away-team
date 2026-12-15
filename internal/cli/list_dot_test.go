@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -37,7 +38,19 @@ func TestListDotShowsOnlyThisFolder(t *testing.T) {
 		if code != ExitOK {
 			t.Fatalf("%v: exit = %d (stderr: %s)", argv, code, errw.String())
 		}
-		if !strings.Contains(out.String(), idA) || strings.Contains(out.String(), idC) {
+		if argv[len(argv)-1] == "--json" {
+			var got []struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatalf("%v: bad json: %v\n%s", argv, err, out.String())
+			}
+			if len(got) != 1 || got[0].ID != idA {
+				t.Fatalf("%v: ids = %v, want only %s", argv, got, idA)
+			}
+			continue
+		}
+		if !strings.Contains(out.String(), "id: "+idA) || strings.Contains(out.String(), "id: "+idC) {
 			t.Fatalf("%v: out = %q, want %s without %s", argv, out.String(), idA, idC)
 		}
 	}
