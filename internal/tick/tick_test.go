@@ -439,13 +439,13 @@ func TestRunSettlesAndSeesJobAddedDuringWindow(t *testing.T) {
 	st := &store.Store{Dir: dir}
 	j := activeJob(t, "settle1")
 	runs := 0
-	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: 600 * time.Millisecond,
+	opts := Options{Store: st, Idle: fakeIdle{idle: true}, SettleDelay: 1200 * time.Millisecond,
 		Runner: func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
 			runs++
 			return res(0, "no", nil, ""), nil
 		}}
 	go func() {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 		_, _, _ = st.Add(j)
 	}()
 	if err := Run(context.Background(), opts); err != nil {

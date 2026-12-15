@@ -417,7 +417,7 @@ func TestCancelInteractiveListsOnlyCancellable(t *testing.T) {
 	if !strings.Contains(errw.String(), "not a terminal") {
 		t.Fatalf("stderr = %q, want the non-TTY error", errw.String())
 	}
-	if strings.Contains(out.String(), idC) {
+	if strings.Contains(out.String(), "id: "+idC) {
 		t.Fatalf("terminal job %s listed as cancellable:\n%s", idC, out.String())
 	}
 	for _, want := range []string{"active", "failed"} {
@@ -566,7 +566,7 @@ func TestListGroupSplitsActive(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
-	for _, want := range []string{"running:1", "scheduled:1", idR, idS} {
+	for _, want := range []string{"running:1", "scheduled:1", "id: " + idR, "id: " + idS} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("out = %q, want %q", out.String(), want)
 		}
@@ -593,14 +593,14 @@ func TestListFilters(t *testing.T) {
 	st, idR, idS := seedListSplit(t)
 	// running filter: only the marker-set job.
 	code, out, _ := runMain(Config{StateDir: st.Dir}, "list", "running")
-	if code != ExitOK || !strings.Contains(out.String(), "running:1") || !strings.Contains(out.String(), idR) ||
-		strings.Contains(out.String(), idS) {
+	if code != ExitOK || !strings.Contains(out.String(), "running:1") || !strings.Contains(out.String(), "id: "+idR) ||
+		strings.Contains(out.String(), "id: "+idS) {
 		t.Fatalf("list running: exit %d out %q", code, out.String())
 	}
 	// scheduled filter: only the plain active job.
 	code, out, _ = runMain(Config{StateDir: st.Dir}, "list", "scheduled")
-	if code != ExitOK || !strings.Contains(out.String(), "scheduled:1") || !strings.Contains(out.String(), idS) ||
-		strings.Contains(out.String(), idR) {
+	if code != ExitOK || !strings.Contains(out.String(), "scheduled:1") || !strings.Contains(out.String(), "id: "+idS) ||
+		strings.Contains(out.String(), "id: "+idR) {
 		t.Fatalf("list scheduled: exit %d out %q", code, out.String())
 	}
 	// active filter shows both groups (D42), but as no single header.

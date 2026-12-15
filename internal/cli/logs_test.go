@@ -429,10 +429,12 @@ func TestLogsListSingleJob(t *testing.T) {
 	writeRunLog(t, state, j.ID, "notes.txt", "foreign")
 	writeRunLog(t, state, "", "20261213T000009.000Z.log", "loose")
 	base := filepath.Base(dir)
-	want := j.ID + "  2026-12-13-1148  4  " + base + "  all\n" +
-		j.ID + "  2026-12-13-1148  3  " + base + "  all\n" +
-		j.ID + "  2026-12-13-1148  2  " + base + "  all\n" +
-		j.ID + "  2026-12-13-0000  1  " + base + "  all\n"
+	want := wantLogGroups(map[string][]string{j.ID: {
+		"2026-12-13-1148  4  " + base + "  all",
+		"2026-12-13-1148  3  " + base + "  all",
+		"2026-12-13-1148  2  " + base + "  all",
+		"2026-12-13-0000  1  " + base + "  all",
+	}})
 	for _, args := range [][]string{
 		{"logs", "-l", j.ID},
 		{"logs", "--list", j.ID},
@@ -608,7 +610,7 @@ func TestLogsListAndIndexUsageErrors(t *testing.T) {
 	}
 	// Nothing was pruned or damaged by the usage errors.
 	code, out, errw := logsCall(t, state, "logs", "-l", j.ID)
-	want := j.ID + "  2026-12-13-0000  1  " + filepath.Base(j.Dir) + "  all\n"
+	want := wantLogGroups(map[string][]string{j.ID: {"2026-12-13-0000  1  " + filepath.Base(j.Dir) + "  all"}})
 	if code != ExitOK || out != want || errw != logsDirLine(state) {
 		t.Fatalf("after usage errors: code %d out %q err %q, want out %q", code, out, errw, want)
 	}
