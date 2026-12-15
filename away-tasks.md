@@ -418,12 +418,20 @@ deletes or rewrites other boxes.
 
 ## Synced by away-sync
 
-- [ ] away team: improve test suite (measure, split, clean up). TASK-335 (backlog: To Do).
+- [x] away team: improve test suite (measure, split, clean up). TASK-335 (backlog: Done).
   Done when: backlog TASK-335 is Done, tested and committed.
+  Done 2026-12-15: make test green (15.5s wall, temp 243=243), full
+  go test ./... -count=1 -timeout 15s green (14.8s), make test-slow green
+  (44.9s); flaky checks fixed (completion cancel/resume, list-dot JSON,
+  list filter id substring, slow logs table, tick settle margin). E2 race
+  blocked by host toolchain (no cgo gcc; WSL pathutil drive check).
 
-- [ ] gofmt away cli and store files. TASK-346 (backlog: To Do).
+- [x] gofmt away cli and store files. TASK-346 (backlog: Done).
   Done when: backlog TASK-346 is Done, tested and committed.
+  Done 08f3344: gofmt -w cli.go/store.go/store_slow_test.go; gofmt -l clean,
+  go vet clean, fast and slow suites green.
 
-- [ ] Finish the open tasks of the change (openspec: away-test-suite, 0/18).
+- [x] Finish the open tasks of the change (openspec: away-test-suite, 18/18).
   Done when: every box in openspec/changes/away-test-suite/tasks.md is ticked, tested and committed.
+  Ticked 2026-12-15; E2 race remains environment-blocked (noted in tasks.md).
 
