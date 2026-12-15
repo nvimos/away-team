@@ -193,6 +193,21 @@ and verification. Claude subagents use the PC's Claude usage and are the same fa
 as a Claude PM, so reviews of the PM's own code need a non-Claude model. One-shot
 helper only, not a lane owner.
 
+### Claude CLI sessions: model per role (Project Director, 2026-12-15)
+
+This supersedes the ranking-down above for a Claude CLI PM session.
+- **Builders:** Claude subagent, model `sonnet`, effort `low`.
+- **All other roles** (install, build check, review, verify, research): Claude
+  subagent, model `haiku`, effort `low`.
+- **The opencode roster still counts.** A Claude PM also considers the OpenCode Go
+  roster (`opencode run -m opencode-go/<model>`) for each role. Cross-model review and
+  verification of Claude-built code prefer an OpenCode Go model.
+- **Use OpenCode agents for sparring, review and other tasks too:** second opinions,
+  design sparring, research, verification. Rotate among capable models (D58).
+- **Resume runs follow the resume instructions.** In `away-resume` (and other
+  away-scheduled resume or build-out runs) and in planning work started from them,
+  the resume prompt and the OpenCode Go roster decide the model, not this section.
+
 ### Ranked down — one-shot helpers (OP, 2026-12-14)
 
 - `ask-gemini` shim (aichat; `%APPDATA%/aichat/config.yaml`) — one-shot Q&A / diff

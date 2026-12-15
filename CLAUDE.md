@@ -81,6 +81,11 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   order; Go monthly limit; cache read; MiMo-V2.6-Pro allowed 2026-12-14). Prefer
   models cheaper on input when input volume dominates; avoid unavailable/expensive
   models unless the Project Director approves.
+- Claude CLI PM sessions (Project Director, 2026-12-15): builders are Claude subagents
+  on `sonnet`, effort `low`; every other role uses `haiku`, effort `low`.
+  - Also consider the OpenCode Go roster for each role; do not use Claude-only models.
+  - In `away-resume` and other resume or build-out runs, the resume instructions and
+    the OpenCode Go roster decide. Details: `roster.md` "Claude CLI sessions".
 - Every spawn is logged in `progress.md` §4 delegation log with **date, role,
   model, process id, and result**. Roster/performance notes go in `roster.md`.
 - **Failure logging rule (Project Director, 2026-12-14):** a delegation that
