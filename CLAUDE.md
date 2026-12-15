@@ -170,6 +170,12 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - `make away-refresh` re-syncs the list mechanically from the openspec
   proposals (see openspec away-tasks-refresh); prefer it over hand-editing
   when it exists.
+- `make away-sync` (`tool/away-sync.sh`) runs before `away-resume wet=1`
+  (Project Director, 2026-12-15): it appends open `project:away` backlog tasks
+  whose milestone is active (due today or later) and unfinished `away-*`
+  OpenSpec changes referenced by those tasks to `away-tasks.md`. It only adds
+  boxes, never ticks; tasks with no milestone or a past-due milestone are
+  skipped.
 
 ## Hard rules for spawned agents (put these in every prompt)
 

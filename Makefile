@@ -118,7 +118,7 @@ meta ?= ../nvimos-meta
 .PHONY: away-sync
 away-sync: SHELL := sh
 away-sync: .SHELLFLAGS := -c
-away-sync: ## add open backlog tasks and openspec changes to away-tasks.md
+away-sync: ## add open active-milestone tasks and openspec changes to away-tasks.md
 	@sh tool/away-sync.sh '$(meta)' away-tasks.md
 
 .PHONY: away-resume away-remaining
