@@ -574,8 +574,8 @@ func (s *Store) Update(fn func(cur []job.Job) ([]job.Job, error)) error {
 // keeping its state and history (idempotent re-add; state
 // transitions such as resume remain the caller's Update). j.Dir is
 // normalized to the native stored form and any DRY variable (any
-// case) is dropped. It returns the stored record and whether it was
-// newly added.
+// case) is dropped, except dry=0 (the explicit wet switch). It returns
+// the stored record and whether it was newly added.
 func (s *Store) Add(j job.Job) (job.Job, bool, error) {
 	if err := s.checkDir(); err != nil {
 		return job.Job{}, false, err
@@ -590,9 +590,10 @@ func (s *Store) Add(j job.Job) (job.Job, bool, error) {
 	}
 	cleanVars := map[string]string{}
 	for k, v := range j.Vars {
-		if !strings.EqualFold(k, "dry") {
-			cleanVars[k] = v
+		if strings.EqualFold(k, "dry") && v != "0" {
+			continue
 		}
+		cleanVars[k] = v
 	}
 	j.Vars = cleanVars
 

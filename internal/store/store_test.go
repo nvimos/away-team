@@ -340,6 +340,29 @@ func TestAddIdempotentAndNormalization(t *testing.T) {
 	}
 }
 
+// TestAddKeepsExplicitDryZero: dry=0 is the explicit wet switch some
+// targets expect and must survive store.Add; other DRY values are
+// still stripped.
+func TestAddKeepsExplicitDryZero(t *testing.T) {
+	dir := t.TempDir()
+	s := &Store{Dir: dir, Clock: &fakeClock{baseTime}}
+	j := sampleJob("")
+	j.Vars = map[string]string{"FOO": "bar", "dry": "0", "DRY": "1"}
+	stored, added, err := s.Add(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !added {
+		t.Fatal("Add reported added=false")
+	}
+	if stored.Vars["dry"] != "0" {
+		t.Fatalf("stored vars = %v, want dry=0 kept", stored.Vars)
+	}
+	if _, ok := stored.Vars["DRY"]; ok {
+		t.Fatalf("DRY=1 was stored: %v", stored.Vars)
+	}
+}
+
 func TestUpdateAndTx(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{Dir: dir, Clock: &fakeClock{baseTime}}

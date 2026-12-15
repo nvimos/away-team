@@ -557,3 +557,56 @@ func TestTargetKnobsFollowsIncludesAndMakefileNames(t *testing.T) {
 		t.Errorf("TargetKnobs(local) = %v, want [n]", got)
 	}
 }
+
+// TestTargetUsesWetDry covers the wet/dry detection contract: direct
+// refs, indirection through a variable definition (the Q:/moo WET_FLAG
+// pattern where wet=1 forces dry=0), prerequisite rules, and
+// cycle-safety.
+func TestTargetUsesWetDry(t *testing.T) {
+	dir := t.TempDir()
+	writeMakefile(t, dir, `dry ?= 1
+ifeq ($(wet),1)
+override dry := 0
+endif
+WET_FLAG = $(if $(filter 1,$(dry)),,--wet)
+LOOP = $(LOOP)
+
+away-pic:
+	@echo $(WET_FLAG)
+
+direct-wet:
+	@if [ "$(wet)" = "1" ]; then echo run; fi
+
+clean: clean-venv
+	@echo done
+
+clean-venv:
+	@if [ "$(dry)" = "1" ]; then echo would; fi
+
+cycle-a: cycle-b
+	@echo $(LOOP)
+
+cycle-b: cycle-a
+	@echo hi
+
+thumbs:
+	@echo hi
+`)
+	cases := []struct {
+		target string
+		want   bool
+	}{
+		{"away-pic", true},
+		{"direct-wet", true},
+		{"clean", true},
+		{"clean-venv", true},
+		{"thumbs", false},
+		{"missing", false},
+		{"cycle-a", false},
+	}
+	for _, tc := range cases {
+		if got := TargetUsesWetDry(dir, tc.target); got != tc.want {
+			t.Errorf("TargetUsesWetDry(%q) = %v, want %v", tc.target, got, tc.want)
+		}
+	}
+}

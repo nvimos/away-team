@@ -255,3 +255,44 @@ func stubRemaining(t *testing.T, fn func(ctx context.Context, opts runner.Option
 	t.Cleanup(func() { remainingRun = old })
 }
 
+func TestHasWetDryKnob(t *testing.T) {
+	dir := t.TempDir()
+	mf := "dry ?= 1\n" +
+		"ifeq ($(wet),1)\noverride dry := 0\nendif\n" +
+		"WET_FLAG = $(if $(filter 1,$(dry)),,--wet)\n" +
+		"away-pic:\n\t@echo $(WET_FLAG)\n" +
+		"clean: clean-venv\n\t@echo done\n" +
+		"clean-venv:\n\t@if [ \"$(dry)\" = \"1\" ]; then echo would; fi\n" +
+		"thumbs:\n\t@echo hi\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !hasWetDryKnob(dir, "away-pic") {
+		t.Error("away-pic via WET_FLAG/dry not detected as wet/dry")
+	}
+	if !hasWetDryKnob(dir, "clean") {
+		t.Error("clean via prerequisite clean-venv not detected as wet/dry")
+	}
+	if hasWetDryKnob(dir, "thumbs") {
+		t.Error("thumbs has no wet/dry switch but was detected")
+	}
+}
+
+func TestWetDryEnabled(t *testing.T) {
+	cases := []struct {
+		name string
+		vars map[string]string
+		want bool
+	}{
+		{"wet=1 enables", map[string]string{"wet": "1"}, true},
+		{"dry=0 enables", map[string]string{"dry": "0"}, true},
+		{"wet=0 does not", map[string]string{"wet": "0"}, false},
+		{"dry=1 does not", map[string]string{"dry": "1"}, false},
+		{"neither", map[string]string{"n": "200"}, false},
+	}
+	for _, tc := range cases {
+		if got := wetDryEnabled(tc.vars); got != tc.want {
+			t.Errorf("%s: wetDryEnabled(%v) = %v, want %v", tc.name, tc.vars, got, tc.want)
+		}
+	}
+}

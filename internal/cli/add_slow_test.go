@@ -549,6 +549,56 @@ func TestAddLongPathWarnsButAccepts(t *testing.T) {
 	}
 }
 
+// TestAddWetDryWarning pins the wet/dry admission check: a target whose
+// recipe reaches dry indirectly through WET_FLAG warns without wet=1 or
+// dry=0, and either explicit switch silences the warning and is stored
+// (dry=0 kept as the explicit wet switch).
+func TestAddWetDryWarning(t *testing.T) {
+	const mf = "dry ?= 1\n" +
+		"ifeq ($(wet),1)\noverride dry := 0\nendif\n" +
+		"WET_FLAG = $(if $(filter 1,$(dry)),,--wet)\n" +
+		"away-pic:\n\t@echo $(WET_FLAG)\n"
+	const warning = "warning: target \"away-pic\" has a wet/dry switch but was added without wet=1 or dry=0; it may run dry"
+	cases := []struct {
+		name     string
+		args     []string
+		wantWarn bool
+		wantVar  map[string]string
+	}{
+		{"no switch warns", []string{"add", "away-pic"}, true, nil},
+		{"wet=1 silences", []string{"add", "away-pic", "wet=1"}, false, map[string]string{"wet": "1"}},
+		{"dry=0 silences and is kept", []string{"add", "away-pic", "dry=0"}, false, map[string]string{"dry": "0"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := admitFixture(t)
+			if err := os.WriteFile("Makefile", []byte(mf), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, _, errw := runMain(Config{StateDir: st.Dir}, tc.args...)
+			if code != ExitOK {
+				t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
+			}
+			hasWarn := strings.Contains(errw.String(), warning)
+			if hasWarn != tc.wantWarn {
+				t.Fatalf("stderr = %q, wantWarn=%v", errw.String(), tc.wantWarn)
+			}
+			jobs, err := st.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 1 {
+				t.Fatalf("store = %+v, want one job", jobs)
+			}
+			for k, v := range tc.wantVar {
+				if jobs[0].Vars[k] != v {
+					t.Fatalf("vars = %v, want %s=%s", jobs[0].Vars, k, v)
+				}
+			}
+		})
+	}
+}
+
 // TestAddOptionsAnywhere pins the follow-up: add's own options are
 // recognised wherever they appear in argv, including after the target,
 // and are not treated as make variables.

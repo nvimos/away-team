@@ -582,6 +582,11 @@ func IsDryName(name string) bool {
 	return strings.EqualFold(name, "dry")
 }
 
+// IsWetDryName reports whether name is wet or dry in any case.
+func IsWetDryName(name string) bool {
+	return strings.EqualFold(name, "wet") || strings.EqualFold(name, "dry")
+}
+
 // NormalizeVars maps user variable names to their discovered Makefile
 // spelling (case-insensitive match; exact-case match wins over fold
 // twins). DRY in any case is stripped silently. Unknown names are
@@ -959,6 +964,154 @@ func TargetKnobs(dir, target string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// TargetUsesWetDry reports whether target is gated by a wet/dry switch:
+// its own rule or recipe, a prerequisite's rule (recursively), or a
+// Makefile variable definition reached from either references a wet or
+// dry variable (any case). Variable definitions are followed
+// transitively, so `WET_FLAG = $(if $(filter 1,$(dry)),,--wet)` counts as
+// a dry reference. Text-only like TargetKnobs: no make invocation and no
+// conditional evaluation.
+func TargetUsesWetDry(dir, target string) bool {
+	lines := makefileLines(dir)
+	defs := map[string]string{}
+	for _, line := range lines {
+		if strings.HasPrefix(line, "\t") {
+			continue
+		}
+		code := line
+		if idx := strings.Index(code, "#"); idx >= 0 {
+			code = code[:idx]
+		}
+		m := fileVarRe.FindStringSubmatch(code)
+		if m == nil {
+			continue
+		}
+		if _, ok := defs[m[1]]; !ok {
+			defs[m[1]] = strings.TrimSpace(m[3])
+		}
+	}
+
+	type rule struct {
+		text []string
+		deps []string
+	}
+	rules := map[string]*rule{}
+	var current []*rule
+	for _, line := range lines {
+		if strings.HasPrefix(line, "\t") {
+			for _, r := range current {
+				r.text = append(r.text, line)
+			}
+			continue
+		}
+		current = nil
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		ci := ruleColon(line)
+		if ci < 0 {
+			continue
+		}
+		code := line
+		if idx := strings.Index(code, "#"); idx >= 0 {
+			code = code[:idx]
+		}
+		var names []string
+		for _, n := range strings.Fields(code[:ci]) {
+			if strings.ContainsAny(n, "$%") || strings.HasPrefix(n, ".") || !ruleNameRe.MatchString(n) {
+				continue
+			}
+			names = append(names, n)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		rhs := code[ci+1:]
+		if strings.HasPrefix(rhs, ":") {
+			rhs = rhs[1:]
+		}
+		if idx := strings.Index(rhs, ";"); idx >= 0 {
+			rhs = rhs[:idx]
+		}
+		var deps []string
+		for _, f := range strings.Fields(rhs) {
+			if f == "|" {
+				continue
+			}
+			if strings.ContainsAny(f, "$%=") || !ruleNameRe.MatchString(f) {
+				continue
+			}
+			deps = append(deps, f)
+		}
+		for _, n := range names {
+			r := rules[n]
+			if r == nil {
+				r = &rule{}
+				rules[n] = r
+			}
+			r.text = append(r.text, line)
+			r.deps = append(r.deps, deps...)
+			current = append(current, r)
+		}
+	}
+
+	seenVars := map[string]bool{}
+	var pendingVars []string
+	scanText := func(s string) bool {
+		for _, m := range varRefRe.FindAllStringSubmatch(s, -1) {
+			name := m[1]
+			if name == "" {
+				name = m[2]
+			}
+			if name == "" {
+				continue
+			}
+			if IsWetDryName(name) {
+				return true
+			}
+			if !seenVars[name] {
+				seenVars[name] = true
+				pendingVars = append(pendingVars, name)
+			}
+		}
+		return false
+	}
+
+	seenTargets := map[string]bool{}
+	pendingTargets := []string{target}
+	for len(pendingTargets) > 0 || len(pendingVars) > 0 {
+		if len(pendingVars) > 0 {
+			name := pendingVars[0]
+			pendingVars = pendingVars[1:]
+			if val, ok := defs[name]; ok && scanText(val) {
+				return true
+			}
+			continue
+		}
+		name := pendingTargets[0]
+		pendingTargets = pendingTargets[1:]
+		if seenTargets[name] {
+			continue
+		}
+		seenTargets[name] = true
+		r := rules[name]
+		if r == nil {
+			continue
+		}
+		for _, line := range r.text {
+			if scanText(line) {
+				return true
+			}
+		}
+		for _, d := range r.deps {
+			if !seenTargets[d] {
+				pendingTargets = append(pendingTargets, d)
+			}
+		}
+	}
+	return false
 }
 
 // targetSpecificRe matches VAR=value assignments in a rule line after

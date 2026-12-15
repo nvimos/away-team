@@ -358,16 +358,11 @@ func activeResume(st *store.Store, folder string) (job.Job, bool, error) {
 	return job.Job{}, false, nil
 }
 
-// hasWetDryKnob reports whether the target's own rule text references a
-// wet or dry variable (the conventional dry-run switch shared by the
-// resume contract targets).
+// hasWetDryKnob reports whether the target is gated by a wet/dry switch:
+// its rule, recipe or a prerequisite references a wet or dry variable
+// directly or through a Makefile variable definition.
 func hasWetDryKnob(folder, target string) bool {
-	for _, name := range makefile.TargetKnobs(folder, target) {
-		if strings.EqualFold(name, "wet") || strings.EqualFold(name, "dry") {
-			return true
-		}
-	}
-	return false
+	return makefile.TargetUsesWetDry(folder, target)
 }
 
 // wetDryEnabled reports whether the invocation explicitly turns the
