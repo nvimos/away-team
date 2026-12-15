@@ -73,7 +73,7 @@ away does not know what a job does. It only knows the probe contract (section 4)
 
 ```
 away                               same as: away info
-away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
+away add [--checker <target>] [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
 away list [.] [active|done|rejected|cancelled|failed|stalled|blocked] [--logs] [-t|--table]   (default: all, grouped; . = this folder only; the home folder shows as ~, not in --json; --logs lists retained run logs instead of jobs; -t/--table prints one header row `state  id  dir  target  vars` then one row per job in display-group order, columns padded to the longest value and two spaces apart, vars `-` if none, id and dir in the job directory's palette colour (none on a non-TTY or with NO_COLOR); combines with `.` and a state; with --json, -v or --logs it is a usage error, exit 2)
 away status
 away enable
@@ -212,6 +212,12 @@ Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` 
 4. Power and sleep checks (section 7) produce warnings.
 5. Probe (section 4.4). Reject on any failure.
 6. Accept: write job as `active`, log `accepted`, and print id.
+
+### 4.3a Checker and status-line check (TASK-355, Project Director 2026-12-15)
+- `--checker <target>` stores a fallback target on the job (`checker` in jobs.json and `list --json`, `checker` line in `list -v`). It must have a rule, else the add is rejected. It is not part of the job id.
+- After a clean run whose output has no valid status line, away runs `make <checker> <same vars>` in the job folder (same make/env resolution, 2 minute cap), appends its output to the run log under a `--- checker ---` marker, and uses its status line. The same-output and stall guards apply to the resulting count.
+- If neither target prints a valid line the run is uninformative: the job stays scheduled (not done) and `no-status-line targets=<main>[,<checker>]` is logged.
+- At add, `make -n <target> <vars>` must show a `remaining work` recipe line (recursive make lines included). Otherwise the checker, when given, is run for real and its line parsed. A missing line is a warning on stderr and `add_no_status_line target=<t>` in away.log; never a rejection.
 
 ### 4.4 Probe
 Command, run in job folder:

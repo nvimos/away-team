@@ -612,6 +612,7 @@ func (s *Store) Add(j job.Job) (job.Job, bool, error) {
 			if cur[i].ID == id {
 				cur[i].UI = j.UI
 				cur[i].MaxRun = j.MaxRun
+				cur[i].Checker = j.Checker
 				if err := tx.Save(cur); err != nil {
 					return err
 				}

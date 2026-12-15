@@ -56,6 +56,7 @@ type addArgs struct {
 	ui        bool
 	maxRun    string // raw --timeout value, parsed after the target is known
 	maxRunSet bool   // distinguishes unset from an explicit (possibly empty or zero) value
+	checker   string // --checker: status-line fallback target (TASK-355)
 	target    string
 	vars      map[string]string
 	help      bool
@@ -70,6 +71,7 @@ func addSpec() args.Spec {
 		Longs: map[string]args.Arity{
 			"ui":      args.NoArg,
 			"timeout": args.RequiredArg,
+			"checker": args.RequiredArg,
 		},
 	})
 }
@@ -94,6 +96,12 @@ func parseAddArgs(argv []string) (*addArgs, error) {
 	if v, ok := res.Value("timeout"); ok {
 		a.maxRun, a.maxRunSet = v, true
 	}
+	if v, ok := res.Value("checker"); ok {
+		if v == "" || strings.HasPrefix(v, "-") || strings.ContainsAny(v, " \t") {
+			return nil, fmt.Errorf("invalid checker target %q", v)
+		}
+		a.checker = v
+	}
 	if len(res.Args) == 0 {
 		return nil, errors.New("missing target")
 	}
@@ -115,7 +123,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	a, err := parseAddArgs(argv)
 	if err != nil {
 		fmt.Fprintf(errw, "away add: %v\n", err)
-		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
+		fmt.Fprintln(errw, "usage: away add [--checker <target>] [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
 		return ExitUsage
 	}
 	if a.help {
@@ -133,7 +141,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		return code
 	}
 	if code == ExitUsage {
-		fmt.Fprintln(errw, "usage: away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
+		fmt.Fprintln(errw, "usage: away add [--checker <target>] [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]")
 		return code
 	}
 	if reason != "" {
@@ -209,7 +217,7 @@ func interrupted(ctx context.Context) bool {
 // reason plus an exit code. On acceptance it returns the job (state unset;
 // store.Add assigns active) with an empty reason.
 func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io.Writer) (*job.Job, string, int) {
-	j := &job.Job{Target: a.target, Vars: a.vars, UI: a.ui}
+	j := &job.Job{Target: a.target, Vars: a.vars, UI: a.ui, Checker: a.checker}
 
 	// --timeout must parse before anything expensive runs (usage error,
 	// not a rejection: it is not a property of the job folder). Unset
@@ -284,6 +292,16 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return fail(fmt.Sprintf("target %q has no rule in the Makefile", a.target), ExitRejected)
 	}
 
+	if a.checker != "" {
+		cexists, err := makefile.CheckTarget(ctx, folder, makeExe, a.checker)
+		if err != nil {
+			return fail(fmt.Sprintf("checker check failed: %v", err), ExitRejected)
+		}
+		if !cexists {
+			return fail(fmt.Sprintf("checker target %q has no rule in the Makefile", a.checker), ExitRejected)
+		}
+	}
+
 	// Warn when the target has a wet/dry switch in its recipe (via
 	// Makefile knobs named wet or dry) but the job is added without
 	// either wet=1 or dry=0. A dry-gated target would otherwise be
@@ -335,10 +353,67 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return nil, "", ExitSignal
 	}
 
+	// TASK-355: the target (or its checker) must print the status line.
+	// A missing line is a warning, never a rejection.
+	if !statusLineAvailable(ctx, folder, makeExe, cfg.toolConfig, j) {
+		fmt.Fprintf(errw, "warning: no status line found: neither %s shows \"remaining work = yes|no\"; the job will stay scheduled without one\n", targetsTried(j))
+		if st != nil && st.Logger != nil {
+			st.Logger.Log("add_no_status_line", "", job.KV{Key: "target", Value: j.Target})
+		}
+	}
+	if interrupted(ctx) {
+		return nil, "", ExitSignal
+	}
+
 	// --timeout already validated above.
 
 	return j, "", ExitOK
 }
+
+// statusDryRunner is the make runner for the `make -n` status-line check;
+// nil means the real one. A seam for tests.
+var statusDryRunner makefile.Runner
+
+// targetsTried names the targets the status-line check looked at.
+func targetsTried(j *job.Job) string {
+	if j.Checker != "" {
+		return fmt.Sprintf("%q nor its checker %q", j.Target, j.Checker)
+	}
+	return fmt.Sprintf("%q", j.Target)
+}
+
+// statusLineAvailable implements the TASK-355 admission check: `make -n
+// <target> <vars>` must show a status-line recipe (recursive make lines
+// included); failing that, the checker target is run for real and its
+// status line parsed. Check failures other than a missing line (make
+// cannot start, interrupt) count as available: they warn nowhere.
+func statusLineAvailable(ctx context.Context, folder, makeExe string, toolConfig map[string][]string, j *job.Job) bool {
+	vars := runner.SortedVars(j.Vars)
+	shows, err := makefile.ShowsStatusLine(ctx, folder, makeExe, j.Target, vars, statusDryRunner)
+	if err != nil || shows {
+		return true
+	}
+	if j.Checker == "" {
+		return false
+	}
+	res, err := remainingRun(ctx, runner.Options{
+		Dir:        folder,
+		Target:     j.Checker,
+		Vars:       vars,
+		Cap:        checkerCap,
+		ToolConfig: toolConfig,
+	})
+	if err != nil {
+		return true
+	}
+	if res.Killed || res.KilledBy != "" {
+		return false
+	}
+	return res.Remaining != "unknown"
+}
+
+// checkerCap bounds the admission run of the checker target.
+var checkerCap = 2 * time.Minute
 
 // activeResume reports whether the store already holds a non-terminal
 // (active, stalled or blocked) away-resume job for the folder, and

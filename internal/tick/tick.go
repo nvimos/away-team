@@ -667,6 +667,9 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	}
 	res, rerr := run(runCtx, j, sink)
 	stopHook() // hooks end with the run, kill paths included
+	if rerr == nil {
+		res = withChecker(runCtx, run, j, sink, res, opts.logf)
+	}
 	if cancelRun != nil {
 		cancelRun()
 	}

@@ -498,6 +498,22 @@ func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r R
 	}
 }
 
+// ShowsStatusLine reports whether `make -n <target> <vars>` prints a
+// recipe line mentioning the status line ("remaining work"), recursive
+// make lines included (make -n runs $(MAKE) lines). Output of a failing
+// dry run is still searched. A spawn failure is returned as an error.
+func ShowsStatusLine(ctx context.Context, dir, makeExe, target string, vars []string, r Runner) (bool, error) {
+	if r == nil {
+		r = execRunner{}
+	}
+	args := append([]string{"-n", target}, vars...)
+	stdout, stderr, _, err := r.Run(ctx, dir, defaultMake(makeExe), args...)
+	if err != nil {
+		return false, fmt.Errorf("makefile: make -n %s failed to run: %w", target, err)
+	}
+	return strings.Contains(strings.ToLower(stdout+"\n"+stderr), "remaining work"), nil
+}
+
 // UnknownVarError is returned by NormalizeVars for a variable make
 // does not define. Defined lists the matchable discovered names.
 type UnknownVarError struct {

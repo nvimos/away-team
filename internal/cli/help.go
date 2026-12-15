@@ -66,6 +66,7 @@ var helpSections = []helpSection{
 `,
 		cmds: `  away add <target> [VAR=value ...]     schedule a make target in this folder
                --timeout <N(h|m|s)>   per-run cap (default 45m; 0 = no cap)
+               --checker <target>     fallback target that prints the status line
                --ui                   UI job; also enables the input hook while it runs
   away resume <id>|.                  make a stopped job active again
   away prune [--older-than <d>]       forget old finished jobs
@@ -78,6 +79,9 @@ var helpSections = []helpSection{
            folder, target and variables are one job: adding it again
            revives it.
     --timeout  time cap of one run, default 45m; 0 = no cap
+    --checker  target run after a run whose output has no status line
+               (make <checker> <same vars>, 2m cap, output appended to the
+               run log); with no line from either, the job stays scheduled
     --ui       mark the job as one that needs the desktop; also enables the
                input hook while the job runs
   resume   takes a job in any state back to active
