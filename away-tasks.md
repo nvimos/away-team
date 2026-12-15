@@ -500,8 +500,12 @@ deletes or rewrites other boxes.
   run using them, re-add checker -> next tick uses it, cancel blocks tick then
   resume runs, remove deletes record but tick never reruns and run log stays.
 
-- [ ] away scenario sim: --ui fairness and gates mid-tick (ac: 0/3). TASK-361 (backlog: To Do).
+- [x] away scenario sim: --ui fairness and gates mid-tick (ac: 3/3). TASK-361 (backlog: Done).
   Done when: backlog TASK-361 is Done, tested and committed.
+  Done: scenarios_fairness_test.go covers UI + plain jobs across ticks with
+  job_skipped logs, and idle/power gate closing mid-tick stopping the pass
+  then resuming; scenario tests parallelized (WorkDir/ToolConfig seams) and
+  the package runs in ~2.8 s.
 
 - [x] away idle: fast hook callback (openspec away-hook-callback-fast) (ac: 2/2). TASK-362 (backlog: Done).
   Done when: backlog TASK-362 is Done, tested and committed.
@@ -528,8 +532,12 @@ deletes or rewrites other boxes.
   flags a missing exe, shows nonzero LastTaskResult (XML/CSV + Status seam);
   enable loads config interval for registration and prints it.
 
-- [ ] away scenario sim: scheduled task runs a missing exe (ac: 0/3). TASK-366 (backlog: To Do).
+- [x] away scenario sim: scheduled task runs a missing exe (ac: 3/3). TASK-366 (backlog: Done).
   Done when: backlog TASK-366 is Done, tested and committed.
+  Done: drift check warns `task action exe does not exist` in list (text/
+  table) and info; scenario 10 in internal/scenario/missingexe_test.go
+  models a missing action, asserts both warnings, then `away enable`
+  repairs it and clears the warning.
 
 - [ ] away scenario sim: tick trigger misconfigured (ac: 0/3). TASK-367 (backlog: To Do).
   Done when: backlog TASK-367 is Done, tested and committed.

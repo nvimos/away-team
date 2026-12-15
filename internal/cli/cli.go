@@ -97,6 +97,10 @@ type Config struct {
 	// Now overrides the clock for the age column of runs, logs -l and
 	// info (tests). Nil means time.Now.
 	Now func() time.Time
+	// WorkDir overrides the working directory add records as the job
+	// folder (scenario tests that must not chdir the process). Empty
+	// means os.Getwd.
+	WorkDir string
 	// MakeRunner overrides the make invocation runner used by add
 	// admission (target check, status-line scan). Nil means the real
 	// process runner; scenario tests inject an in-memory fake.
@@ -104,6 +108,9 @@ type Config struct {
 	// SeedRunner overrides the job runner used by add's remaining/checker
 	// seeding runs. Nil uses remainingRun (the real runner).
 	SeedRunner func(ctx context.Context, opts runner.Options) (runner.RunResult, error)
+	// ToolConfig, when non-nil, supplies the tier-1 tool lists directly
+	// instead of loading <state dir>/config.toml (scenario tests).
+	ToolConfig map[string][]string
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string
@@ -191,7 +198,11 @@ func Main(cfg Config) int {
 	// itself manages the file (exit 1 on corruption); `__complete`
 	// stays strictly read-only.
 	if cmd != "config" && cmd != "__complete" {
-		cfg.toolConfig = loadToolConfig(cfg)
+		if cfg.ToolConfig != nil {
+			cfg.toolConfig = cfg.ToolConfig
+		} else {
+			cfg.toolConfig = loadToolConfig(cfg)
+		}
 	}
 	switch cmd {
 	case "add":

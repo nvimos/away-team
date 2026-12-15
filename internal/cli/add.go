@@ -248,9 +248,13 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// Step 1: folder exists and contains a Makefile. away is always run
 	// inside the job folder (spec section 1), so the folder is the
 	// process working directory.
-	folder, err := os.Getwd()
-	if err != nil {
-		return fail(fmt.Sprintf("cannot determine the working directory: %v", err), ExitRejected)
+	folder := cfg.WorkDir
+	if folder == "" {
+		var err error
+		folder, err = os.Getwd()
+		if err != nil {
+			return fail(fmt.Sprintf("cannot determine the working directory: %v", err), ExitRejected)
+		}
 	}
 	if nfolder, err := pathutil.Normalize(folder); err == nil {
 		folder = nfolder

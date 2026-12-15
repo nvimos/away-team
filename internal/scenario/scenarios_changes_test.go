@@ -14,7 +14,9 @@ import (
 // TASK-360 scenario 4: re-add with new vars / checker between ticks, and
 // the next run uses them.
 func TestScenarioReAddBetweenTicks(t *testing.T) {
+	t.Parallel()
 	t.Run("new vars make a new job that runs with them", func(t *testing.T) {
+		t.Parallel()
 		s := New(t)
 		s.AddMakeTarget("build")
 		var seen []string
@@ -38,6 +40,7 @@ func TestScenarioReAddBetweenTicks(t *testing.T) {
 	})
 
 	t.Run("new checker applies on the next tick", func(t *testing.T) {
+		t.Parallel()
 		s := New(t)
 		s.AddMakeTarget("build")
 		s.AddMakeTarget("check")
@@ -62,6 +65,7 @@ func TestScenarioReAddBetweenTicks(t *testing.T) {
 // TASK-360 scenario 5: cancel then resume: no run while cancelled, runs
 // after resume.
 func TestScenarioCancelThenResume(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	id := s.Add("build")
@@ -81,6 +85,7 @@ func TestScenarioCancelThenResume(t *testing.T) {
 
 // TASK-360 scenario 6: remove between ticks: never runs again, logs kept.
 func TestScenarioRemoveBetweenTicks(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	s.Script("build", Step{Lines: []string{"first run, no status line"}, Exit: 0})

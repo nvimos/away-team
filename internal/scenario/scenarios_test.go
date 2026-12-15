@@ -8,6 +8,7 @@ import (
 
 // TASK-359 scenario 1: progress to done (52 -> 51 -> 0).
 func TestScenarioProgressToDone(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	s.Script("build",
@@ -28,6 +29,7 @@ func TestScenarioProgressToDone(t *testing.T) {
 
 // TASK-359 scenario 2: stall after three identical outputs.
 func TestScenarioStallIdenticalOutput(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	same := Step{Lines: []string{"still at 5", "remaining work = yes [count=5]"}, Exit: 0}
@@ -44,6 +46,7 @@ func TestScenarioStallIdenticalOutput(t *testing.T) {
 // TASK-359 scenario 3: checker fallback (main target silent, checker
 // answers).
 func TestScenarioCheckerFallback(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	s.AddMakeTarget("check")
@@ -61,6 +64,7 @@ func TestScenarioCheckerFallback(t *testing.T) {
 // TASK-359 scenario 3: when neither the main target nor the checker
 // prints a status line, the job stays scheduled (active) with no count.
 func TestScenarioCheckerFallbackNeitherAnswers(t *testing.T) {
+	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	s.AddMakeTarget("check")

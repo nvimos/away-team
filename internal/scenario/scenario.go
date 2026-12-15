@@ -167,6 +167,14 @@ type Sim struct {
 	mu      sync.Mutex
 	runs    map[string]int    // job target -> invocations
 	scripts map[string][]Step // job target -> scripted fake make calls
+	calls   []Call            // fake make run calls in order
+}
+
+// Call is one recorded fake make run: the target invoked and the job's
+// vars (a copy, safe to read after the run).
+type Call struct {
+	Target string
+	Vars   map[string]string
 }
 
 // Step is one scripted fake make invocation for a target: the output
@@ -217,15 +225,13 @@ func New(t testing.TB) *Sim {
 			t.Fatalf("scenario: mkdir %s: %v", d, err)
 		}
 	}
-	// Dummy make file: toolpaths only checks it exists; the fake
-	// MakeRunner and tick Runner never execute it.
-	s.makePath = filepath.Join(root, "fake-make.exe")
-	if err := os.WriteFile(s.makePath, []byte("not executed"), 0o644); err != nil {
-		t.Fatalf("scenario: dummy make: %v", err)
-	}
-	cfg := fmt.Sprintf("schema_version = 1\n\n[tools]\nmake = [%q]\n", filepath.ToSlash(s.makePath))
-	if err := os.WriteFile(filepath.Join(s.State, "config.toml"), []byte(cfg), 0o644); err != nil {
-		t.Fatalf("scenario: config.toml: %v", err)
+	// The fake make path only needs to exist for toolpaths lookups; the
+	// fake MakeRunner and tick Runner never execute it. The test binary
+	// itself is an existing file, so no dummy file is created.
+	if exe, err := os.Executable(); err == nil {
+		s.makePath = exe
+	} else {
+		t.Fatalf("scenario: executable path: %v", err)
 	}
 	s.AddMakeTarget("all")
 	s.SetRunner(func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
@@ -263,21 +269,37 @@ func (s *Sim) Runs(target string) int {
 	return s.runs[target]
 }
 
+// Calls returns the fake make run calls recorded so far, in order.
+func (s *Sim) Calls() []Call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Call(nil), s.calls...)
+}
+
+// ExpectCalls fails unless the recorded run calls match targets (in
+// order); extra args are ignored.
+func (s *Sim) ExpectCalls(targets ...string) []Call {
+	s.T.Helper()
+	calls := s.Calls()
+	if len(calls) != len(targets) {
+		s.T.Fatalf("scenario: run calls = %v, want targets %v", calls, targets)
+	}
+	for i, want := range targets {
+		if calls[i].Target != want {
+			s.T.Fatalf("scenario: call %d target = %q, want %q", i, calls[i].Target, want)
+		}
+	}
+	return calls
+}
+
 // MakeRunner returns the admission fake make runner for cli.Config.
 func (s *Sim) MakeRunner() *fakeMakeRunner { return &fakeMakeRunner{s: s} }
 
 // CLI runs one CLI invocation in-process with the scenario's state dir
-// and working directory (the job folder). It restores the process cwd.
+// and job folder (as WorkDir, so no process chdir is needed and
+// scenarios can run in parallel).
 func (s *Sim) CLI(args ...string) (int, string, string) {
 	s.T.Helper()
-	old, err := os.Getwd()
-	if err != nil {
-		s.T.Fatalf("scenario: getwd: %v", err)
-	}
-	if err := os.Chdir(s.Folder); err != nil {
-		s.T.Fatalf("scenario: chdir: %v", err)
-	}
-	defer func() { _ = os.Chdir(old) }()
 	var out, errw bytes.Buffer
 	sched := s.Scheduler
 	if sched == nil {
@@ -285,6 +307,7 @@ func (s *Sim) CLI(args ...string) (int, string, string) {
 	}
 	cfg := cli.Config{
 		StateDir:   s.State,
+		WorkDir:    s.Folder,
 		Stdout:     &out,
 		Stderr:     &errw,
 		Args:       args,
@@ -293,6 +316,7 @@ func (s *Sim) CLI(args ...string) (int, string, string) {
 		Version:    s.Version,
 		MakeRunner: s.MakeRunner(),
 		SeedRunner: s.seedRun,
+		ToolConfig: map[string][]string{"make": {s.makePath}},
 		Alive:      func(int, int64) bool { return false },
 	}
 	code := cli.Main(cfg)
@@ -354,8 +378,13 @@ func (s *Sim) Tick() {
 var statusLineRe = regexp.MustCompile(`(?i)^\s*remaining work\s*=\s*(yes|no)\s*(?:,?\s*\[?\s*count\s*=\s*(\d+)\s*\]?)?\s*$`)
 
 func (s *Sim) tickRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
+	vars := make(map[string]string, len(j.Vars))
+	for k, v := range j.Vars {
+		vars[k] = v
+	}
 	s.mu.Lock()
 	s.runs[j.Target]++
+	s.calls = append(s.calls, Call{Target: j.Target, Vars: vars})
 	steps, scripted := s.scripts[j.Target]
 	if scripted {
 		if len(steps) == 0 {
