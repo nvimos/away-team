@@ -325,6 +325,39 @@ counted as activity. The 8 s run covered ~26 watchdog ticks with no
 (no physical input available to the away job) and the 5-minute live grace
 window (pinned by unit tests `TestTrackerShouldStop*`). Temp files removed.
 
+## Q7 hook callback latency (TASK-362, 2026-12-16)
+
+Probe: `tool/probe/hooks/cmd/latency` (built from `tool/probe/hooks`),
+run by an away job on the interactive desktop. It installs a low-level
+keyboard hook, injects `A` key down/up with `keybd_event` for 2 s per
+mode and records callback work before `CallNextHookEx` with
+QueryPerformanceCounter. "before" formats a timestamp and flushes a log
+line inside the callback (the old probe style); "after" mirrors the
+production callback (atomic timestamp + injected-bit test only).
+`CallNextHookEx` itself is outside the sample: downstream third-party
+hooks dominate whole-chain time, but away always calls it.
+
+Command:
+
+```
+go build -o "$env:TEMP\away-probe-latency.exe" ./tool/probe/hooks/cmd/latency
+& "$env:TEMP\away-probe-latency.exe" -duration 2s
+```
+
+Raw output:
+
+```
+mode=before samples=952 p50_us=29.3 p99_us=128.1 max_us=1870.6 p99_under_1ms=true
+mode=after samples=950 p50_us=0.5 p99_us=1.1 max_us=63.2 p99_under_1ms=true
+```
+
+Result: PASS. The after callback p99 is 1.1 us (target under 1 ms); the
+before logging callback is ~100x slower at p99 (128 us) and had a
+1.87 ms tail spike. Unit test `TestHookCallbacksAllocateZero` pins zero
+allocations per callback; the hook thread only pumps messages, with the
+watchdog on its own goroutine and logging on a queued logger goroutine.
+Temp probe exe removed after the run.
+
 ## Q6 - Activity grace (spec section 12 item 6)
 
 **Question:** with real hardware input, under 5 minutes of input followed by

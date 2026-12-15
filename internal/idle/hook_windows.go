@@ -41,6 +41,10 @@ var (
 	procHookPostThreadMessageW  = hookUser32.NewProc("PostThreadMessageW")
 
 	procHookGetCurrentThreadId = hookKernel32.NewProc("GetCurrentThreadId")
+
+	// callNextHookExAddr is resolved once so the hook callbacks can call it
+	// with the fixed-argument Syscall6 path (no variadic slice allocation).
+	callNextHookExAddr = procHookCallNextHookEx.Addr()
 )
 
 type hookPoint struct {
@@ -73,13 +77,22 @@ type hookMsg struct {
 	Pt      hookPoint
 }
 
-// Hook state (guarded by hooksMu where noted; lastRealInputNanos is
-// atomic for lock-free reads from LastRealInput).
+// hookLogEvent is a queued log record. Logging happens on a dedicated
+// goroutine so the hook thread never touches a lock or the disk.
+type hookLogEvent struct {
+	event string
+	kv    []job.KV
+}
+
+// Hook state. Handles and flags are atomic so the hook thread, watchdog and
+// readers never take a lock on the input path; hooksMu only guards session
+// ownership in StartHook/stop.
 var (
 	hooksMu         sync.Mutex
-	kbHookHandle    uintptr
-	mouseHookHandle uintptr
-	hooksInstalled  bool
+	hookSession     *hookRun
+	kbHookHandle    atomic.Uintptr
+	mouseHookHandle atomic.Uintptr
+	hooksInstalled  atomic.Bool
 
 	lastRealInputNanos int64 // atomic; 0 = none recorded yet
 	lastCallbackNanos  int64 // atomic; last hook callback time
@@ -97,10 +110,22 @@ func StartHook() (job.IdleSource, func()) {
 		hooksMu.Unlock()
 		return hookSource{}, func() {}
 	}
-	s := &hookRun{tidCh: make(chan uintptr, 1), exited: make(chan struct{})}
+	s := &hookRun{
+		tidCh:   make(chan uintptr, 1),
+		exited:  make(chan struct{}),
+		logCh:   make(chan hookLogEvent, 16),
+		logDone: make(chan struct{}),
+	}
 	hookSession = s
 	hooksMu.Unlock()
+	// Seed with GetLastInputInfo on the caller's thread so a freshly
+	// started source does not report "no input ever" before the first
+	// hook event; this also keeps the syscall off the hook thread.
 	atomic.StoreInt64(&lastRealInputNanos, 0)
+	if seed := (windowsSource{}).LastRealInput(); !seed.IsZero() {
+		atomic.StoreInt64(&lastRealInputNanos, seed.UnixNano())
+	}
+	go s.logLoop()
 	go runHookThread(s)
 	tid := <-s.tidCh // 0 when install failed (thread already exiting)
 	var once sync.Once
@@ -117,6 +142,12 @@ func StartHook() (job.IdleSource, func()) {
 			case <-time.After(hookStopTimeout):
 				hookLog("hook_stop_timeout",
 					job.KV{Key: "reason", Value: "hook thread did not exit"})
+			}
+			select {
+			case <-s.logDone:
+			case <-time.After(hookStopTimeout):
+				hookLog("hook_stop_timeout",
+					job.KV{Key: "reason", Value: "hook logger did not exit"})
 			}
 			hooksMu.Lock()
 			if hookSession == s {
@@ -136,16 +167,35 @@ var installHooksFn = func() (kb, mouse uintptr) {
 }
 
 type hookRun struct {
-	tidCh  chan uintptr
-	exited chan struct{}
+	tidCh   chan uintptr
+	exited  chan struct{}
+	logCh   chan hookLogEvent
+	logDone chan struct{}
 }
 
-var hookSession *hookRun
+// logLoop drains queued hook log events on its own goroutine (off the hook
+// thread). It exits when the hook thread closes logCh.
+func (s *hookRun) logLoop() {
+	defer close(s.logDone)
+	for ev := range s.logCh {
+		hookLog(ev.event, ev.kv...)
+	}
+}
+
+// queueLog records a hook event without blocking the hook thread: logging
+// is best-effort and must never delay input.
+func (s *hookRun) queueLog(event string, kv ...job.KV) {
+	select {
+	case s.logCh <- hookLogEvent{event: event, kv: kv}:
+	default:
+	}
+}
 
 func runHookThread(s *hookRun) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(s.exited)
+	defer close(s.logCh)
 	sentTid := false
 	defer func() {
 		if !sentTid {
@@ -155,23 +205,16 @@ func runHookThread(s *hookRun) {
 
 	kb, mouse := installHooksFn()
 
-	hooksMu.Lock()
-	kbHookHandle = kb
-	mouseHookHandle = mouse
-	hooksInstalled = (kb != 0 || mouse != 0)
-	hooksMu.Unlock()
+	kbHookHandle.Store(kb)
+	mouseHookHandle.Store(mouse)
+	hooksInstalled.Store(kb != 0 || mouse != 0)
 
 	if kb == 0 && mouse == 0 {
-		hookLog("hook_install_failed",
+		s.queueLog("hook_install_failed",
 			job.KV{Key: "reason", Value: "SetWindowsHookExW returned 0 for both hooks"})
 		return
 	}
-	// Seed with the GetLastInputInfo value so a freshly started source
-	// does not report "no input ever" before the first hook event.
-	if seed := (windowsSource{}).LastRealInput(); !seed.IsZero() {
-		atomic.StoreInt64(&lastRealInputNanos, seed.UnixNano())
-	}
-	hookLog("hook_installed",
+	s.queueLog("hook_installed",
 		job.KV{Key: "keyboard", Value: boolStr(kb != 0)},
 		job.KV{Key: "mouse", Value: boolStr(mouse != 0)})
 
@@ -184,20 +227,12 @@ func runHookThread(s *hookRun) {
 	sentTid = true
 
 	done := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(HookWatchdogInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				_, _, _ = procHookPostThreadMessageW.Call(tid, wmHookWatchdog, 0, 0)
-			case <-done:
-				return
-			}
-		}
-	}()
+	go s.watchdog(tid, done)
 	defer close(done)
 
+	// The hook thread only pumps messages. All Windows callback delivery
+	// needs is a GetMessage loop; logging happens in logLoop and the
+	// watchdog runs in its own goroutine.
 	var m hookMsg
 	for {
 		r, _, _ := procHookGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
@@ -208,7 +243,7 @@ func runHookThread(s *hookRun) {
 			break
 		}
 		if m.Message == wmHookWatchdog {
-			reinstallHooksIfNeeded()
+			reinstallHooksIfNeeded(s)
 			continue
 		}
 		procHookTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
@@ -216,24 +251,35 @@ func runHookThread(s *hookRun) {
 	}
 
 	// Cleanup on exit.
-	hooksMu.Lock()
-	if kbHookHandle != 0 {
-		procHookUnhookWindowsHookEx.Call(kbHookHandle)
-		kbHookHandle = 0
+	if h := kbHookHandle.Swap(0); h != 0 {
+		procHookUnhookWindowsHookEx.Call(h)
 	}
-	if mouseHookHandle != 0 {
-		procHookUnhookWindowsHookEx.Call(mouseHookHandle)
-		mouseHookHandle = 0
+	if h := mouseHookHandle.Swap(0); h != 0 {
+		procHookUnhookWindowsHookEx.Call(h)
 	}
-	hooksInstalled = false
-	hooksMu.Unlock()
+	hooksInstalled.Store(false)
 }
 
-func reinstallHooksIfNeeded() {
-	hooksMu.Lock()
-	needKb := kbHookHandle == 0
-	needMouse := mouseHookHandle == 0
-	hooksMu.Unlock()
+// watchdog runs off the hook thread; it checks the atomic handles and
+// only wakes the hook thread when a reinstall is actually needed.
+func (s *hookRun) watchdog(tid uintptr, done <-chan struct{}) {
+	ticker := time.NewTicker(HookWatchdogInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if hookReinstallNeeded(kbHookHandle.Load(), mouseHookHandle.Load()) {
+				_, _, _ = procHookPostThreadMessageW.Call(tid, wmHookWatchdog, 0, 0)
+			}
+		case <-done:
+			return
+		}
+	}
+}
+
+func reinstallHooksIfNeeded(s *hookRun) {
+	needKb := kbHookHandle.Load() == 0
+	needMouse := mouseHookHandle.Load() == 0
 
 	if !needKb && !needMouse {
 		// Neither handle is missing: nothing to reinstall. (Silent
@@ -244,51 +290,54 @@ func reinstallHooksIfNeeded() {
 
 	if needKb {
 		newKb, _, _ := procHookSetWindowsHookExW.Call(whKeyboardLLHook, syscall.NewCallback(keyboardHookProc), 0, 0)
-		hooksMu.Lock()
-		kbHookHandle = newKb
+		kbHookHandle.Store(newKb)
 		if newKb != 0 {
-			hooksInstalled = true
-			hookLog("hook_reinstalled", job.KV{Key: "kind", Value: "keyboard"})
+			hooksInstalled.Store(true)
+			s.queueLog("hook_reinstalled", job.KV{Key: "kind", Value: "keyboard"})
 		} else {
-			hookLog("hook_reinstall_failed", job.KV{Key: "kind", Value: "keyboard"})
+			s.queueLog("hook_reinstall_failed", job.KV{Key: "kind", Value: "keyboard"})
 		}
-		hooksMu.Unlock()
 	}
 	if needMouse {
 		newMouse, _, _ := procHookSetWindowsHookExW.Call(whMouseLLHook, syscall.NewCallback(mouseHookProc), 0, 0)
-		hooksMu.Lock()
-		mouseHookHandle = newMouse
+		mouseHookHandle.Store(newMouse)
 		if newMouse != 0 {
-			hooksInstalled = true
-			hookLog("hook_reinstalled", job.KV{Key: "kind", Value: "mouse"})
+			hooksInstalled.Store(true)
+			s.queueLog("hook_reinstalled", job.KV{Key: "kind", Value: "mouse"})
 		} else {
-			hookLog("hook_reinstall_failed", job.KV{Key: "kind", Value: "mouse"})
+			s.queueLog("hook_reinstall_failed", job.KV{Key: "kind", Value: "mouse"})
 		}
-		hooksMu.Unlock()
 	}
 }
 
+// keyboardHookProc is the low-level keyboard callback. It must stay
+// allocation- and lock-free: one timestamp, the injected bit test, one
+// atomic store and CallNextHookEx. No logging or Go locks belong here.
 func keyboardHookProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
-	atomic.StoreInt64(&lastCallbackNanos, time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	atomic.StoreInt64(&lastCallbackNanos, now)
 	if nCode >= 0 {
 		kb := (*hookKbStruct)(lParam)
 		if !KeyInjected(kb.Flags) {
-			atomic.StoreInt64(&lastRealInputNanos, time.Now().UnixNano())
+			atomic.StoreInt64(&lastRealInputNanos, now)
 		}
 	}
-	r, _, _ := procHookCallNextHookEx.Call(0, uintptr(nCode), wParam, uintptr(lParam))
+	r, _, _ := syscall.Syscall6(callNextHookExAddr, 4, 0, uintptr(nCode), wParam, uintptr(lParam), 0, 0)
 	return r
 }
 
+// mouseHookProc is the low-level mouse callback; same lock-free contract
+// as keyboardHookProc.
 func mouseHookProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
-	atomic.StoreInt64(&lastCallbackNanos, time.Now().UnixNano())
+	now := time.Now().UnixNano()
+	atomic.StoreInt64(&lastCallbackNanos, now)
 	if nCode >= 0 {
 		ms := (*hookMsStruct)(lParam)
 		if !MouseInjected(ms.Flags) {
-			atomic.StoreInt64(&lastRealInputNanos, time.Now().UnixNano())
+			atomic.StoreInt64(&lastRealInputNanos, now)
 		}
 	}
-	r, _, _ := procHookCallNextHookEx.Call(0, uintptr(nCode), wParam, uintptr(lParam))
+	r, _, _ := syscall.Syscall6(callNextHookExAddr, 4, 0, uintptr(nCode), wParam, uintptr(lParam), 0, 0)
 	return r
 }
 
@@ -298,11 +347,7 @@ func mouseHookProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
 type hookSource struct{}
 
 func (hookSource) LastRealInput() time.Time {
-	hooksMu.Lock()
-	installed := hooksInstalled
-	hooksMu.Unlock()
-
-	if installed {
+	if hooksInstalled.Load() {
 		if ns := atomic.LoadInt64(&lastRealInputNanos); ns != 0 {
 			return time.Unix(0, ns)
 		}

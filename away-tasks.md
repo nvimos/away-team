@@ -503,8 +503,13 @@ deletes or rewrites other boxes.
 - [ ] away scenario sim: --ui fairness and gates mid-tick (ac: 0/3). TASK-361 (backlog: To Do).
   Done when: backlog TASK-361 is Done, tested and committed.
 
-- [ ] away idle: fast hook callback (openspec away-hook-callback-fast) (ac: 0/2). TASK-362 (backlog: To Do).
+- [x] away idle: fast hook callback (openspec away-hook-callback-fast) (ac: 2/2). TASK-362 (backlog: Done).
   Done when: backlog TASK-362 is Done, tested and committed.
+  Done: hook callbacks verified zero-allocation (TestHookCallbacksAllocateZero);
+  hook thread only pumps messages, watchdog on its own goroutine and logging
+  via a queued logger goroutine; latency probe tool/probe/hooks/cmd/latency
+  measures p50/p99, live run after p99 1.1 us (<1 ms), recorded in
+  tool/probe/CHECKLISTS.md Q7.
 
 - [x] make away-refresh: resync away-tasks.md from proposals (openspec away-tasks-refresh) (ac: 2/2). TASK-363 (backlog: Done).
   Done when: backlog TASK-363 is Done, tested and committed.

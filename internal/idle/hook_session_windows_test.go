@@ -2,7 +2,10 @@
 
 package idle
 
-import "testing"
+import (
+	"testing"
+	"unsafe"
+)
 
 func TestStartHookInstallFailureGivesNoopStop(t *testing.T) {
 	old := installHooksFn
@@ -16,6 +19,27 @@ func TestStartHookInstallFailureGivesNoopStop(t *testing.T) {
 	hooksMu.Unlock()
 	if live {
 		t.Fatal("session must be cleared after a failed install and stop")
+	}
+}
+
+// TASK-362: the hook callbacks must not allocate or take locks on the input
+// path (Windows times out slow low-level hooks and silently removes them).
+func TestHookCallbacksAllocateZero(t *testing.T) {
+	kb := hookKbStruct{}
+	ms := hookMsStruct{}
+	kbp := unsafe.Pointer(&kb)
+	msp := unsafe.Pointer(&ms)
+	kbAllocs := testing.AllocsPerRun(100, func() {
+		keyboardHookProc(-1, 0, kbp)
+	})
+	if kbAllocs != 0 {
+		t.Fatalf("keyboard callback allocates %.1f objects per call, want 0", kbAllocs)
+	}
+	mouseAllocs := testing.AllocsPerRun(100, func() {
+		mouseHookProc(-1, 0, msp)
+	})
+	if mouseAllocs != 0 {
+		t.Fatalf("mouse callback allocates %.1f objects per call, want 0", mouseAllocs)
 	}
 }
 
