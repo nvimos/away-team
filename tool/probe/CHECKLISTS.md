@@ -4,7 +4,7 @@
 > and activity-grace probe checks (spec section 12 items 1-3 and 6) now have
 > buildable probe code under `tool/probe/hooks/` (legacy path name). Live checks
 > are run by the Project Director or by an away job through `make
-> test-interactive` (Project Director, 2026-12-15).
+> research-probe` (Project Director, 2026-12-15).
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
@@ -26,7 +26,7 @@ input-hook work, gated on these probe results.
 Rules for whoever runs a check:
 
 - Project Director present, work saved, machine on AC, no away job running.
-- Away job: run through `make test-interactive`; record partial results when
+- Away job: run through `make research-probe`; record partial results when
   real hardware input is required and note what was skipped.
 - One section at a time. Stop at the first failure and record what was seen.
 - Record exact wall-clock times, the exact command lines, and raw tool output.
@@ -119,7 +119,7 @@ bit are treated as real user input.
 unit-tested on every OS) and `tool/probe/hooks/` (Windows-only
 `WH_KEYBOARD_LL` logger, `cmd/hooks`).
 
-**Interactive runner:** `make test-interactive` (Q3 portion) builds the
+**Interactive runner:** `make research-probe` (Q3 portion) builds the
 logger, detects AutoHotkey (PATH/known locations), runs all six send modes
 (`SendInput`, `SendEvent`, `SendPlay`, `Send`, `SendRaw`, `SendText`) one key
 per mode, prompts for a real hardware key reference, parses the log, and
@@ -128,7 +128,7 @@ prints `injected`/`flags` per mode. Temp output stays under `%TEMP%`.
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Run `make test-interactive` (it builds the logger and detects AutoHotkey).
+2. Run `make research-probe` (it builds the logger and detects AutoHotkey).
    Manual fallback:
    ```powershell
    go build -o "$env:TEMP\away-probe-hooks.exe" ./tool/probe/hooks/cmd/hooks
@@ -183,14 +183,14 @@ prints `injected`/`flags` per mode. Temp output stays under `%TEMP%`.
 
 **Code built (not run):** same as Q3.
 
-**Interactive runner:** `make test-interactive` (Q4 portion) runs `Click`,
+**Interactive runner:** `make research-probe` (Q4 portion) runs `Click`,
 `Click "Right"` and `Send "{Click}"`, prompts for a real click, parses
 `WM_*BUTTONDOWN` lines, and prints `injected`/`flags`.
 
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Run `make test-interactive` (Q4 portion).
+2. Run `make research-probe` (Q4 portion).
 3. AHK click scripts (the runner uses these):
    ```ahk
    Click
@@ -231,7 +231,7 @@ low-level hook is installed, versus uninstalled?
 
 **Code built (not run):** same as Q3.
 
-**Interactive runner:** `make test-interactive` (Q5 portion) runs the sequence
+**Interactive runner:** `make research-probe` (Q5 portion) runs the sequence
 `SendInput "abc123{Enter}"` twice — baseline (no hook) and installed (hook) —
 captures the target (Notepad) text via UI Automation for both, parses the
 installed hook log's `WM_KEYDOWN` vk order, and reports pass/fail with
@@ -240,7 +240,7 @@ differences automatically.
 ### Preconditions and setup
 
 1. Project Director at the machine; save work; no away job running.
-2. Run `make test-interactive` (Q5 portion).
+2. Run `make research-probe` (Q5 portion).
 3. An AHK script sending a known sequence, e.g.
    ```ahk
    SendInput abc123{Enter}

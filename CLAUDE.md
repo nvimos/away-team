@@ -17,7 +17,7 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 ## Terminology (Project Director, 2026-12-14)
 
 - Use "probe" (input-hook probe / input device probe), not "spike".
-- `make test-interactive` is an interactive test runner, not a "harness".
+- `make research-probe` is an interactive test runner, not a "harness".
 - Project files/specs use the renamed paths: `tool/probe/` (legacy `tool/spike`
   removed), `research.gui-subsystem-haiku.md`, `help-layout.md`.
 
@@ -283,7 +283,7 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   commit and change it in another.
 - Temp location: `GOTMPDIR` wins over `TMPDIR`; set your own temp dir when
   running `go test` directly and delete it afterwards, including after a kill.
-- Interactive runs (Project Director, 2026-12-15): `make test-interactive` and
+- Interactive runs (Project Director, 2026-12-15): `make research-probe` and
   live checks are run by the Project Director or by an away job, through any
   away-scheduled target (`away-resume`, `cook`, `continue`; the name is
   arbitrary). An away job runs them itself, records results and ticks the box;
