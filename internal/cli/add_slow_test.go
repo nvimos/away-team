@@ -39,7 +39,7 @@ func TestAddRejectsMissingTarget(t *testing.T) {
 	st := admitFixture(t)
 	writeMakefile(t)
 	setFakeEnv(t, "FAKE_EXIT", "2") // make -pn exits 2: no rule
-	code, _, errw := runMain(Config{StateDir: st.Dir}, "all")
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "add", "all")
 	if code != ExitRejected {
 		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitRejected, errw.String())
 	}

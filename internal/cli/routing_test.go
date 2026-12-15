@@ -109,60 +109,33 @@ func TestParseAddArgs(t *testing.T) {
 	}
 }
 
-// TestBareTargetIsAdd checks the section 3 rule: a first argument that is
-// not a subcommand is treated as `away add` (observable through the usage
-// path: a nonexistent target yields the rejection, not the subcommand set).
-func TestBareTargetIsAdd(t *testing.T) {
+// TestNoImplicitAdd (Project Director, 2026-12-15): a first argument that
+// is not a subcommand is a usage error, never an add; `away make <x>` and
+// `away gmake <x>` are no longer stripped.
+func TestNoImplicitAdd(t *testing.T) {
 	t.Parallel()
-	cfg := Config{Args: []string{"nosuchtarget"}, StateDir: t.TempDir()}
-	var out, errw bytes.Buffer
-	cfg.Stdout, cfg.Stderr = &out, &errw
-	// Without a Makefile in the cwd, admission must reject with the folder
-	// reason — proving the args reached the add path.
-	if got := Main(cfg); got != ExitRejected {
-		t.Fatalf("exit = %d, want %d", got, ExitRejected)
-	}
-	if !strings.Contains(errw.String(), "rejected:") {
-		t.Fatalf("stderr = %q, want an add rejection", errw.String())
+	for _, argv := range [][]string{{"nosuchtarget"}, {"make", "list"}, {"gmake"}} {
+		code, _, errw := runMainArgs(t, argv)
+		if code != ExitUsage || !strings.Contains(errw, "unknown command") {
+			t.Errorf("%v: exit %d, stderr %q; want an unknown-command usage error", argv, code, errw)
+		}
 	}
 }
 
-// TestMakePrefixStripped (owner request, 2026-12-13): `away make <target>`
-// and `away gmake <target>` drop the leading make program name and route
-// the rest as if typed directly. Observable via the add rejection path:
-// without the strip, "make" itself would be taken as the target name.
-func TestMakePrefixStripped(t *testing.T) {
+// TestBareIsInfo (Project Director, 2026-12-15): bare `away` prints the
+// info overview.
+func TestBareIsInfo(t *testing.T) {
 	t.Parallel()
-	for _, prefix := range []string{"make", "gmake"} {
-		// Version line passes through the strip.
-		cfg := Config{Args: []string{prefix, "-V"}, StateDir: t.TempDir()}
-		var out, errw bytes.Buffer
-		cfg.Stdout, cfg.Stderr = &out, &errw
-		if got := Main(cfg); got != ExitOK || !strings.Contains(out.String(), "away") {
-			t.Fatalf("%s -V: exit %d, stdout %q; want the version line", prefix, got, out.String())
-		}
-		// The strip reaches subcommand routing: `away make list` is the
-		// list command, not an add of a target named "list".
-		cfg = Config{Args: []string{prefix, "list"}, StateDir: t.TempDir(), Scheduler: stubScheduler{}}
-		out, errw = bytes.Buffer{}, bytes.Buffer{}
-		cfg.Stdout, cfg.Stderr = &out, &errw
-		if got := Main(cfg); got != ExitOK {
-			t.Fatalf("%s list: exit %d, want %d (stderr: %s)", prefix, got, ExitOK, errw.String())
-		}
-		if out.String() == "" {
-			t.Fatalf("%s list: empty stdout, want list output", prefix)
-		}
-		// Bare `away make` falls through to the bare invocation (brief
-		// help here, since the temp cwd has no Makefile).
-		cfg = Config{Args: []string{prefix}, StateDir: t.TempDir()}
-		out, errw = bytes.Buffer{}, bytes.Buffer{}
-		cfg.Stdout, cfg.Stderr = &out, &errw
-		if got := Main(cfg); got != ExitOK {
-			t.Fatalf("%s alone: exit %d, want %d (stderr: %s)", prefix, got, ExitOK, errw.String())
-		}
+	code, out, errw := runMainArgs(t, nil)
+	if code != ExitOK || !strings.Contains(out, "runs per job:") || !strings.Contains(out, "runner:") {
+		t.Fatalf("bare away: exit %d, stdout %q, stderr %q; want the info overview", code, out, errw)
 	}
-	// `away add make foo` must keep "make" as a positional: the subcommand
-	// form is untouched by the strip.
+}
+
+// TestAddKeepsMakeAsTarget: `away add make X=1` keeps "make" as a
+// positional of add.
+func TestAddKeepsMakeAsTarget(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Args: []string{"add", "make", "X=1"}, StateDir: t.TempDir()}
 	var out, errw bytes.Buffer
 	cfg.Stdout, cfg.Stderr = &out, &errw
@@ -171,7 +144,7 @@ func TestMakePrefixStripped(t *testing.T) {
 	}
 	// (The folder check rejects first in this Makefile-less package dir,
 	// so only the exit code is observable here; the point is that the
-	// subcommand form routes to add, untouched by the strip.)
+	// subcommand form routes to add.)
 }
 
 // TestPerCommandHelp (owner request, 2026-12-13): --help on any

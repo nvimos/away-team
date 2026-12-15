@@ -41,7 +41,7 @@ type helpSection struct {
 const helpIntro = `away — run make targets while the machine is idle
 
 Usage:
-  away <target> [VAR=value ...]   same as: away add <target> [VAR=value ...]
+  away                            overview (same as: away info)
   away <subcommand> [flags and arguments]
 `
 
