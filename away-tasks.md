@@ -328,11 +328,23 @@ deletes or rewrites other boxes.
   rewritten, tests added; go build ok, tests/vet not run per pause. Follow-up:
   mirror §152 wording into nvimos-meta proposal; help.go mention optional.
 
-- [ ] One GUI-subsystem `away.exe`: fold `away-tick-hidden.exe` back in; build away as
+- [x] One GUI-subsystem `away.exe`: fold `away-tick-hidden.exe` back in; build away as
       `-H=windowsgui`, attach console/std handles for CLI use, stay windowless for
       tick-all; test extensively. TASK-342.
   Done when: single away.exe hides scheduled tick and all CLI stdin/stdout/stderr,
       pipes/redirects, prompts, Ctrl-C, tests work; launcher removed; spec/tests updated.
+  Done (merge 94d6035, PR-one-gui-bin-tick, c6151ae): one GUI-subsystem away.exe
+  (-H=windowsgui); EnsureStdio attaches parent console only for missing/unknown
+  handles, reopens CONIN$/CONOUT$ only missing, skips tick-all, preserves pipes/files/
+  NUL; Ctrl-C handler reinstalled; runner hides make/children windows when GUI exe
+  has no console; scheduled action direct away.exe tick-all; cmd/away-tick-hidden
+  removed; legacy launcher action recognized in status; spec §3/§8 updated.
+  Extensive probes/tests: go vet pass; go test ./... -timeout 120s pass; slow-tag
+  build has pre-existing broken slow files; new GUI stdio slow test passes; real
+  ConPTY cmd/pwsh/redirect/pipe/NUL/stdin/Ctrl-C/background/tick-all probes pass.
+  Open: PowerShell direct GUI invocation leaves $LASTEXITCODE empty (pipeline sets 0);
+  pre-existing slow-tag build failures; non-Windows internal/runner compile failure;
+  make test 15s cli timeout under concurrent load. PD runs install+enable.
 
 - [x] Redo hidden scheduled tick without VBScript: use PowerShell hidden launch or
       direct Go/Win32 syscalls (`CreateProcess` CREATE_NO_WINDOW / GUI-subsystem
