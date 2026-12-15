@@ -23,6 +23,25 @@ func TestFooterExit(t *testing.T) {
 	}
 }
 
+// formatRunRows pads id/stamp/dir and right-aligns value over all rows.
+func TestFormatRunRowsAligned(t *testing.T) {
+	t.Parallel()
+	rows := []runRow{
+		{id: "121746", stamp: "2026-12-15-0110", value: "0", base: "moo", target: "away-pic"},
+		{id: "4b", stamp: "2026-12-15-0833", value: "12", base: "nvimos-away-team", target: "away-resume"},
+	}
+	got := formatRunRows(colorNone, rows)
+	want := []string{
+		"121746  2026-12-15-0110   0  moo               away-pic",
+		"4b      2026-12-15-0833  12  nvimos-away-team  away-resume",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d:\n got %q\nwant %q", i, got[i], want[i])
+		}
+	}
+}
+
 // printRuns orders oldest first across jobs and prints "-" for removed jobs.
 func TestPrintRunsOrderAndRemoved(t *testing.T) {
 	t.Parallel()

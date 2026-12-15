@@ -955,17 +955,15 @@ func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[s
 	if len(groups) == 0 {
 		fmt.Fprintln(out, "no run logs found")
 	} else {
-		var lines []string
+		var rows []runRow
 		for _, g := range groups {
 			for _, f := range g.Files {
 				m := runMetaFor(g.JobID, f, jobs)
-				dirKey, target := m.dirKey, m.target
-				id := colorizeDir(level, dirKey, g.JobID)
-				base := colorizeDir(level, dirKey, m.base)
-				lines = append(lines, fmt.Sprintf("%s  %s  %d  %s  %s",
-					id, colorizeDir(level, dirKey, logListStamp(f.Name)), f.Size, base, target))
+				rows = append(rows, runRow{id: g.JobID, stamp: logListStamp(f.Name),
+					value: strconv.FormatInt(f.Size, 10), base: m.base, target: m.target, dirKey: m.dirKey})
 			}
 		}
+		lines := formatRunRows(level, rows)
 		if reverse {
 			for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
 				lines[i], lines[j] = lines[j], lines[i]

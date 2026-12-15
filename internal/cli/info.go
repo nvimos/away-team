@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"sort"
-	"strings"
 
 	"away/internal/args"
 	awayconfig "away/internal/config"
@@ -153,7 +152,7 @@ func printInfoRows(out io.Writer, level colorLevel, valueName string, showPath b
 		wTarget = max(wTarget, len(r.target))
 		wVars = max(wVars, len(r.vars))
 	}
-	pad := func(s string, w int) string { return strings.Repeat(" ", w-len(s)) }
+	pad := colPad
 	for i, r := range all {
 		id, stamp, base := r.id, r.stamp, r.base
 		if i > 0 {

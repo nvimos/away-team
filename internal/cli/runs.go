@@ -95,16 +95,51 @@ func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job,
 		return entries[i].jobID < entries[j].jobID
 	})
 	level := listColorLevel(out)
+	rows := make([]runRow, 0, len(entries))
 	for _, e := range entries {
 		m := runMetaFor(e.jobID, e.file, jobs)
-		dirKey, dirBase, target := m.dirKey, m.base, m.target
-		fmt.Fprintf(out, "%s  %s  %s  %s  %s\n",
-			colorizeDir(level, dirKey, e.jobID),
-			colorizeDir(level, dirKey, logListStamp(e.file.Name)),
-			exitOf(e.file),
-			colorizeDir(level, dirKey, dirBase),
-			target)
+		rows = append(rows, runRow{id: e.jobID, stamp: logListStamp(e.file.Name),
+			value: exitOf(e.file), base: m.base, target: m.target, dirKey: m.dirKey})
 	}
+	for _, line := range formatRunRows(level, rows) {
+		fmt.Fprintln(out, line)
+	}
+}
+
+// runRow is one "<id>  <stamp>  <value>  <dir-basename>  <target>" line
+// of `away runs` / `away logs -l`; value is the exit code or byte size.
+type runRow struct {
+	id, stamp, value, base, target, dirKey string
+}
+
+// formatRunRows pads id, stamp and dir to the widest value over all rows
+// and right-aligns value; padding sits outside the colour codes.
+func formatRunRows(level colorLevel, rows []runRow) []string {
+	var wID, wStamp, wValue, wBase int
+	for _, r := range rows {
+		wID = max(wID, len(r.id))
+		wStamp = max(wStamp, len(r.stamp))
+		wValue = max(wValue, len(r.value))
+		wBase = max(wBase, len(r.base))
+	}
+	lines := make([]string, 0, len(rows))
+	for _, r := range rows {
+		lines = append(lines, fmt.Sprintf("%s%s  %s%s  %s%s  %s%s  %s",
+			colorizeDir(level, r.dirKey, r.id), colPad(r.id, wID),
+			colorizeDir(level, r.dirKey, r.stamp), colPad(r.stamp, wStamp),
+			colPad(r.value, wValue), r.value,
+			colorizeDir(level, r.dirKey, r.base), colPad(r.base, wBase),
+			r.target))
+	}
+	return lines
+}
+
+// colPad returns the spaces that widen s to w columns.
+func colPad(s string, w int) string {
+	if len(s) >= w {
+		return ""
+	}
+	return strings.Repeat(" ", w-len(s))
 }
 
 // runExit reads the log's final line and returns the footer's exit
