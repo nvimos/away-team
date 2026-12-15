@@ -66,7 +66,7 @@ var helpSections = []helpSection{
 `,
 		cmds: `  away add <target> [VAR=value ...]     schedule a make target in this folder
                --timeout <N(h|m|s)>   per-run cap (default 45m; 0 = no cap)
-               --ui                   UI job
+               --ui                   UI job; also enables the input hook while it runs
   away resume <id>|.                  make a stopped job active again
   away prune [--older-than <d>]       forget old finished jobs
                --older-than <duration>  age since finished (default 30d)
@@ -78,7 +78,8 @@ var helpSections = []helpSection{
            folder, target and variables are one job: adding it again
            revives it.
     --timeout  time cap of one run, default 45m; 0 = no cap
-    --ui       mark the job as one that needs the desktop
+    --ui       mark the job as one that needs the desktop; also enables the
+               input hook while the job runs
   resume   takes a job in any state back to active
   prune    removes finished jobs, active ones are never touched
     --older-than  age since the job finished, default 30 days

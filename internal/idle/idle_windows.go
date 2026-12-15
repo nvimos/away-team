@@ -10,16 +10,13 @@ import (
 	"away/internal/job"
 )
 
-// Source returns the production job.IdleSource on Windows: the v1.1
-// low-level hook source, which falls back to GetLastInputInfo when hook
-// installation fails.
-func Source() job.IdleSource {
-	ensureHooksStarted()
-	return hookSource{}
-}
+// Source returns the production job.IdleSource on Windows:
+// GetLastInputInfo only. No hook is installed here; StartHook installs
+// the low-level hooks for the duration of one UI run.
+func Source() job.IdleSource { return windowsSource{} }
 
 // sourceMode names the Windows implementation for gate_mode logging.
-func sourceMode() string { return "hook_input" }
+func sourceMode() string { return "last_input_info" }
 
 // windowsSource reports the time of the last real (physical or
 // injected — see the package comment) input event via GetLastInputInfo.

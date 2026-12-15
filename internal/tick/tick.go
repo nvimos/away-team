@@ -68,6 +68,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"away/internal/idle"
@@ -215,8 +216,13 @@ type Options struct {
 	Store  *store.Store
 	Runner RunFunc
 	Idle   job.IdleSource
-	Power  job.PowerChecker
-	Log    job.Logger
+	// StartHook, when set, installs the input hook for one UI job run
+	// and returns the hook-backed idle source for that run's activity
+	// stop plus a stop func (idempotent). Nil: UI runs use Idle. It is
+	// never called for non-UI runs (TASK-353).
+	StartHook func() (job.IdleSource, func())
+	Power     job.PowerChecker
+	Log       job.Logger
 	// Now overrides the clock (tests). Nil means time.Now, stored UTC.
 	Now func() time.Time
 	// Infra tracks consecutive infra errors per job across cycles of
@@ -636,6 +642,23 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// relabels the runner's "cancel" to killed_by=battery|activity —
 	// supervisor-owned (spec section 9), and only when the PARENT
 	// context is still alive (a real shutdown stays "cancel").
+	// UI job (TASK-353): hooks exist only while this run lives; they
+	// are removed on every exit path (normal, kill, cancel, timeout).
+	stopHook := func() {}
+	defer func() { stopHook() }()
+	if j.UI && opts.StartHook != nil && opts.Idle != nil {
+		var hookSrc job.IdleSource
+		var rawStop func()
+		hookSrc, rawStop = opts.StartHook()
+		var once sync.Once
+		stopHook = func() { once.Do(rawStop) }
+		// Keep the loop tracker's activity-run grace state for this run.
+		if tracker != nil {
+			tracker = tracker.WithSource(hookSrc)
+		} else {
+			tracker = idle.NewTracker(hookSrc)
+		}
+	}
 	runCtx, cancelRun, causeCh, monDone := opts.startStopMonitor(ctx, tracker)
 
 	var sink io.Writer
@@ -643,6 +666,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		sink = rl
 	}
 	res, rerr := run(runCtx, j, sink)
+	stopHook() // hooks end with the run, kill paths included
 	if cancelRun != nil {
 		cancelRun()
 	}

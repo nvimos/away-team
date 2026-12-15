@@ -289,7 +289,13 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ### 7.3 Input idle and activity tracking (v1 vs v1.1)
 - **v1 (Core):** Uses `GetLastInputInfo` with a 10-minute idle threshold and 5-minute activity-run grace.
-- **v1.1 (implemented):** The production Windows idle source is a low-level hook source
+- **Default source (TASK-353):** `tick-all` uses `GetLastInputInfo` only. No hook is
+  installed for the idle start gate, non-UI runs, or while tick-all waits. When a job
+  added with `--ui` starts running, the hooks below are installed for that run only
+  and removed when it ends (normal exit, kill, cancel, timeout); the run's activity
+  stop uses the hook source, other runs use `GetLastInputInfo`. `AWAY_FAKE_IDLE=1`
+  never installs hooks.
+- **v1.1 (implemented):** The hook idle source (for `--ui` runs only, see above) is a low-level hook source
   (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) in `internal/idle`: only events without
   `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED` (keyboard) or
   `LLMHF_INJECTED`/`LLMHF_LOWER_IL_INJECTED` (mouse) count as real user input.
