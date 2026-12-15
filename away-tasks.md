@@ -476,8 +476,11 @@ deletes or rewrites other boxes.
   refs/functions preserved; recursive make detection uses raw lines);
   unit + real-make tests, CLI no-warning test, +marker test green.
 
-- [ ] away scenario sim: harness (store, in-process cli, tick step, fake clock) (ac: 0/2). TASK-357 (backlog: To Do).
+- [x] away scenario sim: harness (store, in-process cli, tick step, fake clock) (ac: 2/2). TASK-357 (backlog: Done).
   Done when: backlog TASK-357 is Done, tested and committed.
+  Done: internal/scenario Sim (temp store/folder, in-process cli.Main with
+  MakeRunner/SeedRunner seams, tick.Run step, fake clock/idle/power, expect
+  helpers, captured log events); two harness tests under 1 s, no process.
 
 - [ ] away scenario sim: scripted fake make per target (ac: 0/2). TASK-358 (backlog: To Do).
   Done when: backlog TASK-358 is Done, tested and committed.

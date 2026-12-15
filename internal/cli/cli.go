@@ -30,6 +30,8 @@ import (
 	"away/internal/args"
 	"away/internal/job"
 	"away/internal/log"
+	"away/internal/makefile"
+	"away/internal/runner"
 	"away/internal/store"
 )
 
@@ -95,6 +97,13 @@ type Config struct {
 	// Now overrides the clock for the age column of runs, logs -l and
 	// info (tests). Nil means time.Now.
 	Now func() time.Time
+	// MakeRunner overrides the make invocation runner used by add
+	// admission (target check, status-line scan). Nil means the real
+	// process runner; scenario tests inject an in-memory fake.
+	MakeRunner makefile.Runner
+	// SeedRunner overrides the job runner used by add's remaining/checker
+	// seeding runs. Nil uses remainingRun (the real runner).
+	SeedRunner func(ctx context.Context, opts runner.Options) (runner.RunResult, error)
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string
@@ -235,13 +244,23 @@ func Main(cfg Config) int {
 	return ExitUsage
 }
 
+// configClock adapts cfg.Now to store.Clock (nil when no override).
+type configClock struct{ now func() time.Time }
+
+// Now implements store.Clock.
+func (c configClock) Now() time.Time { return c.now() }
+
 // openStore returns the store rooted at the configured state directory.
 func openStore(cfg Config) (*store.Store, error) {
 	dir, err := stateDir(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &store.Store{Dir: dir, Logger: fileLogger(dir), Alive: cfg.Alive}, nil
+	st := &store.Store{Dir: dir, Logger: fileLogger(dir), Alive: cfg.Alive}
+	if cfg.Now != nil {
+		st.Clock = configClock{now: cfg.Now}
+	}
+	return st, nil
 }
 
 // stateDir resolves the state directory (spec section 10:

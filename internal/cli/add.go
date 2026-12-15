@@ -284,7 +284,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	// then PATH, then built-in known locations. "" keeps the makefile
 	// package's own default resolution when nothing hits.
 	makeExe := toolpaths.Lookup("make", cfg.toolConfig, nil)
-	exists, err := makefile.CheckTarget(ctx, folder, makeExe, a.target)
+	exists, err := checkTargetWith(ctx, cfg.MakeRunner, folder, makeExe, a.target)
 	if err != nil {
 		return fail(fmt.Sprintf("target check failed: %v", err), ExitRejected)
 	}
@@ -293,7 +293,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	}
 
 	if a.checker != "" {
-		cexists, err := makefile.CheckTarget(ctx, folder, makeExe, a.checker)
+		cexists, err := checkTargetWith(ctx, cfg.MakeRunner, folder, makeExe, a.checker)
 		if err != nil {
 			return fail(fmt.Sprintf("checker check failed: %v", err), ExitRejected)
 		}
@@ -346,7 +346,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		}
 		seed = "away-remaining"
 	}
-	if c, ok := remainingCount(ctx, folder, seed, cfg.toolConfig); ok {
+	if c, ok := remainingCount(ctx, folder, seed, cfg.toolConfig, cfg.SeedRunner); ok {
 		j.LastCount = &c
 	}
 	if interrupted(ctx) {
@@ -355,7 +355,7 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 
 	// TASK-355: the target (or its checker) must print the status line.
 	// A missing line is a warning, never a rejection.
-	if !statusLineAvailable(ctx, folder, makeExe, cfg.toolConfig, j) {
+	if !statusLineAvailable(ctx, folder, makeExe, cfg.toolConfig, cfg.MakeRunner, cfg.SeedRunner, j) {
 		fmt.Fprintf(errw, "warning: no status line found: neither %s shows \"remaining work = yes|no\"; the job will stay scheduled without one\n", targetsTried(j))
 		if st != nil && st.Logger != nil {
 			st.Logger.Log("add_no_status_line", "", job.KV{Key: "target", Value: j.Target})
@@ -387,16 +387,24 @@ func targetsTried(j *job.Job) string {
 // included); failing that, the checker target is run for real and its
 // status line parsed. Check failures other than a missing line (make
 // cannot start, interrupt) count as available: they warn nowhere.
-func statusLineAvailable(ctx context.Context, folder, makeExe string, toolConfig map[string][]string, j *job.Job) bool {
+func statusLineAvailable(ctx context.Context, folder, makeExe string, toolConfig map[string][]string, makeRunner makefile.Runner, seedRunner func(context.Context, runner.Options) (runner.RunResult, error), j *job.Job) bool {
 	vars := runner.SortedVars(j.Vars)
-	shows, err := makefile.ShowsStatusLine(ctx, folder, makeExe, j.Target, vars, statusDryRunner)
+	dry := statusDryRunner
+	if makeRunner != nil {
+		dry = makeRunner
+	}
+	shows, err := makefile.ShowsStatusLine(ctx, folder, makeExe, j.Target, vars, dry)
 	if err != nil || shows {
 		return true
 	}
 	if j.Checker == "" {
 		return false
 	}
-	res, err := remainingRun(ctx, runner.Options{
+	run := seedRunner
+	if run == nil {
+		run = remainingRun
+	}
+	res, err := run(ctx, runner.Options{
 		Dir:        folder,
 		Target:     j.Checker,
 		Vars:       vars,
@@ -410,6 +418,15 @@ func statusLineAvailable(ctx context.Context, folder, makeExe string, toolConfig
 		return false
 	}
 	return res.Remaining != "unknown"
+}
+
+// checkTargetWith runs makefile.CheckTarget through r when a test seam
+// supplies one, else through the real make process.
+func checkTargetWith(ctx context.Context, r makefile.Runner, folder, makeExe, target string) (bool, error) {
+	if r != nil {
+		return makefile.CheckTargetWithRunner(ctx, folder, makeExe, target, r)
+	}
+	return makefile.CheckTarget(ctx, folder, makeExe, target)
 }
 
 // checkerCap bounds the admission run of the checker target.
@@ -503,11 +520,15 @@ func remainingTargetIsLiteral(folder, name string) bool {
 // count. Any failure — make could not start, the run failed, it was
 // killed by the ~60 s cap, or no status line printed — is count-less
 // (ok=false), never an error and never a rejection (D37 step 2).
-func remainingCount(ctx context.Context, folder, seed string, toolConfig map[string][]string) (int, bool) {
+func remainingCount(ctx context.Context, folder, seed string, toolConfig map[string][]string, seedRunner func(context.Context, runner.Options) (runner.RunResult, error)) (int, bool) {
 	if !remainingTargetIsLiteral(folder, seed) {
 		return 0, false
 	}
-	res, err := remainingRun(ctx, runner.Options{
+	run := seedRunner
+	if run == nil {
+		run = remainingRun
+	}
+	res, err := run(ctx, runner.Options{
 		Dir:        folder,
 		Target:     seed,
 		Cap:        remainingCap,
