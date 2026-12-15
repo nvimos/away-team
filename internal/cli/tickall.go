@@ -129,7 +129,14 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	if ver == "" {
 		ver = VersionFallback
 	}
+	var startHook func() (job.IdleSource, func())
+	if _, fake := idleSrc.(tick.FakeIdleSource); !fake {
+		// Hooks only for --ui runs, only with a real idle source
+		// (TASK-353); the fake seam never installs hooks.
+		startHook = idle.StartHook
+	}
 	opts := tick.Options{
+		StartHook:    startHook,
 		Store:        st,
 		Log:          logger,
 		Idle:         idleSrc,
