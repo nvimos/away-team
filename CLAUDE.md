@@ -230,6 +230,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   `python`, `sed`, or `perl` batch rewrites — agents tend to get stuck on shell
   quotation. Use editor tools. If a single mechanical substitution is genuinely
   simpler with one of those, it is allowed; verify by diff afterwards.
+  A scripted edit that ran fast and succeeded is not a deviation: do not report
+  it (Project Director, 2026-12-15); the objection is heredoc failures and slow,
+  many-step edits.
 - Wrap every shell command in an explicit timeout.
 - Commit per logical feature. Message trailer: `Built by: <agent>` (plus
   `Co-Authored-By: agent <agent@it-agent.no>` for opencode agents). **Never push.**
