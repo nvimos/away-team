@@ -526,3 +526,6 @@ deletes or rewrites other boxes.
 - [ ] away logs -l: log path as last column (ac: 0/4). TASK-370 (backlog: To Do).
   Done when: backlog TASK-370 is Done, tested and committed.
 
+- [ ] away: explain 0x80070002 (file not found); code table setup (ac: 0/5). TASK-371 (backlog: To Do).
+  Done when: backlog TASK-371 is Done, tested and committed.
+
