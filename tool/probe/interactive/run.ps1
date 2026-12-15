@@ -7,9 +7,8 @@ param([switch]$Real)
 
 $ErrorActionPreference = "Stop"
 
-Add-Type -Name Kbd -Namespace AwayProbe -MemberDefinition '[DllImport("user32.dll")] public static extern short VkKeyScan(char c);'
-# vk the current keyboard layout uses for a character, in the logger's format (0x47)
-function Get-Vk([char]$c) { '0x{0:x}' -f ([AwayProbe.Kbd]::VkKeyScan($c) -band 0xff) }
+# Key codes are never assumed from a layout (QWERTY, Dvorak, Colemak, custom):
+# the calibration step below measures them first (see Measure-KeyMap).
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 Set-Location $repoRoot
 
@@ -86,6 +85,40 @@ function Get-BoxKeyDowns {
     @(Get-Content $box.keys | Where-Object { $_ -match "`tWM_KEYDOWN`t" } | ForEach-Object { ($_ -split "`t")[2] })
 }
 
+# Calibration: send the test characters into the input box and record which
+# vk each one arrives as (the WM_KEYDOWN before its WM_CHAR). Returns a map
+# char -> vk in the logger's format (0x47); exits if a character is missing.
+function Measure-KeyMap([string]$chars) {
+    Start-InputBox "calibrate"
+    Run-Ahk @"
+#Requires AutoHotkey v2.0
+Sleep 300
+WinActivate "$boxWin"
+WinWaitActive "$boxWin",, 3
+SendInput "{Raw}$chars"
+Sleep 300
+"@ "calibrate"
+    $text = Stop-InputBox
+    $map = @{}
+    $lastVk = $null
+    foreach ($line in Get-Content $box.keys) {
+        $f = $line -split "`t"
+        if ($f[1] -eq 'WM_KEYDOWN') { $lastVk = $f[2] }
+        elseif ($f[1] -eq 'WM_CHAR' -and $lastVk) {
+            $map[[string][char][Convert]::ToInt32($f[2], 16)] = $lastVk
+            $lastVk = $null
+        }
+    }
+    $missing = @($chars.ToCharArray() | Where-Object { -not $map.ContainsKey([string]$_) })
+    Write-Host ("Calibration: sent [{0}], box got [{1}]" -f $chars, $text)
+    Write-Host ("  " + (($chars.ToCharArray() | ForEach-Object { "$_=$($map[[string]$_])" }) -join ' '))
+    if ($missing.Count) {
+        Write-Host "  calibration-failed missing: $($missing -join ''); see $($box.keys)"
+        exit 1
+    }
+    return $map
+}
+
 # Runs one AHK script with a hard 15 s timeout. Each run keeps its script and
 # output in $tmp\ahk\<nn>-<name>.{ahk,out,err} for inspection; /ErrorStdOut
 # sends script errors to the .err file instead of a blocking dialog.
@@ -145,6 +178,10 @@ function Wait-RealInput($what) {
     }
 }
 
+# measured key codes for every character Q3/Q5 send (no layout assumed)
+$keyMap = Measure-KeyMap "abcdef123"
+Write-Host ""
+
 # ============================================================
 Write-Host "============================================================"
 Write-Host " Q3 - Keyboard injected flag (all AHK send modes)"
@@ -192,12 +229,12 @@ Write-Host ""
 Write-Host "Q3 input box text: [$q3Text]"
 Write-Host "Q3 results (WM_KEYDOWN lines):"
 $keyDowns = @(Get-Content $q3Log | Where-Object { $_ -match "`tkey`tWM_KEYDOWN" })
-# Expected vk comes from the current keyboard layout (Send "d" is 0x47 on a
-# layout with d on the G key). SendText sends VK_PACKET (0xe7), not the letter.
+# Expected vk is the calibrated one (Send "d" is 0x47 when d sits on the
+# G key). SendText sends VK_PACKET (0xe7), not the letter.
 # SendPlay is blocked on current Windows, so no key-down is expected.
 $vkMap = [ordered]@{}
 foreach ($m in $modes.Keys) {
-    $vk = if ($m -eq 'SendText') { '0xe7' } else { Get-Vk $modes[$m].key }
+    $vk = if ($m -eq 'SendText') { '0xe7' } else { $keyMap[$modes[$m].key] }
     $vkMap[$vk] = "$m ($($modes[$m].key))"
 }
 foreach ($vk in $vkMap.Keys) {
@@ -307,8 +344,8 @@ $instKeys = @(Get-Content $instLog | Where-Object { $_ -match "`tkey`tWM_KEYDOWN
 Write-Host "  installed text: [$instText]"
 Write-Host ""
 
-# abc123{Enter} in the current layout's vk codes, logger format (lowercase, no padding)
-$expectedVks = @('a','b','c','1','2','3' | ForEach-Object { Get-Vk $_ }) + '0xd'
+# abc123{Enter} in the calibrated vk codes; Enter is VK_RETURN on every layout
+$expectedVks = @('a','b','c','1','2','3' | ForEach-Object { $keyMap[$_] }) + '0xd'
 $expectedStr = $expectedVks -join ','
 $hookStr     = $instKeys -join ','
 $boxBaseStr  = $baseBoxKeys -join ','
