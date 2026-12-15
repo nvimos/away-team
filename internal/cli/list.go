@@ -103,6 +103,28 @@ func jobsInCurrentDir(cfg Config) ([]job.Job, error) {
 	return here, nil
 }
 
+// dotJobIDs resolves the "." selector for a per-job command: the ids of
+// the jobs registered for exactly the current folder (jobsInCurrentDir).
+// No job there prints "away <cmd>: no job registered in <dir>" and
+// returns ExitRejected; code is -1 on success.
+func dotJobIDs(cfg Config, cmd string, errw io.Writer) ([]string, int) {
+	here, err := jobsInCurrentDir(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away %s: %v\n", cmd, err)
+		return nil, ExitRejected
+	}
+	if len(here) == 0 {
+		wd, _ := os.Getwd()
+		fmt.Fprintf(errw, "away %s: no job registered in %s\n", cmd, pathutil.ToReport(wd))
+		return nil, ExitRejected
+	}
+	ids := make([]string, len(here))
+	for i, j := range here {
+		ids[i] = j.ID
+	}
+	return ids, -1
+}
+
 // filterRunLogGroups keeps only the groups whose job is in jobs (the
 // shared restriction behind `list --logs .`/`<state>` and `logs -l .`);
 // groups keep runlogs.List order, jobs without files never appear.

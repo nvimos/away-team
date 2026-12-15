@@ -308,7 +308,7 @@ func readLineWithTimeout(ctx context.Context, r io.Reader, timeout time.Duration
 }
 
 func runResume(cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("resume", withHelp(args.Spec{}), argv, "away resume <id>", errw)
+	res := parseSub("resume", withHelp(args.Spec{}), argv, "away resume <id>|.", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -317,7 +317,7 @@ func runResume(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) != 1 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: away resume <id>")
+		fmt.Fprintln(errw, "usage: away resume <id>|.")
 		return ExitUsage
 	}
 	st, err := openStore(cfg)
@@ -325,7 +325,25 @@ func runResume(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away resume: %v\n", err)
 		return ExitRejected
 	}
-	j, err := findJob(st, res.Args[0])
+	if res.Args[0] != "." {
+		return resumeOne(st, res.Args[0], out, errw)
+	}
+	// "." resumes every job of the current folder; exit 1 if any fails.
+	ids, code := dotJobIDs(cfg, "resume", errw)
+	if code != -1 {
+		return code
+	}
+	code = ExitOK
+	for _, id := range ids {
+		if c := resumeOne(st, id, out, errw); c != ExitOK {
+			code = c
+		}
+	}
+	return code
+}
+
+func resumeOne(st *store.Store, id string, out, errw io.Writer) int {
+	j, err := findJob(st, id)
 	if err != nil {
 		fmt.Fprintf(errw, "away resume: %v\n", err)
 		return ExitRejected

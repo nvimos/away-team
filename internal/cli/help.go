@@ -67,7 +67,7 @@ var helpSections = []helpSection{
 		cmds: `  away add <target> [VAR=value ...]     schedule a make target in this folder
                --timeout <N(h|m|s)>   per-run cap (default 45m; 0 = no cap)
                --ui                   UI job
-  away resume <id>                    make a stopped job active again
+  away resume <id>|.                  make a stopped job active again
   away prune [--older-than <d>]       forget old finished jobs
                --older-than <duration>  age since finished (default 30d)
                --dry-run                show what would be removed
@@ -128,16 +128,16 @@ var helpSections = []helpSection{
 		name: "control", title: "Controlling runs", from: helpBasic,
 		basic: `  away run <id>                       run a job now
   away cancel <id>                    take a job off the schedule
-  away stop <id>                      stop the run of one job
+  away stop <id>|.                    stop the run of one job
   away terminate                      stop every away process
 `,
-		cmds: `  away run <id>                     run a job now (no idle/battery gate)
+		cmds: `  away run <id>|.                   run a job now (no idle/battery gate); . = this folder's jobs
                --wait                 block until the run ends
   away cancel <id> | <dir> <target> | -i
                -t <duration>          how long -i waits (default 3m)
   away remove [.]                 delete jobs by id, state, or folder (details: away remove --help)
                --id <id> --rejected --failed --cancelled --stalled --active --running --scheduled --all
-  away stop <id>                  stop the process running that job
+  away stop <id>|.                stop the process running that job
   away terminate                  stop every other away process
 `,
 		notes: `      run works in the background; --wait blocks until the run ends.

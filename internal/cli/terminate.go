@@ -45,7 +45,7 @@ func runTerminate(cfg Config, out, errw io.Writer, argv []string) int {
 }
 
 func runStop(cfg Config, out, errw io.Writer, argv []string) int {
-	res := parseSub("stop", withHelp(args.Spec{}), argv, "away stop <id>", errw)
+	res := parseSub("stop", withHelp(args.Spec{}), argv, "away stop <id>|.", errw)
 	if res == nil {
 		return ExitUsage
 	}
@@ -54,8 +54,22 @@ func runStop(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) != 1 || len(res.Opts) > 0 {
-		fmt.Fprintln(errw, "usage: away stop <id>")
+		fmt.Fprintln(errw, "usage: away stop <id>|.")
 		return ExitUsage
+	}
+	if res.Args[0] == "." {
+		// Every job of the current folder; exit 1 if any signal fails.
+		ids, code := dotJobIDs(cfg, "stop", errw)
+		if code != -1 {
+			return code
+		}
+		code = ExitOK
+		for _, id := range ids {
+			if c := signalProcesses(cfg, errw, id, "stop"); c != ExitOK {
+				code = c
+			}
+		}
+		return code
 	}
 	st, err := openStore(cfg)
 	if err != nil {

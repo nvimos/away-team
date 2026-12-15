@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"time"
 
 	"away/internal/args"
@@ -33,8 +34,11 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	}
 	wait := res.Bool("wait")
 	if len(res.Args) != 1 {
-		fmt.Fprintln(errw, "usage: away run <id> [--wait]")
+		fmt.Fprintln(errw, "usage: away run <id>|. [--wait]")
 		return ExitUsage
+	}
+	if res.Args[0] == "." {
+		return runRunDot(ctx, cfg, out, errw, wait)
 	}
 	dir, err := stateDir(cfg)
 	if err != nil {
@@ -233,4 +237,64 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	}
 	fmt.Fprintln(out, line)
 	return ExitOK
+}
+
+// runRunDot implements `away run .`: every job registered for exactly the
+// current folder (jobsInCurrentDir, the rule of `remove .`/`runs .`),
+// oldest first by creation time. Without --wait one detached child runs
+// `away run . --wait`, since the jobs share one folder lock and parallel
+// background runs would refuse each other. With --wait each job goes
+// through the single-id path (its own folder lock and live-run guard).
+// A failing job does not stop the rest; the exit code is 1 if any job
+// failed or was not started. A signal or abort stops the loop at once
+// and returns its code.
+func runRunDot(ctx context.Context, cfg Config, out, errw io.Writer, wait bool) int {
+	here, err := jobsInCurrentDir(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away run: %v\n", err)
+		return ExitRejected
+	}
+	if len(here) == 0 {
+		wd, _ := os.Getwd()
+		fmt.Fprintf(errw, "away run: no job registered in %s\n", pathutil.ToReport(wd))
+		return ExitRejected
+	}
+	sort.SliceStable(here, func(a, b int) bool { return here[a].Created.Before(here[b].Created) })
+	if !wait && os.Getenv("AWAY_RUN_CHILD") == "" {
+		var pid int
+		if cfg.BackgroundRun != nil {
+			pid, err = cfg.BackgroundRun(".")
+		} else {
+			exe, eerr := os.Executable()
+			if eerr != nil {
+				fmt.Fprintf(errw, "away run: %v\n", eerr)
+				return ExitRejected
+			}
+			cmd := exec.Command(exe, "run", ".", "--wait")
+			cmd.Env = append(os.Environ(), "AWAY_RUN_CHILD=1")
+			detach(cmd)
+			err = cmd.Start()
+			if err == nil {
+				pid = cmd.Process.Pid
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(errw, "away run: cannot start background run: %v\n", err)
+			return ExitRejected
+		}
+		fmt.Fprintf(out, "away run: %d job(s) of this folder started in background (pid %d); \"away list .\" shows the outcome\n", len(here), pid)
+		return ExitOK
+	}
+	code := ExitOK
+	for _, j := range here {
+		c := runRun(ctx, cfg, out, errw, []string{j.ID, "--wait"})
+		switch c {
+		case ExitOK:
+		case ExitRejected:
+			code = ExitRejected
+		default:
+			return c
+		}
+	}
+	return code
 }

@@ -370,7 +370,10 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 		switch cmd {
 		case "list":
 			cands = append(cands, listStates...)
-		case "cancel", "resume", "stop", "run", "remove":
+		case "remove":
+			cands = append(cands, jobIDs(cfg)...)
+		case "run", "resume", "stop", "cancel":
+			cands = append(cands, ".")
 			cands = append(cands, jobIDs(cfg)...)
 		case "runs":
 			cands = append(cands, ".")
