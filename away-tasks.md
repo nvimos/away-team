@@ -308,10 +308,10 @@ deletes or rewrites other boxes.
   help rewritten with keys/defaults/values/commands; main -hhh aligned per
   help-layout.md; presence tests; build ok; no tests/vet per pause.
 
-- [ ] Interactive test runner for the input-hook probe (`test-interactive`):
+- [ ] Interactive test runner for the input-hook probe (`research-probe`):
       prints instructions, runs the hook logger for Q3/Q4/Q5, tests all AHK send
       modes, runs baseline + installed Q5 comparison. TASK-337.
-  Done when: `make test-interactive` works; CHECKLISTS Q3-Q5 updated; the
+  Done when: `make research-probe` works; CHECKLISTS Q3-Q5 updated; the
       checks have been run (by the away job) and results recorded; partial
       results are acceptable when real hardware input is unavailable.
   Runner merged a53a50a (PR-probe-runner, 29e7a10): Makefile target +
@@ -319,7 +319,7 @@ deletes or rewrites other boxes.
   modes + real click, Q5 baseline vs installed Notepad capture; SendPlay hangs
   on Windows 11 (process killed, no events recorded); CHECKLISTS updated.
   Clean worktree check at 6137647: go vet and go test green, run.ps1 parses.
-  Next: the away job runs `make test-interactive` and records results.
+  Next: the away job runs `make research-probe` and records results.
 
 - [x] Bare `away` target listing contract fix: no phantom targets (`agent/has/no/rule`),
       shared admission check, spec §152 alignment. TASK-340.

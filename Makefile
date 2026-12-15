@@ -76,8 +76,8 @@ clean:
 	@rm -rf "$(TMPDIR)/nvimos-fakemake-cache" "$(TEMP)/nvimos-fakemake-cache"
 
 # Interactive input-hook probe runner (TASK-337). Project Director-gated.
-.PHONY: test-interactive
-test-interactive:
+.PHONY: research-probe
+research-probe: ## run the interactive input-hook probe (Project Director-gated)
 	@pwsh -NoProfile -ExecutionPolicy Bypass -File tool/probe/interactive/run.ps1
 
 # Real calls: one request of each agent's quota. only=<text> asks the agents
