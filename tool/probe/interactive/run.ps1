@@ -158,7 +158,8 @@ foreach ($vk in $vkMap.Keys) {
         Write-Host ("  {0,-18} (no WM_KEYDOWN captured)" -f $vkMap[$vk])
     }
 }
-$hw = $keyDowns | Where-Object { -not ($vkMap.Keys -contains (($_ -split "`t")[4])) }
+# hardware reference: real keys only (injected=false); injected leftovers are not hardware
+$hw = $keyDowns | Where-Object { $f = $_ -split "`t"; -not ($vkMap.Keys -contains $f[4]) -and $f[3] -eq 'false' }
 Write-Host ""
 Write-Host ("  hardware-reference key lines: {0}" -f @($hw).Count)
 foreach ($line in ($hw | Select-Object -First 10)) {
@@ -249,7 +250,8 @@ Write-Host "  installed text: [$instText]"
 Write-Host "  installed key-down vk sequence: $($instKeys -join ', ')"
 Write-Host ""
 
-$expectedVks = @('0x41','0x42','0x43','0x31','0x32','0x33','0x0D')
+# ^a{Delete} clear (LCtrl, A, Delete), then abc123{Enter}; logger format: lowercase, no padding
+$expectedVks = @('0xa2','0x41','0x2e','0x41','0x42','0x43','0x31','0x32','0x33','0xd')
 $expectedStr = $expectedVks -join ','
 $actualStr   = $instKeys -join ','
 
