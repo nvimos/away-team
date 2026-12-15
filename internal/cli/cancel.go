@@ -712,7 +712,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 			fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsPath))
 			return ExitOK
 		}
-		printRunLogGroups(out, errw, groups, labels, logsPath, reverse)
+		printRunLogGroups(out, errw, groups, labels, logsPath, reverse, cfgNow(cfg))
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
@@ -754,7 +754,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				}
 				return ExitOK
 			}
-			printRunLogGroups(out, errw, groups, jobsByID(folderJobs), logsPath, false)
+			printRunLogGroups(out, errw, groups, jobsByID(folderJobs), logsPath, false, cfgNow(cfg))
 			fmt.Fprintf(errw, "away logs: %d jobs in this folder; name one to read a log\n", len(folderJobs))
 			return ExitOK
 		}
@@ -940,17 +940,17 @@ func streamRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, reverse b
 }
 
 // printRunLogGroups prints the shared log listing for `away logs -l`
-// and `away list --logs`: one line per retained file,
-// "<id>  <timestamp>  <bytes>  <dir-basename>  <target>", where the
-// timestamp is the filename's UTC start shown as YYYY-MM-DD-HHMM,
-// with each job's files in runlogs order (newest first), no header
-// line. Reverse flips the whole flat line order. The id, timestamp
-// and dir basename take the job directory's D41 colour;
+// and `away list --logs`: a header row, then one line per retained
+// file, "<id>  <timestamp>  <age>  <bytes>  <target>  <dir-basename>",
+// where the timestamp is the filename's UTC start shown as
+// YYYY-MM-DD-HHMM, with each job's files in runlogs order (newest
+// first). Reverse flips the data line order (header stays on top).
+// The id and target take the job directory's D41 colour;
 // removed/unknown jobs fall back to the job ID as the colour key and
 // print "-" for dir basename and target. The logs root goes to stderr
 // at the end, keeping stdout data-only; no groups at all says "no run
 // logs found" on stdout.
-func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, logsDir string, reverse bool) {
+func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, logsDir string, reverse bool, now time.Time) {
 	level := listColorLevel(out)
 	if len(groups) == 0 {
 		fmt.Fprintln(out, "no run logs found")
@@ -959,13 +959,14 @@ func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[s
 		for _, g := range groups {
 			for _, f := range g.Files {
 				m := runMetaFor(g.JobID, f, jobs)
-				rows = append(rows, runRow{id: g.JobID, stamp: logListStamp(f.Name),
+				rows = append(rows, runRow{id: g.JobID, stamp: logListStamp(f.Name), age: runAge(f.Name, now),
 					value: strconv.FormatInt(f.Size, 10), base: m.base, target: m.target, dirKey: m.dirKey})
 			}
 		}
-		lines := formatRunRows(level, rows)
+		lines := formatRunRows(level, "bytes", rows)
 		if reverse {
-			for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+			// The header row stays on top.
+			for i, j := 1, len(lines)-1; i < j; i, j = i+1, j-1 {
 				lines[i], lines[j] = lines[j], lines[i]
 			}
 		}

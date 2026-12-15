@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"away/internal/job"
 	"away/internal/pathutil"
@@ -25,8 +27,69 @@ func logsState(t *testing.T) string {
 func logsCall(t *testing.T, state string, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errw bytes.Buffer
-	code := Main(Config{StateDir: state, Stdout: &out, Stderr: &errw, Args: args})
+	code := Main(Config{StateDir: state, Stdout: &out, Stderr: &errw, Args: args,
+		Now: func() time.Time { return logsNow }})
 	return code, out.String(), errw.String()
+}
+
+// logsNow is the fixed clock of logsCall: 30 s past a minute, so an
+// age from a minute stamp equals the age from the file's seconds-stamp
+// for files stamped in their minute's first 30 s.
+var logsNow = time.Date(2026, 12, 15, 0, 0, 30, 0, time.UTC)
+
+// logLine is one expected log-listing row; key is the colour key.
+type logLine struct {
+	id, stamp, bytes, base, target, key string
+}
+
+// wantLogTable renders the expected listing independently of
+// formatRunRows: header "id start age bytes target dir", age from the
+// minute stamp against logsNow, age/bytes/dir right-aligned, id and
+// target coloured at level.
+func wantLogTable(level colorLevel, lines []logLine) string {
+	rows := [][]string{{"id", "start", "age", "bytes", "target", "dir"}}
+	for _, l := range lines {
+		start, err := time.Parse("2006-01-02-1504", l.stamp)
+		age := "-"
+		if err == nil {
+			d := logsNow.Sub(start)
+			switch {
+			case d < time.Minute:
+				age = fmt.Sprintf("%ds ago", int(d.Seconds()))
+			case d < time.Hour:
+				age = fmt.Sprintf("%dm ago", int(d.Minutes()))
+			default:
+				age = fmt.Sprintf("%dh ago", int(d.Hours()))
+			}
+		}
+		rows = append(rows, []string{l.id, l.stamp, age, l.bytes, l.target, l.base})
+	}
+	w := make([]int, 6)
+	for _, r := range rows {
+		for i, c := range r {
+			w[i] = max(w[i], len(c))
+		}
+	}
+	right := []bool{false, false, true, true, false, true}
+	var b strings.Builder
+	for ri, r := range rows {
+		for i, c := range r {
+			if i > 0 {
+				b.WriteString("  ")
+			}
+			pad := strings.Repeat(" ", w[i]-len(c))
+			if ri > 0 && (i == 0 || i == 4) {
+				c = colorizeDir(level, lines[ri-1].key, c)
+			}
+			if right[i] {
+				b.WriteString(pad + c)
+			} else {
+				b.WriteString(c + pad)
+			}
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // addFailingJob adds a job whose make target always fails, printing a
@@ -71,21 +134,22 @@ func addStateJob(t *testing.T, state, dir string, st job.State, target string) j
 }
 
 // wantLogGroups renders the pinned log-listing bytes for the given
-// job-id -> "<filename>  <bytes>  <dir-basename>  <target>" lines:
-// one line per file with the id first, ids sorted, no header line.
+// job-id -> "<stamp>  <bytes>  <dir-basename>  <target>" lines as a
+// plain wantLogTable: one row per file, ids sorted.
 func wantLogGroups(groups map[string][]string) string {
 	ids := make([]string, 0, len(groups))
 	for id := range groups {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	var b strings.Builder
+	var lines []logLine
 	for _, id := range ids {
 		for _, line := range groups[id] {
-			b.WriteString(id + "  " + line + "\n")
+			f := strings.Split(line, "  ")
+			lines = append(lines, logLine{id: id, stamp: f[0], bytes: f[1], base: f[2], target: f[3]})
 		}
 	}
-	return b.String()
+	return wantLogTable(colorNone, lines)
 }
 
 // logsDirLine is the stderr logs-root line both log listings print.

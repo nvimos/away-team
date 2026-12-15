@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"away/internal/job"
 	"away/internal/runlogs"
 )
+
+// infoNow is the fixed clock for info age columns.
+var infoNow = time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 
 func infoGroups() []runlogs.JobLogs {
 	return []runlogs.JobLogs{
@@ -22,7 +26,7 @@ func infoGroups() []runlogs.JobLogs {
 // perJobRows keeps at most infoCount runs per job, newest first.
 func TestInfoPerJobRows(t *testing.T) {
 	t.Parallel()
-	rows := perJobRows(infoGroups(), nil, func(runlogs.File) string { return "0" })
+	rows := perJobRows(infoGroups(), nil, func(runlogs.File) string { return "0" }, infoNow)
 	if len(rows) != 4 {
 		t.Fatalf("per-job rows = %d, want 3 for aa + 1 for bbb", len(rows))
 	}
@@ -34,7 +38,7 @@ func TestInfoPerJobRows(t *testing.T) {
 // latestRows keeps the infoCount newest files overall, newest at the bottom.
 func TestInfoLatestRows(t *testing.T) {
 	t.Parallel()
-	rows := latestRows(infoGroups(), nil, func(runlogs.File) string { return "0" })
+	rows := latestRows(infoGroups(), nil, func(runlogs.File) string { return "0" }, infoNow)
 	var got []string
 	for _, r := range rows {
 		got = append(got, r.id+" "+r.stamp)
@@ -54,17 +58,18 @@ func TestInfoPrintRows(t *testing.T) {
 			return "-"
 		}
 		return "12"
-	})
+	}, infoNow)
 	var out bytes.Buffer
-	printInfoRows(&out, colorNone, rows)
-	want := "  aa   2026-12-14-1000  12  proj  build\n" +
-		"  bbb  2026-12-14-1200   -  -     -\n" +
-		"  aa   2026-12-14-2351  12  proj  build\n"
+	printInfoRows(&out, colorNone, "exit", false, rows)
+	want := "  exit  id   start                age  target   dir  vars\n" +
+		"    12  aa   2026-12-14-1000  14h ago  build   proj  -\n" +
+		"     -  bbb  2026-12-14-1200  12h ago  -          -  -\n" +
+		"    12  aa   2026-12-14-2351   8m ago  build   proj  -\n"
 	if out.String() != want {
 		t.Errorf("rows:\n%s\nwant:\n%s", out.String(), want)
 	}
 	out.Reset()
-	printInfoRows(&out, colorNone, nil)
+	printInfoRows(&out, colorNone, "exit", false, nil)
 	if out.String() != "  -\n" {
 		t.Errorf("empty section = %q, want \"  -\\n\"", out.String())
 	}
