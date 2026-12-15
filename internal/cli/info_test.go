@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -105,20 +106,65 @@ func TestInfoBytes(t *testing.T) {
 	}
 }
 
-// parseSchtasksState maps the CSV status field to the runner task state.
-func TestParseSchtasksState(t *testing.T) {
+const (
+	taskXMLEnabled  = `<Task><Triggers><X><Enabled>false</Enabled></X></Triggers><Settings><Enabled>true</Enabled></Settings></Task>`
+	taskXMLAbsent   = `<Task><Settings><Hidden>false</Hidden></Settings></Task>`
+	taskXMLDisabled = `<Task><Settings><Enabled>false</Enabled></Settings></Task>`
+)
+
+// parseTaskXMLState reads <Enabled> under <Settings> only.
+func TestParseTaskXMLState(t *testing.T) {
 	t.Parallel()
-	for csv, want := range map[string]string{
-		"\"\\away-tick-u\",\"N/A\",\"Ready\"\r\n":    "enabled",
-		"\"\\away-tick-u\",\"N/A\",\"Disabled\"\r\n": "disabled",
+	for xml, want := range map[string]string{
+		taskXMLEnabled:                   "enabled",
+		taskXMLAbsent:                    "enabled",
+		taskXMLDisabled:                  "disabled",
+		"<\x00T\x00a\x00s\x00k\x00>\x00": "enabled",
 	} {
-		if got, ok := parseSchtasksState(csv); !ok || got != want {
-			t.Errorf("parseSchtasksState(%q) = %q,%v want %q", csv, got, ok, want)
+		if got, ok := parseTaskXMLState(xml); !ok || got != want {
+			t.Errorf("parseTaskXMLState(%q) = %q,%v want %q", xml, got, ok, want)
 		}
 	}
-	if _, ok := parseSchtasksState("garbage"); ok {
-		t.Error("garbage should not parse")
+	if _, ok := parseTaskXMLState("garbage"); ok {
+		t.Error("output without a <Task> element must be unclear")
 	}
+}
+
+// quickTaskState maps schtasks results to a state or a fallback, with the
+// schtasks call replaced by a stub (alone: it swaps a package variable).
+func TestQuickTaskState(t *testing.T) {
+	type reply struct {
+		out  string
+		exit int
+		err  error
+	}
+	cases := []struct {
+		name      string
+		replies   map[int]reply // by call index
+		wantState string
+		wantOK    bool
+	}{
+		{"found", map[int]reply{0: {out: taskXMLEnabled}}, "enabled", true},
+		{"disabled", map[int]reply{0: {out: taskXMLDisabled}}, "disabled", true},
+		{"legacy name", map[int]reply{0: {exit: 1}, 1: {out: taskXMLDisabled}}, "disabled", true},
+		{"not found", map[int]reply{0: {exit: 1}, 1: {exit: 1}}, "not registered (run: away enable)", true},
+		{"other error", map[int]reply{0: {exit: 1, out: "ERROR: Access is denied."}}, "", false},
+		{"cannot run", map[int]reply{0: {err: errors.New("no schtasks")}}, "", false},
+		{"unparseable", map[int]reply{0: {out: "garbage"}}, "", false},
+	}
+	for _, c := range cases {
+		calls := 0
+		schtasksQuery = func(name string) ([]byte, int, error) {
+			r := c.replies[calls]
+			calls++
+			return []byte(r.out), r.exit, r.err
+		}
+		state, ok := quickTaskState()
+		if state != c.wantState || ok != c.wantOK {
+			t.Errorf("%s: got %q,%v want %q,%v", c.name, state, ok, c.wantState, c.wantOK)
+		}
+	}
+	schtasksQuery = realSchtasksQuery
 }
 
 // The runner section reports an unregistered task without touching it.
