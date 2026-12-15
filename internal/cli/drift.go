@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	awayconfig "away/internal/config"
 	"away/internal/log"
 	"away/internal/store"
 )
@@ -52,6 +55,34 @@ func driftWarnings(cfg Config) []string {
 			warnings = append(warnings,
 				fmt.Sprintf("warning: task runs another away: %s (this one: %s); run: away enable",
 					filepath.ToSlash(task.exe), filepath.ToSlash(self)))
+		}
+		if task.known && task.exists && !task.enabled {
+			warnings = append(warnings, "warning: scheduled task is disabled: run away enable")
+		}
+		if task.triggerKnown && task.exists {
+			every := configuredIntervalMinutes(dir)
+			if task.args != "" && task.args != "tick-all" {
+				warnings = append(warnings, fmt.Sprintf("warning: task action arguments are %q, want \"tick-all\": run away enable", task.args))
+			}
+			if task.interval > 0 && every > 0 && int(task.interval/time.Minute) != every {
+				warnings = append(warnings,
+					fmt.Sprintf("warning: task repeat interval is %dm, config says %dm: run away enable", int(task.interval/time.Minute), every))
+			}
+			if me := currentUserName(); task.user != "" && me != "" && !sameTaskUser(task.user, me) {
+				warnings = append(warnings,
+					fmt.Sprintf("warning: task runs under user %s, want %s: run away enable", task.user, me))
+			}
+			// Active jobs whose last tick is older than the interval.
+			if old, ok := lastTickTime(dir); ok && len(activeJobs(dir)) > 0 {
+				if age := cfgNow(cfg).Sub(old); age > time.Duration(every)*time.Minute {
+					verb := "have"
+					if n := len(activeJobs(dir)); n == 1 {
+						verb = "has"
+					}
+					warnings = append(warnings, fmt.Sprintf("warning: %s %s not been ticked for %s (interval %dm): check the scheduled task (run: away enable)",
+						jobCountLabel(len(activeJobs(dir))), verb, roundAge(age), every))
+				}
+			}
 		}
 	}
 
@@ -103,10 +134,106 @@ func jobsSchemaVersion(dir string) (int, bool) {
 // Scheduler seam when present, else the fast schtasks XML probe (never
 // PowerShell). known=false when the task state could not be read.
 type driftTask struct {
-	exe       string // away binary the tick runs (legacy launcher unwrapped)
-	actionExe string // raw action executable (before unwrapping)
-	exists    bool
-	known     bool
+	exe          string // away binary the tick runs (legacy launcher unwrapped)
+	actionExe    string // raw action executable (before unwrapping)
+	exists       bool
+	known        bool
+	enabled      bool
+	args         string
+	user         string
+	interval     time.Duration
+	triggerKnown bool
+}
+
+// triggerInfoProvider is the optional scheduler extension describing the
+// registered trigger/action details beyond the frozen TaskStatus.
+type triggerInfoProvider interface {
+	TriggerInfo() (interval time.Duration, args, user string, ok bool)
+}
+
+func configuredIntervalMinutes(dir string) int {
+	every := awayconfig.DefaultRestartEveryMinutes
+	if cf, err := awayconfig.Load(dir); err == nil && cf != nil && cf.Task.RestartEveryMinutes > 0 {
+		every = cf.Task.RestartEveryMinutes
+	}
+	return every
+}
+
+func currentUserName() string {
+	if v := os.Getenv("USERNAME"); v != "" {
+		return v
+	}
+	return os.Getenv("USER")
+}
+
+func sameTaskUser(taskUser, me string) bool {
+	u := taskUser
+	if i := strings.LastIndexAny(u, `/\`); i >= 0 {
+		u = u[i+1:]
+	}
+	return strings.EqualFold(u, me)
+}
+
+func jobCountLabel(n int) string {
+	if n == 1 {
+		return "1 active job"
+	}
+	return fmt.Sprintf("%d active jobs", n)
+}
+
+func roundAge(d time.Duration) string {
+	if d >= time.Hour {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dm", int(d/time.Minute))
+}
+
+// activeJobs reads active/blocked job ids; a newer/unreadable store
+// returns none (the schema drift warning already explains it).
+func activeJobs(dir string) []string {
+	jobs, err := (&store.Store{Dir: dir}).Load()
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, j := range jobs {
+		if j.State == "active" || j.State == "blocked" {
+			ids = append(ids, j.ID)
+		}
+	}
+	return ids
+}
+
+// lastTickTime reads the newest tick_start timestamp from away.log.
+func lastTickTime(dir string) (time.Time, bool) {
+	names := []string{
+		filepath.Join(dir, "away.log.3"),
+		filepath.Join(dir, "away.log.2"),
+		filepath.Join(dir, "away.log.1"),
+		filepath.Join(dir, "away.log"),
+	}
+	var latest time.Time
+	found := false
+	for _, name := range names {
+		f, err := os.Open(name)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			parts := strings.Fields(sc.Text())
+			if len(parts) < 2 || parts[1] != "tick_start" {
+				continue
+			}
+			if t, err := time.Parse(time.RFC3339Nano, parts[0]); err == nil {
+				if !found || t.After(latest) {
+					latest, found = t, true
+				}
+			}
+		}
+		f.Close()
+	}
+	return latest, found
 }
 
 func fileExists(path string) bool {
@@ -120,7 +247,7 @@ func driftTaskInfo(cfg Config) driftTask {
 		if err != nil {
 			return driftTask{}
 		}
-		t := driftTask{exists: ts.Exists, known: true}
+		t := driftTask{exists: ts.Exists, known: true, enabled: ts.Enabled}
 		if !ts.Exists {
 			return t
 		}
@@ -129,6 +256,12 @@ func driftTaskInfo(cfg Config) driftTask {
 		}
 		if a, ok := cfg.Scheduler.(interface{ ActionExe() string }); ok {
 			t.actionExe = a.ActionExe()
+		}
+		if p, ok := cfg.Scheduler.(triggerInfoProvider); ok {
+			if iv, args, user, ok := p.TriggerInfo(); ok {
+				t.triggerKnown = true
+				t.interval, t.args, t.user = iv, args, user
+			}
 		}
 		if t.exe == "" {
 			t.exe = t.actionExe

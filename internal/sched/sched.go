@@ -81,10 +81,14 @@ type Task struct {
 	Timeout        time.Duration // nil-range: DefaultTimeout
 	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
 
-	registeredExe string // read back by Status (away path, legacy unwrapped)
-	actionExe     string // raw action Execute path from the last Status call
-	lastResult    int    // LastTaskResult from the last Status call
-	hasLastResult bool
+	registeredExe   string // read back by Status (away path, legacy unwrapped)
+	actionExe       string // raw action Execute path from the last Status call
+	triggerArgs     string // action arguments read by Status
+	triggerUser     string // principal user read by Status
+	triggerInterval time.Duration
+	triggerKnown    bool
+	lastResult      int // LastTaskResult from the last Status call
+	hasLastResult   bool
 }
 
 // taskName is the canonical spec section 8 name (F6).
@@ -278,7 +282,8 @@ func (t *Task) Status() (job.TaskStatus, error) {
 	// ARGS= is read back for legacy actions: a TASK-341 launcher action
 	// carries the away path as its first argument token, which
 	// resolveRegisteredExe unwraps. A direct action leaves it as tick-all
-	// and the unwrap falls through.
+	// and the unwrap falls through. USER= and INTERVAL= feed the trigger
+	// drift checks (TASK-367).
 	script := `
 $ErrorActionPreference = 'Stop'
 $task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -287,6 +292,10 @@ Write-Output 'EXISTS=yes'
 Write-Output "STATE=$($task.State)"
 Write-Output "EXE=$(@($task.Actions)[0].Execute)"
 Write-Output "ARGS=$(@($task.Actions)[0].Arguments)"
+Write-Output "USER=$($task.Principal.UserId)"
+$iv = ''
+foreach ($tr in @($task.Triggers)) { if ($tr.Repetition -and $tr.Repetition.Interval) { $iv = $tr.Repetition.Interval.ToString(); break } }
+Write-Output "INTERVAL=$iv"
 Write-Output "WAKE=$($task.Settings.WakeToRun)"
 Write-Output "IGNORENEW=$($task.Settings.MultipleInstances)"
 $info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
@@ -311,6 +320,13 @@ if ($info) {
 		}
 		if v, ok := strings.CutPrefix(line, "ARGS="); ok {
 			args = v
+			t.triggerArgs = v
+		}
+		if v, ok := strings.CutPrefix(line, "USER="); ok {
+			t.triggerUser = strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(line, "INTERVAL="); ok {
+			t.triggerInterval = parsePSInterval(strings.TrimSpace(v))
 		}
 		if v, ok := strings.CutPrefix(line, "RESULT="); ok {
 			if n, perr := strconv.Atoi(strings.TrimSpace(v)); perr == nil {
@@ -320,7 +336,48 @@ if ($info) {
 	}
 	t.actionExe = exe
 	t.registeredExe = resolveRegisteredExe(exe, args)
+	t.triggerKnown = true
 	return parseStatus(out)
+}
+
+// TriggerInfo exposes the action arguments, principal user and repeat
+// interval read by the last Status call (TASK-367 trigger drift checks).
+func (t *Task) TriggerInfo() (interval time.Duration, args, user string, ok bool) {
+	return t.triggerInterval, t.triggerArgs, t.triggerUser, t.triggerKnown
+}
+
+// parsePSInterval parses the ISO-8601-ish Repetition.Interval strings
+// PowerShell prints (PT15M, PT1H30M) into a duration; 0 when unclear.
+func parsePSInterval(s string) time.Duration {
+	up := strings.ToUpper(strings.TrimSpace(s))
+	if up == "" || !strings.HasPrefix(up, "PT") {
+		return 0
+	}
+	rest := strings.TrimPrefix(up, "PT")
+	var total time.Duration
+	num := ""
+	for _, r := range rest {
+		if r >= '0' && r <= '9' {
+			num += string(r)
+			continue
+		}
+		n, err := strconv.Atoi(num)
+		if err != nil {
+			return 0
+		}
+		switch r {
+		case 'H':
+			total += time.Duration(n) * time.Hour
+		case 'M':
+			total += time.Duration(n) * time.Minute
+		case 'S':
+			total += time.Duration(n) * time.Second
+		default:
+			return 0
+		}
+		num = ""
+	}
+	return total
 }
 
 // resolveName finds the registered task for disable/status,

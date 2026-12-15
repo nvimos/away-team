@@ -539,8 +539,13 @@ deletes or rewrites other boxes.
   models a missing action, asserts both warnings, then `away enable`
   repairs it and clears the warning.
 
-- [ ] away scenario sim: tick trigger misconfigured (ac: 0/3). TASK-367 (backlog: To Do).
+- [x] away scenario sim: tick trigger misconfigured (ac: 3/3). TASK-367 (backlog: Done).
   Done when: backlog TASK-367 is Done, tested and committed.
+  Done: drift checks warn on disabled task, action args not tick-all, repeat
+  interval differing from config, task user differing from this user, and
+  active jobs unticked longer than the interval; sched.Task.TriggerInfo reads
+  args/user/interval in Status; scenario 11 in
+  internal/scenario/trigger_test.go covers all five.
 
 - [x] away: drift checks between binary, task and job store (ac: 4/4). TASK-368 (backlog: Done).
   Done when: backlog TASK-368 is Done, tested and committed.
