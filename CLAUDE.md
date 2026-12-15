@@ -21,6 +21,21 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Project files/specs use the renamed paths: `tool/probe/` (legacy `tool/spike`
   removed), `research.gui-subsystem-haiku.md`, `help-layout.md`.
 
+## Log/list output conventions (Project Director, 2026-12-15)
+
+- `away logs -l` / `away list --logs` lines: `<id>  <timestamp>  <bytes>  <dir-basename>
+  <target>`; timestamp is the file's UTC start formatted `YYYY-MM-DD-HHMM` (e.g.
+  `2026-12-14-2351`), never the raw filename; no separate job-id header line;
+  removed/unknown jobs print `-` for dir-basename and target.
+- Colours: job id, timestamp and dir-basename use the job directory's palette colour
+  (same colour as `id:`/`dir:` in `away list`); target is plain; no colour on a
+  non-TTY or with `NO_COLOR`. `away list` colours `id:` with its directory colour.
+- Both log listings print `logs dir: <state dir>/logs` at the bottom on stderr.
+- `away logs -v/--verbose` works with and without `-l` and streams all matched logs
+  oldest -> newest (newest at bottom); `-r/--reverse` reverses content/list order.
+  `-v`/`-r` with `-N` or `--prune`, and `-r` without `-l`/`-v`, are usage errors.
+- See `away-spec.md` §3 for the full contract and `help-layout.md` for help output.
+
 ## Milestone and feature freeze (Project Director, 2026-12-15)
 
 - Active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
@@ -309,6 +324,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 | `roster.md` | agent roster in plain bullet lists (dated entries, capability notes per model); source of truth for spawns |
 | `agent-swarm.md` | claims / merge order only (PM-owned) |
 | `away-spec.md` | the spec; PM amends, changes logged as D-numbered decisions |
+| `help-layout.md` | help output layout rules (commands/flags columns, presence tests) |
+| `research.gui-subsystem-haiku.md` | research report for GUI-subsystem away.exe console handling |
 | `.archive/` | dated snapshots of folded-in feedback files (gitignored) |
 
 ## Session learnings (2026-12-14)
