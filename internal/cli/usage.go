@@ -26,9 +26,9 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
-	"logs": `away logs <id> [-N]
-away logs . [-N]
-away logs -l [<id>|.]
+	"logs": `away logs <id> [-N | -v] [-r]
+away logs . [-N | -v] [-r]
+away logs -l [<id>|.] [-v] [-r]
 away logs --prune --keep N
 
 Every run of a job writes one log file under <state dir>/logs/<job id>/
@@ -48,8 +48,9 @@ With exactly one such job, the log forms are exactly "away logs <id>"
 (including -N). With several, "away logs ." prints the grouped
 listing for those jobs (the same stdout as "away list --logs .")
 plus a hint on stderr naming how many jobs the folder holds, and
-"-N" is a usage error (exit 2): name one job instead. With none it
-prints "no jobs in this folder" (exit 0).
+"-N" is a usage error (exit 2): name one job instead. With -v,
+several folder jobs stream every matched log instead of listing.
+With none it prints "no jobs in this folder" (exit 0).
 
   -N                 show the Nth log back from the newest (-1 is
                      the one before it, -200 works as one number);
@@ -60,13 +61,17 @@ prints "no jobs in this folder" (exit 0).
                      "away logs: showing -<k>" ("showing 0" for the
                      newest). Selection is by recency order, not
                      by last_run_log. A -N before the id, several
-                     -N, or -N with -l is a usage error (exit 2).
+                     -N, or -N with -l/-v/-r is a usage error
+                     (exit 2).
   -l, --list         list the retained log files, newest first, one
-                     line per file as "<id>  <filename>  <bytes>
-                     <dir-basename>  <target>" (the filename carries
-                     the UTC start stamp; removed jobs show "-" for
-                     dir-basename and target), with the id, filename
-                     and dir-basename coloured by the job's directory
+                     line per file as "<id>  <timestamp>  <bytes>
+                     <dir-basename>  <target>". The timestamp is the
+                     UTC start stamp shown as YYYY-MM-DD-HHMM (e.g.
+                     2026-12-14-2351), never the raw filename;
+                     same-minute files keep their own lines in raw
+                     recency order. Removed jobs show "-" for
+                     dir-basename and target. The id, timestamp and
+                     dir-basename are coloured by the job's directory
                      colour; the logs root directory is printed at
                      the bottom to stderr. With an id, that job's
                      files only; with ".", the listing of the current
@@ -76,8 +81,22 @@ prints "no jobs in this folder" (exit 0).
                      logs/ (removed jobs included; directories
                      without logs are omitted). A known job with no
                      files says so (exit 0); an unknown id is an
-                     error (exit 1). -l with --prune/--keep or -N is a
+                     error (exit 1). -l with --prune/--keep is a
                      usage error (exit 2).
+  -v, --verbose      stream the contents of every matched retained
+                     log (all of a job's logs, or all filtered jobs')
+                     in the existing raw log format, oldest first with
+                     the newest at the bottom; -r reverses the stream
+                     to newest first. Works with and without -l: with
+                     -l the matched listing selection applies and
+                     the logs-dir line is still printed to stderr;
+                     without -l, "away logs <id> -v" and "away logs
+                     . -v" stream the job's (or folder jobs') logs.
+                     -v cannot be combined with -N or --prune (exit 2).
+  -r, --reverse      reverse the order: newest first for -v streams,
+                     and the reverse of the whole line order for -l
+                     listings. Requires -l or -v; cannot be combined
+                     with -N or --prune (exit 2).
   --prune --keep N   keep the N newest log files of every job (removed
                      jobs included) and delete the rest; prints one
                      line per job that lost files. --keep 0 deletes

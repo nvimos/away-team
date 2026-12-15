@@ -262,7 +262,7 @@ func TestLogsHelpAndCompletion(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "--prune --keep N") {
 		t.Fatalf("logs --help: code %d out %q", code, out)
 	}
-	for _, want := range []string{"away logs <id> [-N]", "away logs . [-N]", "away logs -l [<id>|.]", "showing -<k>", "--list", "no jobs in this folder"} {
+	for _, want := range []string{"away logs <id> [-N | -v] [-r]", "away logs . [-N | -v] [-r]", "away logs -l [<id>|.] [-v] [-r]", "showing -<k>", "--list", "-v, --verbose", "-r, --reverse", "no jobs in this folder"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("logs --help lacks %q:\n%s", want, out)
 		}
@@ -272,14 +272,15 @@ func TestLogsHelpAndCompletion(t *testing.T) {
 		t.Fatalf("main help: code %d out %q", code, out)
 	}
 	code, out, _ = logsCall(t, state, "-hh")
-	if code != ExitOK || !strings.Contains(out, "away list [-v|--verbose] [.] [<state>] [--json] [--logs]") {
-		t.Fatalf("state-section list line lacks --logs: code %d out %q", code, out)
+	if code != ExitOK || !strings.Contains(out, "away list [.] [<state>]") || !strings.Contains(out, "--logs") {
+		t.Fatalf("state-section list line lacks list/--logs: code %d out %q", code, out)
 	}
 	if !strings.Contains(out, "away logs <id>|.") || !strings.Contains(out, "away logs -l [<id>|.]") {
 		t.Fatalf("-hh state section lacks the logs . forms: code %d out %q", code, out)
 	}
 	code, out, _ = logsCall(t, state, "__complete", "logs", "--")
-	if code != ExitOK || !strings.Contains(out, "--prune\n") || !strings.Contains(out, "--keep\n") || !strings.Contains(out, "--list\n") {
+	if code != ExitOK || !strings.Contains(out, "--prune\n") || !strings.Contains(out, "--keep\n") || !strings.Contains(out, "--list\n") ||
+		!strings.Contains(out, "--verbose\n") || !strings.Contains(out, "--reverse\n") {
 		t.Fatalf("flag completion: code %d out %q", code, out)
 	}
 	code, out, _ = logsCall(t, state, "__complete", "logs", "-")
@@ -412,8 +413,9 @@ func TestLogsPruneSkipsInUseNote(t *testing.T) {
 }
 
 // TestLogsListSingleJob pins `logs -l <id>` and `logs --list <id>`:
-// "<id>  <filename>  <bytes>  <dir-basename>  <target>" lines,
+// "<id>  <timestamp>  <bytes>  <dir-basename>  <target>" lines,
 // newest-first with the collision suffix numeric (-10 newer than -2),
+// same-minute files keeping their own lines in raw recency order,
 // foreign files and loose files under logs/ ignored, exit 0, and the
 // logs root on stderr.
 func TestLogsListSingleJob(t *testing.T) {
@@ -427,10 +429,10 @@ func TestLogsListSingleJob(t *testing.T) {
 	writeRunLog(t, state, j.ID, "notes.txt", "foreign")
 	writeRunLog(t, state, "", "20261213T000009.000Z.log", "loose")
 	base := filepath.Base(dir)
-	want := j.ID + "  20261213T114808.455Z-10.log  4  " + base + "  all\n" +
-		j.ID + "  20261213T114808.455Z-2.log  3  " + base + "  all\n" +
-		j.ID + "  20261213T114808.455Z.log  2  " + base + "  all\n" +
-		j.ID + "  20261213T000001.000Z.log  1  " + base + "  all\n"
+	want := j.ID + "  2026-12-13-1148  4  " + base + "  all\n" +
+		j.ID + "  2026-12-13-1148  3  " + base + "  all\n" +
+		j.ID + "  2026-12-13-1148  2  " + base + "  all\n" +
+		j.ID + "  2026-12-13-0000  1  " + base + "  all\n"
 	for _, args := range [][]string{
 		{"logs", "-l", j.ID},
 		{"logs", "--list", j.ID},
@@ -459,9 +461,9 @@ func TestLogsListAllGrouped(t *testing.T) {
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "xxxx")
 	writeRunLog(t, state, "foreign0", "notes.txt", "x")
 	want := wantLogGroups(map[string][]string{
-		j1.ID:     {"20261213T000002.000Z.log  2  " + filepath.Base(dir1) + "  all", "20261213T000001.000Z.log  1  " + filepath.Base(dir1) + "  all"},
-		j2.ID:     {"20261213T000001.000Z.log  3  " + filepath.Base(dir2) + "  build"},
-		"orphan0": {"20261213T000001.000Z.log  4  -  -"},
+		j1.ID:     {"2026-12-13-0000  2  " + filepath.Base(dir1) + "  all", "2026-12-13-0000  1  " + filepath.Base(dir1) + "  all"},
+		j2.ID:     {"2026-12-13-0000  3  " + filepath.Base(dir2) + "  build"},
+		"orphan0": {"2026-12-13-0000  4  -  -"},
 	})
 	for _, args := range [][]string{{"logs", "-l"}, {"logs", "--list"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
@@ -606,7 +608,7 @@ func TestLogsListAndIndexUsageErrors(t *testing.T) {
 	}
 	// Nothing was pruned or damaged by the usage errors.
 	code, out, errw := logsCall(t, state, "logs", "-l", j.ID)
-	want := j.ID + "  20261213T000001.000Z.log  1  " + filepath.Base(j.Dir) + "  all\n"
+	want := j.ID + "  2026-12-13-0000  1  " + filepath.Base(j.Dir) + "  all\n"
 	if code != ExitOK || out != want || errw != logsDirLine(state) {
 		t.Fatalf("after usage errors: code %d out %q err %q, want out %q", code, out, errw, want)
 	}
@@ -628,11 +630,11 @@ func TestListLogsRestrictions(t *testing.T) {
 	writeRunLog(t, state, jC.ID, "20261213T000001.000Z.log", "ccc")
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "dddd")
 	one := func(body, dir, target string) []string {
-		return []string{"20261213T000001.000Z.log  " + fmt.Sprint(len(body)) + "  " + filepath.Base(dir) + "  " + target}
+		return []string{"2026-12-13-0000  " + fmt.Sprint(len(body)) + "  " + filepath.Base(dir) + "  " + target}
 	}
 	all := wantLogGroups(map[string][]string{
 		jA.ID: one("a", dirA, "all"), jB.ID: one("bb", dirB, "all"),
-		jC.ID: one("ccc", dirB, "other"), "orphan0": {"20261213T000001.000Z.log  4  -  -"},
+		jC.ID: one("ccc", dirB, "other"), "orphan0": {"2026-12-13-0000  4  -  -"},
 	})
 	code, out, errw := logsCall(t, state, "list", "--logs")
 	if code != ExitOK || out != all || errw != logsDirLine(state) {

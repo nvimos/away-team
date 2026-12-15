@@ -43,7 +43,7 @@ func TestPresenceFlagsInHelp(t *testing.T) {
 	flags := []string{
 		"--timeout", "--ui", "--older-than", "--dry-run",
 		"-v", "--verbose", "--json", "--logs",
-		"-l", "--list", "--prune", "--keep",
+		"-l", "--list", "-v", "--verbose", "-r", "--reverse", "--prune", "--keep",
 		"--wait", "-i", "-t",
 		"--rejected", "--cancelled", "--active", "--running", "--scheduled", "--all",
 		"-y", "--list",
