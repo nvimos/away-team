@@ -22,7 +22,7 @@ import (
 	"away/internal/log"
 )
 
-const configUsage = "away config [--list|-l | get <key> | set <key> <value>]"
+const configUsage = "away config [--list|-l | get <key> | <key> [get] | set <key> <value> | <key> <value> set]"
 
 // Behavior key spellings, separate from the per-tool list keys.
 const (
@@ -141,12 +141,43 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprint(out, string(b))
 		return ExitOK
 	}
-	switch res.Args[0] {
-	case "get":
-		if len(res.Args) != 2 {
+	// Verb order (TASK-352): `get <key>` and `<key> [get]` are the same
+	// get; `set <key> <value>` and `<key> <value> set` are the same set.
+	// Anything else is a usage error.
+	verb, key, value := "", "", ""
+	args := res.Args
+	switch {
+	case args[0] == "get":
+		if len(args) != 2 {
 			return usageErr()
 		}
-		key := res.Args[1]
+		verb, key = "get", args[1]
+	case args[0] == "set":
+		if len(args) != 3 {
+			return usageErr()
+		}
+		verb, key, value = "set", args[1], args[2]
+	default:
+		key = args[0]
+		switch len(args) {
+		case 1:
+			verb = "get"
+		case 2:
+			if args[1] != "get" {
+				return usageErr()
+			}
+			verb = "get"
+		case 3:
+			if args[2] != "set" {
+				return usageErr()
+			}
+			verb, value = "set", args[1]
+		default:
+			return usageErr()
+		}
+	}
+	switch verb {
+	case "get":
 		f, err := awayconfig.Load(dir)
 		if err != nil {
 			fmt.Fprintf(errw, "away config: %v\n", err)
@@ -172,10 +203,6 @@ func runConfig(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	case "set":
-		if len(res.Args) != 3 {
-			return usageErr()
-		}
-		key, value := res.Args[1], res.Args[2]
 		f, err := awayconfig.Load(dir)
 		if err != nil {
 			fmt.Fprintf(errw, "away config: %v\n", err)

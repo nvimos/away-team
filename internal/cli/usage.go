@@ -130,8 +130,8 @@ With none it prints "no jobs in this folder" (exit 0).
                      nothing.
 `,
 	"config": `away config [--list | -l]
-away config get <key>
-away config set <key> <value>
+away config get <key> | <key> [get]
+away config set <key> <value> | <key> <value> set
 
 Manages <state dir>/config.toml (schema 1): one tool search list per
 tool (tools.sh, tools.make, tools.pwsh, tools.powershell, tools.cmd)
@@ -153,7 +153,9 @@ Commands:
   away config (bare)           dump the effective config as TOML (writes the
                                seeded defaults when the file is missing)
   away config get <key>        print one effective value
+  away config <key> | <key> get  same as get <key>
   away config set <key> <value>
+  away config <key> <value> set  same as set <key> <value>
       tools.<tool> <path>    replace the list with one path
       tools.<tool> +<path>   append a path
       idle.idle_only         true or false

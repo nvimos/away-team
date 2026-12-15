@@ -183,7 +183,9 @@ var helpSections = []helpSection{
   away tick-all                   process the queue (called by the task)
   away config --list, -l          list config keys and values
   away config get <key>           print one config value
+  away config <key> [get]         same as get <key> (bare key prints it)
   away config set <key> <value>   set one config value
+  away config <key> <value> set   same as set <key> <value>
 `,
 		notes: ``,
 		full: `

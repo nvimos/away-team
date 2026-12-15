@@ -463,8 +463,11 @@ deletes or rewrites other boxes.
   sorted one per line, includes followed; no Makefile exits 1, extra args 2;
   bare away remains info; spec/help/completion updated; tests added.
 
-- [ ] away config: verb may come after the key; bare key means get (ac: 0/4). TASK-352 (backlog: To Do).
+- [x] away config: verb may come after the key; bare key means get (ac: 4/4). TASK-352 (backlog: Done).
   Done when: backlog TASK-352 is Done, tested and committed.
+  Done: config normalizes verb-first and trailing forms (<key> [get],
+  <key> <value> set); ambiguous/extra args exit 2; spec/help updated;
+  equivalence and usage tests added.
 
 - [ ] away add: status-line scan misses lines held in make variables (ac: 0/3). TASK-356 (backlog: To Do).
   Done when: backlog TASK-356 is Done, tested and committed.
