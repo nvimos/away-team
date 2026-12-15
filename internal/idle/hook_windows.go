@@ -24,6 +24,9 @@ const (
 	wmQuitHook = 0x0012
 )
 
+// hookStopTimeout bounds the stop wait so tick never hangs on a stuck thread.
+const hookStopTimeout = 2 * time.Second
+
 var (
 	hookUser32   = syscall.NewLazyDLL("user32.dll")
 	hookKernel32 = syscall.NewLazyDLL("kernel32.dll")
@@ -32,6 +35,7 @@ var (
 	procHookCallNextHookEx      = hookUser32.NewProc("CallNextHookEx")
 	procHookUnhookWindowsHookEx = hookUser32.NewProc("UnhookWindowsHookEx")
 	procHookGetMessageW         = hookUser32.NewProc("GetMessageW")
+	procHookPeekMessageW        = hookUser32.NewProc("PeekMessageW")
 	procHookTranslateMessage    = hookUser32.NewProc("TranslateMessage")
 	procHookDispatchMessageW    = hookUser32.NewProc("DispatchMessageW")
 	procHookPostThreadMessageW  = hookUser32.NewProc("PostThreadMessageW")
@@ -73,35 +77,88 @@ type hookMsg struct {
 // atomic for lock-free reads from LastRealInput).
 var (
 	hooksMu         sync.Mutex
-	hooksStartOnce  sync.Once
 	kbHookHandle    uintptr
 	mouseHookHandle uintptr
 	hooksInstalled  bool
 
 	lastRealInputNanos int64 // atomic; 0 = none recorded yet
 	lastCallbackNanos  int64 // atomic; last hook callback time
-
-	hookThreadStarted bool
 )
 
-func ensureHooksStarted() {
-	hooksStartOnce.Do(func() {
-		go runHookThread()
-	})
+// StartHook installs the low-level hooks for one UI run and returns the
+// hook-backed source (ignores injected input) plus a stop func that
+// unhooks and ends the hook thread. stop is idempotent and blocks until
+// the thread has released the hooks. Only one session at a time; a
+// second call while one is live gets the live session's source and a
+// no-op stop.
+func StartHook() (job.IdleSource, func()) {
+	hooksMu.Lock()
+	if hookSession != nil {
+		hooksMu.Unlock()
+		return hookSource{}, func() {}
+	}
+	s := &hookRun{tidCh: make(chan uintptr, 1), exited: make(chan struct{})}
+	hookSession = s
+	hooksMu.Unlock()
+	atomic.StoreInt64(&lastRealInputNanos, 0)
+	go runHookThread(s)
+	tid := <-s.tidCh // 0 when install failed (thread already exiting)
+	var once sync.Once
+	return hookSource{}, func() {
+		once.Do(func() {
+			if tid != 0 {
+				if r, _, _ := procHookPostThreadMessageW.Call(tid, wmQuitHook, 0, 0); r == 0 {
+					hookLog("hook_stop_timeout",
+						job.KV{Key: "reason", Value: "PostThreadMessageW failed"})
+				}
+			}
+			select {
+			case <-s.exited:
+			case <-time.After(hookStopTimeout):
+				hookLog("hook_stop_timeout",
+					job.KV{Key: "reason", Value: "hook thread did not exit"})
+			}
+			hooksMu.Lock()
+			if hookSession == s {
+				hookSession = nil
+			}
+			hooksMu.Unlock()
+		})
+	}
 }
 
-func runHookThread() {
+// installHooksFn installs both hooks; a test seam (replaced to simulate
+// an install failure).
+var installHooksFn = func() (kb, mouse uintptr) {
+	kb, _, _ = procHookSetWindowsHookExW.Call(whKeyboardLLHook, syscall.NewCallback(keyboardHookProc), 0, 0)
+	mouse, _, _ = procHookSetWindowsHookExW.Call(whMouseLLHook, syscall.NewCallback(mouseHookProc), 0, 0)
+	return kb, mouse
+}
+
+type hookRun struct {
+	tidCh  chan uintptr
+	exited chan struct{}
+}
+
+var hookSession *hookRun
+
+func runHookThread(s *hookRun) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	defer close(s.exited)
+	sentTid := false
+	defer func() {
+		if !sentTid {
+			s.tidCh <- 0
+		}
+	}()
 
-	kb, _, _ := procHookSetWindowsHookExW.Call(whKeyboardLLHook, syscall.NewCallback(keyboardHookProc), 0, 0)
-	mouse, _, _ := procHookSetWindowsHookExW.Call(whMouseLLHook, syscall.NewCallback(mouseHookProc), 0, 0)
+	kb, mouse := installHooksFn()
 
 	hooksMu.Lock()
 	kbHookHandle = kb
 	mouseHookHandle = mouse
 	hooksInstalled = (kb != 0 || mouse != 0)
-	hookThreadStarted = true
 	hooksMu.Unlock()
 
 	if kb == 0 && mouse == 0 {
@@ -119,6 +176,12 @@ func runHookThread() {
 		job.KV{Key: "mouse", Value: boolStr(mouse != 0)})
 
 	tid, _, _ := procHookGetCurrentThreadId.Call()
+	// Force the thread's message queue to exist before publishing tid, so
+	// PostThreadMessageW (stop, watchdog) cannot fail for a missing queue.
+	var pm hookMsg
+	procHookPeekMessageW.Call(uintptr(unsafe.Pointer(&pm)), 0, 0, 0, 0)
+	s.tidCh <- tid
+	sentTid = true
 
 	done := make(chan struct{})
 	go func() {
@@ -235,8 +298,6 @@ func mouseHookProc(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
 type hookSource struct{}
 
 func (hookSource) LastRealInput() time.Time {
-	ensureHooksStarted()
-
 	hooksMu.Lock()
 	installed := hooksInstalled
 	hooksMu.Unlock()

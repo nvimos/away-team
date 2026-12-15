@@ -128,6 +128,9 @@ func verboseLines(j job.Job, stats *log.RunStats, now time.Time) []listKV {
 	}
 	add("created", fmt.Sprintf("%s (local)  age: %s",
 		j.Created.Local().Format("2006-01-02 15:04:05"), humanAge(now.Sub(j.Created))))
+	if j.Checker != "" {
+		add("checker", j.Checker)
+	}
 	if j.LastCount != nil {
 		rem := fmt.Sprintf("%d", *j.LastCount)
 		seedRule := "remaining"

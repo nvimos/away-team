@@ -11,6 +11,9 @@ import (
 // Source returns the production job.IdleSource on non-Windows hosts.
 func Source() job.IdleSource { return stubSource{} }
 
+// StartHook is a no-op off Windows (no hooks exist).
+func StartHook() (job.IdleSource, func()) { return stubSource{}, func() {} }
+
 // sourceMode names the non-Windows implementation for gate_mode logging.
 func sourceMode() string { return "stub_always_idle" }
 

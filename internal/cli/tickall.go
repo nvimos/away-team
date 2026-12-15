@@ -129,7 +129,9 @@ func runTickAll(ctx context.Context, cfg Config, out, errw io.Writer, argv []str
 	if ver == "" {
 		ver = VersionFallback
 	}
+	startHook := hookStarterFor(idleSrc)
 	opts := tick.Options{
+		StartHook:    startHook,
 		Store:        st,
 		Log:          logger,
 		Idle:         idleSrc,
@@ -237,4 +239,13 @@ func holderPID(dir, lockName string) string {
 		return "unknown"
 	}
 	return fmt.Sprint(pid)
+}
+
+// hookStarterFor returns the hook starter for --ui runs: nil for the fake
+// idle seam (AWAY_FAKE_IDLE=1 never installs hooks, TASK-353).
+func hookStarterFor(idleSrc job.IdleSource) func() (job.IdleSource, func()) {
+	if _, fake := idleSrc.(tick.FakeIdleSource); fake {
+		return nil
+	}
+	return idle.StartHook
 }

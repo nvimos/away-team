@@ -573,3 +573,27 @@ thumbs:
 		}
 	}
 }
+
+func TestShowsStatusLine(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, out string
+		want      bool
+	}{
+		{"recipe line", "echo \"remaining work = yes [count=3]\"\n", true},
+		{"recursive make line shown", "make -s chk\necho \"Remaining Work = no\"\n", true},
+		{"none", "echo hi\n", false},
+	}
+	for _, tc := range cases {
+		fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
+			if args[0] != "-n" || args[1] != "work" || args[2] != "x=1" {
+				t.Errorf("args = %v, want -n work x=1", args)
+			}
+			return tc.out, "", 2, nil
+		}}
+		got, err := ShowsStatusLine(context.Background(), t.TempDir(), "make", "work", []string{"x=1"}, fr)
+		if err != nil || got != tc.want {
+			t.Fatalf("%s: got %v err %v, want %v", tc.name, got, err, tc.want)
+		}
+	}
+}

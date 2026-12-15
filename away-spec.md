@@ -73,7 +73,7 @@ away does not know what a job does. It only knows the probe contract (section 4)
 
 ```
 away                               same as: away info
-away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
+away add [--checker <target>] [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
 away list [.] [active|done|rejected|cancelled|failed|stalled|blocked] [--logs] [-t|--table]   (default: all, grouped; . = this folder only; the home folder shows as ~, not in --json; --logs lists retained run logs instead of jobs; -t/--table prints one header row `state  id  dir  target  vars` then one row per job in display-group order, columns padded to the longest value and two spaces apart, vars `-` if none, only the id in the job directory's palette colour, dir and the other cells plain (none on a non-TTY or with NO_COLOR; TASK-348); combines with `.` and a state; with --json, -v or --logs it is a usage error, exit 2)
 away status
 away enable
@@ -157,7 +157,7 @@ Run logs (owner, 2026-12-13, run-logs proposal): every run of a job — `away ru
 
 `away logs -v`/`--verbose` (follow-up 2026-12-15) streams the contents of every matched retained log file to stdout in the existing raw log format, one after another with no extra headers or separators: all of a job's retained logs for `<id>`, all matched folder jobs' logs for `.`, and with `-l` either that job's (`-l <id>`), the current folder's (`-l .`), or every job's (`-l`, removed jobs included) logs. The default order is oldest to newest globally across the matched files (newest at the bottom; ties broken by job id), and `-r`/`--reverse` reverses it to newest to oldest. Without `-l`, `away logs <id> -v` and `away logs . -v` (several folder jobs included) stream without a logs-dir line; with `-l`, the matched selection rules apply and the logs-dir line is printed at the bottom on stderr after the stream. No matched files: `logs -l`/`logs -l .`/`logs .` with several jobs prints `no run logs found` (exit 0), while a single known job without files keeps the no-log message (exit 0). `-v` cannot be combined with `-N` or `--prune` (usage errors, exit 2). `-r`/`--reverse` also reverses the whole line order of a plain `away logs -l` listing (newest-first per job and sorted job ids become the exact reverse); `-r` requires `-l` or `-v`, and cannot be combined with `-N` or `--prune` (usage errors, exit 2). `-N` single-log selection keeps its existing newest-back recency meaning and is unchanged when neither `-v` nor `-r` is given.
 
-`away info` (Project Director, 2026-12-15) prints a read-only one-screen overview in four sections, headed `runs per job:`, `runner:`, `recent logs:`, `latest runs:`. Runs per job: each job's 3 newest runs, newest first, as `away runs` lines with aligned columns. Runner: the scheduled task state (`enabled`, `disabled`, `not registered`, or the scheduler error), the trigger (`idle` when `idle.idle_only`, else `schedule`) and the interval (`at logon + every <task.restart_every_minutes>m`, plus a note when `idle.hang_around`); it never creates or changes the task. Recent logs: the 3 newest log files as `away logs -l` lines. Latest runs: the 3 newest runs across all jobs, newest at the bottom. Each table is indented two spaces, starts with a header row and uses the same column order, age column, alignment and colours as `away runs` (run tables) and `away logs -l` (recent logs; only the id coloured, TASK-348), followed by `vars` and, for recent logs, `path` (runs-layout, 2026-12-15); an empty section prints `-`. Any argument is a usage error (exit 2); store or read errors exit 1.
+`away info` (Project Director, 2026-12-15) prints a read-only one-screen overview in three sections, headed `runs per job:`, `runner:`, `recent runs:`. Runs per job: each job's 3 newest runs, newest first, as `away runs` lines with aligned columns. Runner: the scheduled task state (`enabled`, `disabled`, `not registered`, or the scheduler error), the trigger (`idle` when `idle.idle_only`, else `schedule`) and the interval (`at logon + every <task.restart_every_minutes>m`, plus a note when `idle.hang_around`); it never creates or changes the task. Recent runs: the 3 newest runs across all jobs, newest at the bottom, columns `exit  id  start  age  dir  target  vars  bytes  path`; `bytes` is the log size, right-aligned, plain bytes below 1024 KiB, else whole KiB with suffix `k` (`506`, `218653`, `1450k`). Each table is indented two spaces, starts with a header row and uses the same column order, age column, alignment and colours as `away runs` (only the id coloured, TASK-348), followed by `vars` (and `bytes`, `path` for recent runs) (runs-layout, 2026-12-15); an empty section prints `-`. The runner task state is read with `schtasks /Query /TN` (about 0.2 s) rather than PowerShell (about 8 s), falling back to the scheduler when schtasks is unavailable. Any argument is a usage error (exit 2); store or read errors exit 1.
 
 `away runs [.]` (Project Director, 2026-12-15) lists the runs away has executed, one line per retained run-log file, oldest first globally (newest at the bottom; ties broken by job id), after a header row `exit  id  start  age  dir  target`, as `<exit>  <id>  <timestamp>  <age>  <dir-basename>  <target>` (convention change, Project Director, 2026-12-15, runs-layout and runs-dirfix: exit moved first, age added, dir right-aligned and placed before target; formerly `<id>  <timestamp>  <exit>  <dir-basename>  <target>`). Run history is the run-log files (`runlogs.List`, the `away logs -l` traversal). `<timestamp>`, `<age>`, alignment, colours (only id; TASK-348), `-` for removed jobs and NO_COLOR/non-TTY follow `away logs -l`. `<exit>` is the footer's exit code, or `-` when the log has no footer (still running, or its supervisor died). `away runs .` keeps only runs of store jobs registered to exactly the current folder (`jobsInDir`, as `away remove .`). No runs: `no runs found` on stdout, exit 0. Any other argument is a usage error (exit 2); store or read errors exit 1.
 
@@ -212,6 +212,12 @@ Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` 
 4. Power and sleep checks (section 7) produce warnings.
 5. Probe (section 4.4). Reject on any failure.
 6. Accept: write job as `active`, log `accepted`, and print id.
+
+### 4.3a Checker and status-line check (TASK-355, Project Director 2026-12-15)
+- `--checker <target>` stores a fallback target on the job (`checker` in jobs.json and `list --json`, `checker` line in `list -v`). It must have a rule, else the add is rejected. It is not part of the job id.
+- After a clean run whose output has no valid status line, away runs `make <checker> <same vars>` in the job folder (same make/env resolution, 2 minute cap), appends its output to the run log under a `--- checker ---` marker, and uses its status line. The same-output and stall guards apply to the resulting count.
+- If neither target prints a valid line the run is uninformative: the job stays scheduled (not done) and `no-status-line targets=<main>[,<checker>]` is logged.
+- At add, `make -n <target> <vars>` must show a `remaining work` recipe line (recursive make lines included). Otherwise the checker, when given, is run for real and its line parsed. A missing line is a warning on stderr and `add_no_status_line target=<t>` in away.log; never a rejection.
 
 ### 4.4 Probe
 Command, run in job folder:
@@ -289,7 +295,13 @@ A `PENDING := $(shell ...)` at parse time, a single-invocation recursive-`=` on 
 
 ### 7.3 Input idle and activity tracking (v1 vs v1.1)
 - **v1 (Core):** Uses `GetLastInputInfo` with a 10-minute idle threshold and 5-minute activity-run grace.
-- **v1.1 (implemented):** The production Windows idle source is a low-level hook source
+- **Default source (TASK-353):** `tick-all` uses `GetLastInputInfo` only. No hook is
+  installed for the idle start gate, non-UI runs, or while tick-all waits. When a job
+  added with `--ui` starts running, the hooks below are installed for that run only
+  and removed when it ends (normal exit, kill, cancel, timeout); the run's activity
+  stop uses the hook source, other runs use `GetLastInputInfo`. `AWAY_FAKE_IDLE=1`
+  never installs hooks.
+- **v1.1 (implemented):** The hook idle source (for `--ui` runs only, see above) is a low-level hook source
   (`WH_KEYBOARD_LL`, `WH_MOUSE_LL`) in `internal/idle`: only events without
   `LLKHF_INJECTED`/`LLKHF_LOWER_IL_INJECTED` (keyboard) or
   `LLMHF_INJECTED`/`LLMHF_LOWER_IL_INJECTED` (mouse) count as real user input.

@@ -3,6 +3,7 @@
 // case (no shell scripts, portable across OSes):
 //
 //	FAKE_LINES     |-separated lines printed to stdout
+//	FAKE_LINES_<T> like FAKE_LINES but only for target T (upper-case)
 //	FAKE_STDERR    |-separated lines printed to stderr
 //	FAKE_FLOOD     print N filler lines after FAKE_LINES (bounded-capture test)
 //	FAKE_SHOWARGS  print "args <argv...>" to stdout
@@ -34,7 +35,15 @@ func main() {
 	if os.Getenv("FAKE_SHOWENV") == "1" {
 		fmt.Printf("MAKEFLAGS %s\n", os.Getenv("MAKEFLAGS"))
 	}
-	for _, l := range strings.Split(os.Getenv("FAKE_LINES"), "|") {
+	lines := os.Getenv("FAKE_LINES")
+	// FAKE_LINES_<TARGET> (target upper-cased, first argument) overrides
+	// FAKE_LINES for that target (checker fallback tests).
+	if len(os.Args) > 1 {
+		if v, ok := os.LookupEnv("FAKE_LINES_" + strings.ToUpper(os.Args[1])); ok {
+			lines = v
+		}
+	}
+	for _, l := range strings.Split(lines, "|") {
 		if l != "" {
 			fmt.Println(l)
 		}

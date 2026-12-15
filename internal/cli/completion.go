@@ -48,7 +48,7 @@ var completeNames = map[string]bool{"bash": true, "zsh": true, "pwsh": true}
 // order. The table is the source for flag completion in `away __complete`
 // and must stay in sync with the specs in the other files of this package.
 var completionFlags = map[string][]string{
-	"add":        {"--ui", "--timeout"},
+	"add":        {"--ui", "--timeout", "--checker"},
 	"list":       {"--verbose", "--json", "--logs", "-t", "--table"},
 	"cancel":     {"-i", "-t"},
 	"remove":     {"--id", "--rejected", "--failed", "--cancelled", "--stalled", "--active", "--running", "--scheduled", "--all"},

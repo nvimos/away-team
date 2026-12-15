@@ -51,6 +51,14 @@ func NewTracker(src job.IdleSource) *Tracker {
 	return &Tracker{src: src}
 }
 
+// WithSource returns a copy of t reading from src, keeping the activity-run
+// state (grace) so swapping in a hook source does not forget a current run.
+func (t *Tracker) WithSource(src job.IdleSource) *Tracker {
+	c := *t
+	c.src = src
+	return &c
+}
+
 // Observe polls the idle source and updates the activity-run state at
 // now. It returns the current run's start time (zero when no run is
 // current). A new input event later than lastSeen starts a new run
