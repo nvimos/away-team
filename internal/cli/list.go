@@ -120,6 +120,30 @@ func filterRunLogGroups(groups []runlogs.JobLogs, jobs []job.Job) []runlogs.JobL
 	return kept
 }
 
+// jobsByID indexes jobs for the log-listing columns (dir basename,
+// target) and the directory colour key.
+func jobsByID(jobs []job.Job) map[string]job.Job {
+	byID := make(map[string]job.Job, len(jobs))
+	for _, j := range jobs {
+		byID[j.ID] = j
+	}
+	return byID
+}
+
+// loadJobMap reads the store without creating state and indexes jobs by
+// id; a missing store is an empty map.
+func loadJobMap(cfg Config) (map[string]job.Job, error) {
+	st, err := openStore(cfg)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := st.Load()
+	if err != nil {
+		return nil, err
+	}
+	return jobsByID(jobs), nil
+}
+
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'v': args.NoArg},
@@ -209,10 +233,18 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			fmt.Fprintf(errw, "away list: %v\n", err)
 			return ExitRejected
 		}
+		var labels map[string]job.Job
 		if restricted {
 			groups = filterRunLogGroups(groups, restrictJobs)
+			labels = jobsByID(restrictJobs)
+		} else {
+			labels, err = loadJobMap(cfg)
+			if err != nil {
+				fmt.Fprintf(errw, "away list: %v\n", err)
+				return ExitRejected
+			}
 		}
-		printRunLogGroups(out, groups)
+		printRunLogGroups(out, errw, groups, labels, filepath.Join(sd, "logs"))
 		return ExitOK
 	}
 	st, err := openStore(cfg)
@@ -310,7 +342,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		for _, j := range group {
 			var b block
-			b.lines = append(b.lines, listKV{"id", j.ID})
+			b.lines = append(b.lines, listKV{"id", colorizeDir(level, j.Dir, j.ID)})
 			head := colorizeDir(level, j.Dir, tildeDir(j.Dir, home)) +
 				" target: " + j.Target + " vars: " + sortedVarString(j.Vars)
 			if j.UI {

@@ -604,7 +604,12 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintf(errw, "away logs: %v\n", lerr)
 				return ExitRejected
 			}
-			printRunLogGroups(out, groups)
+			labels, jerr := loadJobMap(cfg)
+			if jerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", jerr)
+				return ExitRejected
+			}
+			printRunLogGroups(out, errw, groups, labels, filepath.Join(dir, "logs"))
 			return ExitOK
 		}
 		if res.Args[0] == "." {
@@ -622,7 +627,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintf(errw, "away logs: %v\n", lerr)
 				return ExitRejected
 			}
-			printRunLogGroups(out, filterRunLogGroups(groups, jobs))
+			printRunLogGroups(out, errw, filterRunLogGroups(groups, jobs), jobsByID(jobs), filepath.Join(dir, "logs"))
 			return ExitOK
 		}
 		st, serr := openStore(cfg)
@@ -642,11 +647,10 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		if len(files) == 0 {
 			printNoLog(cfg, out, j)
+			fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(filepath.Join(dir, "logs")))
 			return ExitOK
 		}
-		for _, f := range files {
-			fmt.Fprintf(out, "%s  %d\n", f.Name, f.Size)
-		}
+		printRunLogGroups(out, errw, []runlogs.JobLogs{{JobID: j.ID, Files: files}}, jobsByID([]job.Job{j}), filepath.Join(dir, "logs"))
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
@@ -679,7 +683,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintf(errw, "away logs: %v\n", lerr)
 				return ExitRejected
 			}
-			printRunLogGroups(out, filterRunLogGroups(groups, folderJobs))
+			printRunLogGroups(out, errw, filterRunLogGroups(groups, folderJobs), jobsByID(folderJobs), filepath.Join(dir, "logs"))
 			fmt.Fprintf(errw, "away logs: %d jobs in this folder; name one to read a log\n", len(folderJobs))
 			return ExitOK
 		}
@@ -778,21 +782,44 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	return ExitOK
 }
 
-// printRunLogGroups prints the grouped listing shared by
-// `away logs -l` (no id) and `away list --logs`: one bare job-id
-// header per job (ids sorted by runlogs.List), each file line
-// indented two spaces as "<filename>  <bytes>". No groups at all
-// says so.
-func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs) {
+// printRunLogGroups prints the shared log listing for `away logs -l`
+// and `away list --logs`: one line per retained file,
+// "<id>  <filename>  <bytes>  <dir-basename>  <target>", with each
+// job's files in runlogs order (newest first) and no header line.
+// The id, filename and dir basename take the job directory's D41
+// colour; removed/unknown jobs fall back to the job ID as the colour
+// key and print "-" for dir basename and target. The logs root goes to
+// stderr at the end, keeping stdout data-only; no groups at all says
+// "no run logs found" on stdout.
+func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, logsDir string) {
+	level := listColorLevel(out)
 	if len(groups) == 0 {
 		fmt.Fprintln(out, "no run logs found")
-		return
-	}
-	for _, g := range groups {
-		fmt.Fprintln(out, g.JobID)
-		for _, f := range g.Files {
-			fmt.Fprintf(out, "  %s  %d\n", f.Name, f.Size)
+	} else {
+		for _, g := range groups {
+			dirKey := g.JobID
+			dirBase, target := "-", "-"
+			if j, ok := jobs[g.JobID]; ok {
+				if j.Dir != "" {
+					dirKey = j.Dir
+				}
+				if b := filepath.Base(filepath.Clean(j.Dir)); b != "" && b != "." && b != string(filepath.Separator) {
+					dirBase = b
+				}
+				if j.Target != "" {
+					target = j.Target
+				}
+			}
+			id := colorizeDir(level, dirKey, g.JobID)
+			base := colorizeDir(level, dirKey, dirBase)
+			for _, f := range g.Files {
+				fmt.Fprintf(out, "%s  %s  %d  %s  %s\n",
+					id, colorizeDir(level, dirKey, f.Name), f.Size, base, target)
+			}
 		}
+	}
+	if logsDir != "" {
+		fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsDir))
 	}
 }
 

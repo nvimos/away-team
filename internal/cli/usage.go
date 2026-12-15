@@ -61,18 +61,23 @@ prints "no jobs in this folder" (exit 0).
                      newest). Selection is by recency order, not
                      by last_run_log. A -N before the id, several
                      -N, or -N with -l is a usage error (exit 2).
-  -l, --list         list the retained log files, newest first, as
-                     "<filename>  <bytes>". With an id, that job's
-                     files only; with ".", the grouped listing of
-                     the current folder's jobs, exactly as
-                     "away list --logs ." (jobs without files are
-                     omitted, no hint line); without one, every job
-                     directory with logs under logs/ (removed jobs
-                     included), grouped under a bare job-id header
-                     (directories without logs are omitted). A known
-                     job with no files says so (exit 0); an unknown
-                     id is an error (exit 1). -l with --prune/--keep
-                     or -N is a usage error (exit 2).
+  -l, --list         list the retained log files, newest first, one
+                     line per file as "<id>  <filename>  <bytes>
+                     <dir-basename>  <target>" (the filename carries
+                     the UTC start stamp; removed jobs show "-" for
+                     dir-basename and target), with the id, filename
+                     and dir-basename coloured by the job's directory
+                     colour; the logs root directory is printed at
+                     the bottom to stderr. With an id, that job's
+                     files only; with ".", the listing of the current
+                     folder's jobs, exactly as "away list --logs ."
+                     (jobs without files are omitted, no hint line);
+                     without one, every job directory with logs under
+                     logs/ (removed jobs included; directories
+                     without logs are omitted). A known job with no
+                     files says so (exit 0); an unknown id is an
+                     error (exit 1). -l with --prune/--keep or -N is a
+                     usage error (exit 2).
   --prune --keep N   keep the N newest log files of every job (removed
                      jobs included) and delete the rest; prints one
                      line per job that lost files. --keep 0 deletes

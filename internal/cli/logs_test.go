@@ -412,56 +412,61 @@ func TestLogsPruneSkipsInUseNote(t *testing.T) {
 }
 
 // TestLogsListSingleJob pins `logs -l <id>` and `logs --list <id>`:
-// unindented "<filename>  <bytes>" lines, newest-first with the
-// collision suffix numeric (-10 newer than -2), foreign files and
-// loose files under logs/ ignored, exit 0.
+// "<id>  <filename>  <bytes>  <dir-basename>  <target>" lines,
+// newest-first with the collision suffix numeric (-10 newer than -2),
+// foreign files and loose files under logs/ ignored, exit 0, and the
+// logs root on stderr.
 func TestLogsListSingleJob(t *testing.T) {
 	state := logsState(t)
-	j := addStateJob(t, state, t.TempDir(), job.StateDone, "all")
+	dir := t.TempDir()
+	j := addStateJob(t, state, dir, job.StateDone, "all")
 	writeRunLog(t, state, j.ID, "20261213T000001.000Z.log", "d")
 	writeRunLog(t, state, j.ID, "20261213T114808.455Z.log", "aa")
 	writeRunLog(t, state, j.ID, "20261213T114808.455Z-2.log", "bbb")
 	writeRunLog(t, state, j.ID, "20261213T114808.455Z-10.log", "cccc")
 	writeRunLog(t, state, j.ID, "notes.txt", "foreign")
 	writeRunLog(t, state, "", "20261213T000009.000Z.log", "loose")
-	want := "20261213T114808.455Z-10.log  4\n" +
-		"20261213T114808.455Z-2.log  3\n" +
-		"20261213T114808.455Z.log  2\n" +
-		"20261213T000001.000Z.log  1\n"
+	base := filepath.Base(dir)
+	want := j.ID + "  20261213T114808.455Z-10.log  4  " + base + "  all\n" +
+		j.ID + "  20261213T114808.455Z-2.log  3  " + base + "  all\n" +
+		j.ID + "  20261213T114808.455Z.log  2  " + base + "  all\n" +
+		j.ID + "  20261213T000001.000Z.log  1  " + base + "  all\n"
 	for _, args := range [][]string{
 		{"logs", "-l", j.ID},
 		{"logs", "--list", j.ID},
 		{"logs", "-l", j.ID[:4]}, // unique prefix resolves like findJob
 	} {
 		code, out, errw := logsCall(t, state, args...)
-		if code != ExitOK || out != want || errw != "" {
-			t.Fatalf("%v: code %d out %q err %q, want out %q", args, code, out, errw, want)
+		if code != ExitOK || out != want || errw != logsDirLine(state) {
+			t.Fatalf("%v: code %d out %q err %q, want out %q err %q", args, code, out, errw, want, logsDirLine(state))
 		}
 	}
 }
 
 // TestLogsListAllGrouped pins `logs -l` with no id and the identical
-// `list --logs` listing: every job directory under logs/ grouped
-// under its bare id (an orphan with no store job included), ids
-// sorted, foreign-only directories omitted.
+// `list --logs` listing: every job directory under logs/ with one
+// line per file carrying id, dir basename and target (an orphan with
+// no store job gets "-" placeholders), ids sorted, foreign-only
+// directories omitted, logs root on stderr.
 func TestLogsListAllGrouped(t *testing.T) {
 	state := logsState(t)
-	j1 := addStateJob(t, state, t.TempDir(), job.StateDone, "all")
-	j2 := addStateJob(t, state, t.TempDir(), job.StateFailed, "all")
+	dir1, dir2 := t.TempDir(), t.TempDir()
+	j1 := addStateJob(t, state, dir1, job.StateDone, "all")
+	j2 := addStateJob(t, state, dir2, job.StateFailed, "build")
 	writeRunLog(t, state, j1.ID, "20261213T000001.000Z.log", "x")
 	writeRunLog(t, state, j1.ID, "20261213T000002.000Z.log", "xx")
 	writeRunLog(t, state, j2.ID, "20261213T000001.000Z.log", "xxx")
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "xxxx")
 	writeRunLog(t, state, "foreign0", "notes.txt", "x")
 	want := wantLogGroups(map[string][]string{
-		j1.ID:     {"20261213T000002.000Z.log  2", "20261213T000001.000Z.log  1"},
-		j2.ID:     {"20261213T000001.000Z.log  3"},
-		"orphan0": {"20261213T000001.000Z.log  4"},
+		j1.ID:     {"20261213T000002.000Z.log  2  " + filepath.Base(dir1) + "  all", "20261213T000001.000Z.log  1  " + filepath.Base(dir1) + "  all"},
+		j2.ID:     {"20261213T000001.000Z.log  3  " + filepath.Base(dir2) + "  build"},
+		"orphan0": {"20261213T000001.000Z.log  4  -  -"},
 	})
 	for _, args := range [][]string{{"logs", "-l"}, {"logs", "--list"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
-		if code != ExitOK || out != want || errw != "" {
-			t.Fatalf("%v: code %d out %q err %q, want out %q", args, code, out, errw, want)
+		if code != ExitOK || out != want || errw != logsDirLine(state) {
+			t.Fatalf("%v: code %d out %q err %q, want out %q err %q", args, code, out, errw, want, logsDirLine(state))
 		}
 	}
 }
@@ -474,8 +479,8 @@ func TestLogsListEmptyAndUnknown(t *testing.T) {
 	j := addStateJob(t, state, t.TempDir(), job.StateDone, "all")
 	code, out, errw := logsCall(t, state, "logs", "-l", j.ID)
 	want := "no run log recorded for " + j.ID + ": it has not run yet\n"
-	if code != ExitOK || out != want || errw != "" {
-		t.Fatalf("known job no files: code %d out %q err %q, want %q", code, out, errw, want)
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("known job no files: code %d out %q err %q, want %q err %q", code, out, errw, want, logsDirLine(state))
 	}
 	unknown := "000000"
 	if j.ID[0] == '0' {
@@ -488,14 +493,18 @@ func TestLogsListEmptyAndUnknown(t *testing.T) {
 }
 
 // TestLogsListNoLogsAtAll pins the all-form empty outcome for both
-// commands: a message, exit 0.
+// commands: a message on stdout, the logs root on stderr, exit 0, and
+// no state created.
 func TestLogsListNoLogsAtAll(t *testing.T) {
 	state := logsState(t)
 	for _, args := range [][]string{{"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
-		if code != ExitOK || out != "no run logs found\n" || errw != "" {
-			t.Fatalf("%v: code %d out %q err %q", args, code, out, errw)
+		if code != ExitOK || out != "no run logs found\n" || errw != logsDirLine(state) {
+			t.Fatalf("%v: code %d out %q err %q, want out %q err %q", args, code, out, errw, "no run logs found\n", logsDirLine(state))
 		}
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("listing must not create state %s (stat err %v)", state, err)
 	}
 }
 
@@ -596,9 +605,10 @@ func TestLogsListAndIndexUsageErrors(t *testing.T) {
 		}
 	}
 	// Nothing was pruned or damaged by the usage errors.
-	code, out, _ := logsCall(t, state, "logs", "-l", j.ID)
-	if code != ExitOK || out != "20261213T000001.000Z.log  1\n" {
-		t.Fatalf("after usage errors: code %d out %q", code, out)
+	code, out, errw := logsCall(t, state, "logs", "-l", j.ID)
+	want := j.ID + "  20261213T000001.000Z.log  1  " + filepath.Base(j.Dir) + "  all\n"
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("after usage errors: code %d out %q err %q, want out %q", code, out, errw, want)
 	}
 }
 
@@ -617,18 +627,21 @@ func TestListLogsRestrictions(t *testing.T) {
 	writeRunLog(t, state, jB.ID, "20261213T000001.000Z.log", "bb")
 	writeRunLog(t, state, jC.ID, "20261213T000001.000Z.log", "ccc")
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "dddd")
-	one := func(body string) []string { return []string{"20261213T000001.000Z.log  " + fmt.Sprint(len(body))} }
+	one := func(body, dir, target string) []string {
+		return []string{"20261213T000001.000Z.log  " + fmt.Sprint(len(body)) + "  " + filepath.Base(dir) + "  " + target}
+	}
 	all := wantLogGroups(map[string][]string{
-		jA.ID: one("a"), jB.ID: one("bb"), jC.ID: one("ccc"), "orphan0": one("dddd"),
+		jA.ID: one("a", dirA, "all"), jB.ID: one("bb", dirB, "all"),
+		jC.ID: one("ccc", dirB, "other"), "orphan0": {"20261213T000001.000Z.log  4  -  -"},
 	})
 	code, out, errw := logsCall(t, state, "list", "--logs")
-	if code != ExitOK || out != all || errw != "" {
-		t.Fatalf("unrestricted: code %d out %q err %q, want %q", code, out, errw, all)
+	if code != ExitOK || out != all || errw != logsDirLine(state) {
+		t.Fatalf("unrestricted: code %d out %q err %q, want %q err %q", code, out, errw, all, logsDirLine(state))
 	}
-	code, out, _ = logsCall(t, state, "list", "--logs", "failed")
-	want := wantLogGroups(map[string][]string{jB.ID: one("bb")})
-	if code != ExitOK || out != want {
-		t.Fatalf("state restriction: code %d out %q, want %q", code, out, want)
+	code, out, errw = logsCall(t, state, "list", "--logs", "failed")
+	want := wantLogGroups(map[string][]string{jB.ID: one("bb", dirB, "all")})
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("state restriction: code %d out %q err %q, want %q err %q", code, out, errw, want, logsDirLine(state))
 	}
 	old, err := os.Getwd()
 	if err != nil {
@@ -638,15 +651,17 @@ func TestListLogsRestrictions(t *testing.T) {
 	if err := os.Chdir(dirB); err != nil {
 		t.Fatal(err)
 	}
-	code, out, _ = logsCall(t, state, "list", "--logs", ".")
-	want = wantLogGroups(map[string][]string{jB.ID: one("bb"), jC.ID: one("ccc")})
-	if code != ExitOK || out != want {
-		t.Fatalf("dot restriction: code %d out %q, want %q", code, out, want)
+	code, out, errw = logsCall(t, state, "list", "--logs", ".")
+	want = wantLogGroups(map[string][]string{
+		jB.ID: one("bb", dirB, "all"), jC.ID: one("ccc", dirB, "other"),
+	})
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("dot restriction: code %d out %q err %q, want %q err %q", code, out, errw, want, logsDirLine(state))
 	}
-	code, out, _ = logsCall(t, state, "list", "--logs", ".", "failed")
-	want = wantLogGroups(map[string][]string{jB.ID: one("bb")})
-	if code != ExitOK || out != want {
-		t.Fatalf("dot+state restriction: code %d out %q, want %q", code, out, want)
+	code, out, errw = logsCall(t, state, "list", "--logs", ".", "failed")
+	want = wantLogGroups(map[string][]string{jB.ID: one("bb", dirB, "all")})
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("dot+state restriction: code %d out %q err %q, want %q err %q", code, out, errw, want, logsDirLine(state))
 	}
 }
 
