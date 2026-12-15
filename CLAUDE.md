@@ -139,6 +139,14 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   (commands in one column, flags ~4 columns right of the first argument,
   descriptions aligned per section). Every defined command and current flag
   must appear in help; tests cover presence only, never column positions.
+- Usage forms (Project Director, 2026-12-15, TASK-369): never join forms with
+  ` | `. Stack one form per line under `usage:`, ordered by likeness; each
+  shared flag gets its own column and a missing flag leaves a gap:
+  ```
+  usage: away logs <id>          [-N] [-v] [-r]
+         away logs -l [<id>|.]        [-v] [-r]
+         away logs --prune --keep N
+  ```
 - `make install` requires a clean tree (`git status --porcelain` empty) and
   green `go vet ./...` + `go test ./...`; a dirty tree makes the stamped git
   hash a lie. Only the PM installs after merges.
