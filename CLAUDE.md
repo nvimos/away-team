@@ -360,3 +360,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Bare `away` batches target checks into one `make -pn <target>...` call and
   splits only on nonzero exit (`makefile.CheckTargetsWithRunner`); 12 targets
   went 11.9s -> ~2s. The remaining cost is make parsing the Makefile itself.
+- Never force-kill a process that writes buffered output: its tail is lost
+  (`hooks.log` was cut at 16384 bytes). Flush per line, or stop it cleanly
+  (`-stop <file>`) and force-kill only as a fallback.
+- On "No space left on device", stop and report; check `df -h` before a retry.
+  `sed -i` or a git write on a full disk can leave a half-written file.
