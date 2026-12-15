@@ -75,6 +75,20 @@ func TestColorizeDirEscapeSequences(t *testing.T) {
 	}
 }
 
+// The palette has no red and no green: they read as failure/success.
+func TestDirPaletteHasNoRedOrGreen(t *testing.T) {
+	t.Parallel()
+	for _, c := range dirPalette {
+		if c.name == "red" || c.name == "green" {
+			t.Errorf("palette entry %q is forbidden (reads as failure/success)", c.name)
+		}
+		switch c.code16 {
+		case 31, 32, 91, 92:
+			t.Errorf("palette entry %q uses red/green SGR 16-color code %d", c.name, c.code16)
+		}
+	}
+}
+
 func TestDetectColorLevelLadder(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

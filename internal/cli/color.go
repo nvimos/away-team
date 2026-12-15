@@ -1,6 +1,7 @@
-// Directory color coding for `away list` (owner decision D41): the
-// value after dir= is colorized so jobs from the same folder group
-// visually. The color index is a hash of the dir string (FNV-1a 32-bit
+// Directory color coding for `away list` (owner decision D41): the job
+// id is colorized with its directory's colour so jobs from the same
+// folder group visually (TASK-348: only the id is coloured). The color
+// index is a hash of the dir string (FNV-1a 32-bit
 // over the stored normalized dir — stable across runs and machines,
 // same dir = same color). Degradation ladder: truecolor (or 256-color)
 // when the terminal supports it, else the 16-color ANSI set, else a
@@ -29,27 +30,29 @@ const (
 
 // dirPalette has 12 visually distinct colors. The same entry serves all
 // three ladder rungs: RGB for truecolor, the nearest xterm-256 code,
-// and a 16-color ANSI code.
+// and a 16-color ANSI code. No red and no green (Project Director,
+// 2026-12-15, TASK-348): they read as failure/success. The 16-color
+// codes avoid SGR 31/32 and 91/92 for the same reason.
 type dirColor struct {
 	name    string
 	r, g, b uint8
 	code256 int
-	code16  int // SGR parameter (31-36, 91-96)
+	code16  int // SGR parameter
 }
 
 var dirPalette = []dirColor{
-	{"red", 203, 46, 46, 196, 31},
-	{"green", 46, 160, 67, 34, 32},
-	{"yellow", 214, 180, 20, 220, 33},
-	{"blue", 40, 110, 210, 33 + 8, 34},
+	{"yellow", 214, 180, 20, 220, 93},
+	{"blue", 40, 110, 210, 33, 34},
 	{"magenta", 160, 60, 180, 129, 35},
 	{"cyan", 30, 150, 160, 44, 36},
-	{"orange", 220, 120, 20, 208, 91},
-	{"purple", 120, 80, 210, 99, 92},
-	{"teal", 30, 170, 120, 37, 93},
-	{"pink", 220, 90, 150, 205, 94},
-	{"lime", 120, 190, 40, 70, 95},
-	{"brown", 170, 110, 40, 130, 96},
+	{"orange", 220, 120, 20, 208, 33},
+	{"purple", 120, 80, 210, 99, 94},
+	{"sky", 60, 170, 230, 39, 96},
+	{"pink", 220, 90, 150, 205, 95},
+	{"brown", 170, 110, 40, 130, 33},
+	{"violet", 170, 130, 240, 141, 94},
+	{"gold", 230, 200, 60, 184, 93},
+	{"steel", 120, 140, 160, 67, 90},
 }
 
 // dirHash is the stable color index source: FNV-1a 32-bit over the dir

@@ -36,7 +36,7 @@ func TestListJobIDColoredLikeDir(t *testing.T) {
 	}
 	home, _ := os.UserHomeDir()
 	wantID := "id: " + colorizeDir(colorTruecolor, j.Dir, j.ID) + "\n"
-	wantDir := "dir: " + colorizeDir(colorTruecolor, j.Dir, tildeDir(j.Dir, home)) + " target: all"
+	wantDir := "dir: " + tildeDir(j.Dir, home) + " target: all"
 	if !strings.Contains(out, wantID) {
 		t.Fatalf("job id not coloured with the dir colour:\n%q\nwant %q", out, wantID)
 	}
@@ -78,7 +78,7 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	for _, id := range ids {
 		lines = append(lines, lineByID[id]...)
 	}
-	// Only id and target are coloured; start and dir stay plain.
+	// Only id is coloured; start, dir and target stay plain.
 	want := wantLogTable(colorTruecolor, lines)
 	for _, args := range [][]string{{"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)

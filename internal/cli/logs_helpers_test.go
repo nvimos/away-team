@@ -44,8 +44,8 @@ type logLine struct {
 
 // wantLogTable renders the expected listing independently of
 // formatRunRows: header "id start age bytes dir target", age from the
-// minute stamp against logsNow, age/bytes/dir right-aligned, id and
-// target coloured at level.
+// minute stamp against logsNow, age/bytes/dir right-aligned, only id
+// coloured at level.
 func wantLogTable(level colorLevel, lines []logLine) string {
 	rows := [][]string{{"id", "start", "age", "bytes", "dir", "target"}}
 	for _, l := range lines {
@@ -78,7 +78,7 @@ func wantLogTable(level colorLevel, lines []logLine) string {
 				b.WriteString("  ")
 			}
 			pad := strings.Repeat(" ", w[i]-len(c))
-			if ri > 0 && (i == 0 || i == 5) {
+			if ri > 0 && i == 0 {
 				c = colorizeDir(level, lines[ri-1].key, c)
 			}
 			if right[i] {

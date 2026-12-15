@@ -195,9 +195,9 @@ func TestListDefaultUnchangedWithoutV(t *testing.T) {
 	var want bytes.Buffer
 	home, _ := os.UserHomeDir() // the temp dir may be under home
 	fmt.Fprintf(&want, "scheduled:1\n       id: %s\n      dir: %s target: %s vars: %s\n\n", bare.ID,
-		colorizeDir(listColorLevel(&want), bare.Dir, tildeDir(bare.Dir, home)), bare.Target, sortedVarString(bare.Vars))
+		tildeDir(bare.Dir, home), bare.Target, sortedVarString(bare.Vars))
 	fmt.Fprintf(&want, "done:1\n       id: %s\n      dir: %s target: %s vars: %s\n   reason: %s\n\n", full.ID,
-		colorizeDir(listColorLevel(&want), full.Dir, tildeDir(full.Dir, home)), full.Target, sortedVarString(full.Vars), full.Reason)
+		tildeDir(full.Dir, home), full.Target, sortedVarString(full.Vars), full.Reason)
 	if out.String() != want.String() {
 		t.Fatalf("default listing changed:\n got %q\nwant %q", out.String(), want.String())
 	}

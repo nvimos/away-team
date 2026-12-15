@@ -124,13 +124,13 @@ type tableCell struct {
 // runCells orders a row's columns: with valueName "exit" the order is
 // exit, id, start, age, dir, target; otherwise (bytes) it is id,
 // start, age, <value>, dir, target. Numbers, age and dir are right-
-// aligned; only id and target are coloured.
+// aligned; only id is coloured (target stays plain).
 func runCells(r runRow, valueName string) []tableCell {
 	id := tableCell{text: r.id, color: true}
 	stamp := tableCell{text: r.stamp}
 	age := tableCell{text: r.age, right: true}
 	value := tableCell{text: r.value, right: true}
-	target := tableCell{text: r.target, color: true}
+	target := tableCell{text: r.target}
 	dir := tableCell{text: r.base, right: true}
 	if valueName == "exit" {
 		return []tableCell{value, id, stamp, age, dir, target}

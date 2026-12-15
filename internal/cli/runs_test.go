@@ -60,13 +60,12 @@ func TestFormatRunRowsAligned(t *testing.T) {
 	}
 }
 
-// Only id and target are coloured; start, age, exit and dir stay plain.
+// Only id is coloured; start, age, exit, dir and target stay plain.
 func TestFormatRunRowsColour(t *testing.T) {
 	t.Parallel()
 	rows := []runRow{{id: "4b", stamp: "2026-12-15-0833", age: "9m ago", value: "0", base: "proj", target: "all", dirKey: "k"}}
 	got := formatRunRows(colorTruecolor, "exit", rows)
-	want := "   0  " + colorizeDir(colorTruecolor, "k", "4b") + "  2026-12-15-0833  9m ago  proj  " +
-		colorizeDir(colorTruecolor, "k", "all")
+	want := "   0  " + colorizeDir(colorTruecolor, "k", "4b") + "  2026-12-15-0833  9m ago  proj  all"
 	if got[1] != want {
 		t.Errorf("coloured row:\n got %q\nwant %q", got[1], want)
 	}

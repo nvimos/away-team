@@ -382,7 +382,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		for _, j := range group {
 			var b block
 			b.lines = append(b.lines, listKV{"id", colorizeDir(level, j.Dir, j.ID)})
-			head := colorizeDir(level, j.Dir, tildeDir(j.Dir, home)) +
+			head := tildeDir(j.Dir, home) +
 				" target: " + j.Target + " vars: " + sortedVarString(j.Vars)
 			if j.UI {
 				head += " ui"
@@ -433,8 +433,9 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 
 // printJobTable renders `away list -t`: one header row, then one row per
 // job in display-group order (state, id, dir, target, vars), columns
-// padded to the longest value and two spaces apart. Id and dir carry the
-// job directory's palette colour; padding stays outside the colour codes.
+// padded to the longest value and two spaces apart. Only the id carries
+// the job directory's palette colour; padding stays outside the colour
+// codes.
 func printJobTable(out io.Writer, jobs []job.Job, filter string, here bool, home string, level colorLevel) int {
 	header := []string{"state", "id", "dir", "target", "vars"}
 	type row struct {
@@ -482,7 +483,7 @@ func printJobTable(out io.Writer, jobs []job.Job, filter string, here bool, home
 		last := len(cells) - 1
 		for i, c := range cells {
 			shown := c
-			if dir != "" && (i == 1 || i == 2) {
+			if dir != "" && i == 1 {
 				shown = colorizeDir(level, dir, c)
 			}
 			b.WriteString(shown)

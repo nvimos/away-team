@@ -46,6 +46,36 @@ func TestPrintJobTable(t *testing.T) {
 	}
 }
 
+// TestPrintJobTableColourOnlyID: only the id cell carries escapes; dir,
+// target and the rest stay plain, and padding sits outside the colour.
+func TestPrintJobTableColourOnlyID(t *testing.T) {
+	t.Parallel()
+	jobs := []job.Job{{ID: "a1", Dir: `C:\w\proj`, Target: "build", State: job.StateDone}}
+	var out bytes.Buffer
+	if code := printJobTable(&out, jobs, "", false, `C:\w\proj`, colorTruecolor); code != ExitOK {
+		t.Fatalf("exit code %d, want %d", code, ExitOK)
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2:\n%s", len(lines), out.String())
+	}
+	if strings.ContainsRune(lines[0], '\x1b') {
+		t.Errorf("header must not contain escapes: %q", lines[0])
+	}
+	want := colorizeDir(colorTruecolor, jobs[0].Dir, "a1")
+	if !strings.Contains(lines[1], want) {
+		t.Errorf("id cell not coloured with dir colour: %q", lines[1])
+	}
+	// Exactly one coloured cell: the id.
+	if got := strings.Count(lines[1], "\x1b[38;2;"); got != 1 {
+		t.Errorf("got %d coloured cells, want only the id: %q", got, lines[1])
+	}
+	plain := strings.NewReplacer(want, "a1").Replace(lines[1])
+	if strings.ContainsRune(plain, '\x1b') {
+		t.Errorf("non-id cells must be plain: %q", lines[1])
+	}
+}
+
 // TestPrintJobTableFilterNoMatch: a state filter with no match exits 1.
 func TestPrintJobTableFilterNoMatch(t *testing.T) {
 	t.Parallel()

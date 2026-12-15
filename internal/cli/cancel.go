@@ -945,7 +945,7 @@ func streamRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, reverse b
 // where the timestamp is the filename's UTC start shown as
 // YYYY-MM-DD-HHMM, with each job's files in runlogs order (newest
 // first). Reverse flips the data line order (header stays on top).
-// The id and target take the job directory's D41 colour;
+// Only the id takes the job directory's D41 colour (target is plain);
 // removed/unknown jobs fall back to the job ID as the colour key and
 // print "-" for dir basename and target. The logs root goes to stderr
 // at the end, keeping stdout data-only; no groups at all says "no run
