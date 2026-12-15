@@ -39,8 +39,8 @@ func TestGitignoreDropsLauncher(t *testing.T) {
 		t.Fatalf("read .gitignore: %v", err)
 	}
 	gi := string(data)
-	if !strings.Contains(gi, "/away.exe") {
-		t.Error(".gitignore no longer ignores /away.exe")
+	if !strings.Contains(gi, "*.exe") && !strings.Contains(gi, "/away.exe") {
+		t.Error(".gitignore no longer ignores away.exe")
 	}
 	if strings.Contains(gi, "away-tick-hidden") {
 		t.Error(".gitignore still references away-tick-hidden")
