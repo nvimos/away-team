@@ -112,11 +112,21 @@ ifeq ($(strip $(cmd_$(agent))),)
 $(error agent '$(agent)' has no cmd_$(agent) rule: define cmd_$(agent) or use agent=opencode)
 endif
 
+# planning repo with backlog/ and openspec/ (away-sync reads it)
+meta ?= ../nvimos-meta
+
+.PHONY: away-sync
+away-sync: SHELL := sh
+away-sync: .SHELLFLAGS := -c
+away-sync: ## add open backlog tasks and openspec changes to away-tasks.md
+	@sh tool/away-sync.sh '$(meta)' away-tasks.md
+
 .PHONY: away-resume away-remaining
 # dry=1 (or wet unset) prints what would run — the agent command and the
 # prompt — without launching anything; away-remaining still reports. Only
 # wet=1 works the agent.
 away-resume: ## one agent work session
+	@if [ "$(wet)" = "1" ]; then $(MAKE) -s away-sync || true; fi
 	@if [ "$(wet)" != "1" ]; then \
 	  echo 'DRY (use wet=1 to run): $(cmd_$(agent))'; \
 	  echo "--- prompt ---"; cat away-prompt.md; \

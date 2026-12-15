@@ -115,6 +115,16 @@ func TestApplyOutcomeTable(t *testing.T) {
 			out: res(0, "yes", intp(5), ""), wantState: job.StateActive, wantStall: 2, wantCount: intp(5),
 		},
 		{
+			name: "yes with increased count rebaselines without a stall tick",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(4)
+				j.StallTicks = 2
+				return j
+			},
+			out: res(0, "yes", intp(9), ""), wantState: job.StateActive, wantStall: 2, wantCount: intp(9),
+		},
+		{
 			name:      "yes with no prior count sets the baseline without a stall tick",
 			job:       base,
 			out:       res(0, "yes", intp(4), ""),
