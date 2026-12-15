@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
+	"time"
 
 	"away/internal/args"
 	awayconfig "away/internal/config"
@@ -53,7 +55,8 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	level := listColorLevel(out)
 
 	fmt.Fprintln(out, "runs per job:")
-	printInfoRows(out, level, "exit", false, perJobRows(groups, jobs, exitOf))
+	now := cfgNow(cfg)
+	printInfoRows(out, level, "exit", false, perJobRows(groups, jobs, exitOf, now))
 
 	fmt.Fprintln(out, "\nrunner:")
 	printInfoRunner(out, cfg, dir)
@@ -61,39 +64,40 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	fmt.Fprintln(out, "\nrecent logs:")
 	printInfoRows(out, level, "bytes", true, latestRows(groups, jobs, func(f runlogs.File) string {
 		return fmt.Sprint(f.Size)
-	}))
+	}, now))
 
 	fmt.Fprintln(out, "\nlatest runs:")
-	printInfoRows(out, level, "exit", false, latestRows(groups, jobs, exitOf))
+	printInfoRows(out, level, "exit", false, latestRows(groups, jobs, exitOf, now))
 	return ExitOK
 }
 
-// infoRow is one "<id>  <stamp>  <value>  <dir-basename>  <target>  <vars>
-// [<path>]" line; dirKey picks the palette colour.
+// infoRow is one runRow line (runCells column order) followed by
+// "<vars>  [<path>]"; dirKey picks the palette colour.
 type infoRow struct {
-	id, stamp, value, base, target, vars, path, dirKey string
+	runRow
+	vars, path string
 }
 
 // newInfoRow fills a row: dir/target/vars from the store, or from the
 // log header for removed jobs (runMetaFor); path is the log file with
 // the home folder as ~.
-func newInfoRow(jobID string, f runlogs.File, jobs map[string]job.Job, value string) infoRow {
+func newInfoRow(jobID string, f runlogs.File, jobs map[string]job.Job, value string, now time.Time) infoRow {
 	m := runMetaFor(jobID, f, jobs)
 	home, _ := os.UserHomeDir()
-	return infoRow{id: jobID, stamp: logListStamp(f.Name), value: value,
-		base: m.base, target: m.target, vars: m.vars, path: tildeDir(f.Path, home), dirKey: m.dirKey}
+	return infoRow{runRow: runRow{id: jobID, stamp: logListStamp(f.Name), age: runAge(f.Name, now), value: value,
+		base: m.base, target: m.target, dirKey: m.dirKey}, vars: m.vars, path: tildeDir(f.Path, home)}
 }
 
 // perJobRows keeps each job's infoCount newest runs, newest first,
 // jobs in runlogs order (sorted by id).
-func perJobRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(runlogs.File) string) []infoRow {
+func perJobRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(runlogs.File) string, now time.Time) []infoRow {
 	var rows []infoRow
 	for _, g := range groups {
 		for i, f := range g.Files {
 			if i == infoCount {
 				break
 			}
-			rows = append(rows, newInfoRow(g.JobID, f, jobs, valueOf(f)))
+			rows = append(rows, newInfoRow(g.JobID, f, jobs, valueOf(f), now))
 		}
 	}
 	return rows
@@ -101,7 +105,7 @@ func perJobRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(
 
 // latestRows keeps the infoCount newest files across all jobs, newest
 // at the bottom (the `away runs` order).
-func latestRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(runlogs.File) string) []infoRow {
+func latestRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(runlogs.File) string, now time.Time) []infoRow {
 	type entry struct {
 		jobID string
 		file  runlogs.File
@@ -128,49 +132,35 @@ func latestRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(
 	}
 	rows := make([]infoRow, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, newInfoRow(e.jobID, e.file, jobs, valueOf(e.file)))
+		rows = append(rows, newInfoRow(e.jobID, e.file, jobs, valueOf(e.file), now))
 	}
 	return rows
 }
 
-// printInfoRows prints a header row ("id  start  <valueName>  dir  target
-// vars [path]") and the rows with aligned columns (padding computed on
-// the plain text, colour added after), or "-" when there are none.
+// printInfoRows prints a header row and the rows indented two spaces,
+// in the runCells column order (as `away runs` for exit, `away logs -l`
+// for bytes) followed by vars and, with showPath, the log path; or "-"
+// when there are none.
 func printInfoRows(out io.Writer, level colorLevel, valueName string, showPath bool, rows []infoRow) {
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "  -")
 		return
 	}
-	head := infoRow{id: "id", stamp: "start", value: valueName, base: "dir", target: "target", vars: "vars", path: "path"}
-	all := append([]infoRow{head}, rows...)
-	var wID, wStamp, wValue, wBase, wTarget, wVars int
-	for _, r := range all {
-		wID = max(wID, len(r.id))
-		wStamp = max(wStamp, len(r.stamp))
-		wValue = max(wValue, len(r.value))
-		wBase = max(wBase, len(r.base))
-		wTarget = max(wTarget, len(r.target))
-		wVars = max(wVars, len(r.vars))
-	}
-	pad := colPad
-	for i, r := range all {
-		id, stamp, base := r.id, r.stamp, r.base
-		if i > 0 {
-			id = colorizeDir(level, r.dirKey, r.id)
-			stamp = colorizeDir(level, r.dirKey, r.stamp)
-			base = colorizeDir(level, r.dirKey, r.base)
-		}
-		line := fmt.Sprintf("  %s%s  %s%s  %s%s  %s%s  %s%s  %s",
-			id, pad(r.id, wID),
-			stamp, pad(r.stamp, wStamp),
-			pad(r.value, wValue), r.value,
-			base, pad(r.base, wBase),
-			r.target, pad(r.target, wTarget),
-			r.vars)
+	extra := func(vars, path string) []tableCell {
+		cells := []tableCell{{text: vars}}
 		if showPath {
-			line += pad(r.vars, wVars) + "  " + r.path
+			cells = append(cells, tableCell{text: path})
 		}
-		fmt.Fprintln(out, line)
+		return cells
+	}
+	table := [][]tableCell{append(runCells(runHeader(valueName), valueName), extra("vars", "path")...)}
+	keys := []string{""}
+	for _, r := range rows {
+		table = append(table, append(runCells(r.runRow, valueName), extra(r.vars, r.path)...))
+		keys = append(keys, r.dirKey)
+	}
+	for _, line := range formatTable(level, table, keys) {
+		fmt.Fprintln(out, "  "+strings.TrimRight(line, " "))
 	}
 }
 

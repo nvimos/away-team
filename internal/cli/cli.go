@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"away/internal/args"
 	"away/internal/job"
@@ -91,6 +92,9 @@ type Config struct {
 	// BackgroundRun overrides the detached re-exec for `away run`
 	// (tests). Nil spawns the real child; the return is the child pid.
 	BackgroundRun func(id string) (pid int, err error)
+	// Now overrides the clock for the age column of runs, logs -l and
+	// info (tests). Nil means time.Now.
+	Now func() time.Time
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string

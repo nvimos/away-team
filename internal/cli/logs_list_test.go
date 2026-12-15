@@ -64,35 +64,22 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	writeRunLog(t, state, "orphan0", "20261213T000001.000Z.log", "xxxx")
 
 	forceListColor(t, colorTruecolor)
-	lineByID := map[string][]string{
+	lineByID := map[string][]logLine{
 		jA.ID: {
-			colorizeDir(colorTruecolor, dirA, jA.ID) + "  " +
-				colorizeDir(colorTruecolor, dirA, "2026-12-13-0000") + "  2  " +
-				colorizeDir(colorTruecolor, dirA, "nvimos-away-team") + "  all",
-			colorizeDir(colorTruecolor, dirA, jA.ID) + "  " +
-				colorizeDir(colorTruecolor, dirA, "2026-12-13-0000") + "  1  " +
-				colorizeDir(colorTruecolor, dirA, "nvimos-away-team") + "  all",
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: dirA},
 		},
-		jB.ID: {
-			colorizeDir(colorTruecolor, dirB, jB.ID) + "  " +
-				colorizeDir(colorTruecolor, dirB, "2026-12-13-0000") + "  3  " +
-				colorizeDir(colorTruecolor, dirB, "moo") + "  deploy",
-		},
-		"orphan0": {
-			colorizeDir(colorTruecolor, "orphan0", "orphan0") + "  " +
-				colorizeDir(colorTruecolor, "orphan0", "2026-12-13-0000") + "  4  " +
-				colorizeDir(colorTruecolor, "orphan0", "-") + "  -",
-		},
+		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: dirB}},
+		"orphan0": {{id: "orphan0", stamp: "2026-12-13-0000", bytes: "4", base: "-", target: "-", key: "orphan0"}},
 	}
 	ids := []string{jA.ID, jB.ID, "orphan0"}
 	sort.Strings(ids)
-	var b strings.Builder
+	var lines []logLine
 	for _, id := range ids {
-		for _, line := range lineByID[id] {
-			b.WriteString(line + "\n")
-		}
+		lines = append(lines, lineByID[id]...)
 	}
-	want := b.String()
+	// Only id and target are coloured; start and dir stay plain.
+	want := wantLogTable(colorTruecolor, lines)
 	for _, args := range [][]string{{"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) {
@@ -109,7 +96,7 @@ func TestLogsListingPlainNonTTY(t *testing.T) {
 	}
 	j := addStateJob(t, state, dir, job.StateDone, "all")
 	writeRunLog(t, state, j.ID, "20261213T000001.000Z.log", "x")
-	want := fmt.Sprintf("%s  2026-12-13-0000  1  proj  all\n", j.ID)
+	want := wantLogGroups(map[string][]string{j.ID: {"2026-12-13-0000  1  proj  all"}})
 	for _, args := range [][]string{{"logs", "-l", j.ID}, {"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) {
@@ -144,9 +131,11 @@ func TestLogsListTimestampFormatAndSameMinute(t *testing.T) {
 	writeRunLog(t, state, j.ID, "20261214T235101.642Z.log", "a")
 	writeRunLog(t, state, j.ID, "20261214T235101.642Z-2.log", "bb")
 	writeRunLog(t, state, j.ID, "20261214T235902.000Z.log", "ccc")
-	want := j.ID + "  2026-12-14-2359  3  proj  all\n" +
-		j.ID + "  2026-12-14-2351  2  proj  all\n" +
-		j.ID + "  2026-12-14-2351  1  proj  all\n"
+	want := wantLogGroups(map[string][]string{j.ID: {
+		"2026-12-14-2359  3  proj  all",
+		"2026-12-14-2351  2  proj  all",
+		"2026-12-14-2351  1  proj  all",
+	}})
 	for _, args := range [][]string{{"logs", "-l", j.ID}, {"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) {
@@ -199,12 +188,12 @@ func TestLogsVerboseAndReverseOrder(t *testing.T) {
 		t.Fatalf("logs -1: code %d out %q err %q", code, out, errw)
 	}
 	// Plain -l listing reversed: default newest-first, -r oldest-first.
-	plain := fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(3))) +
-		fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(2))) +
-		fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(1)))
-	reversed := fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(1))) +
-		fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(2))) +
-		fmt.Sprintf("%s  2026-12-13-0000  %d  proj  all\n", j.ID, len(body(3)))
+	row := func(sec int) logLine {
+		return logLine{id: j.ID, stamp: "2026-12-13-0000", bytes: fmt.Sprint(len(body(sec))), base: "proj", target: "all"}
+	}
+	// The header stays on top; -r reverses only the data rows.
+	plain := wantLogTable(colorNone, []logLine{row(3), row(2), row(1)})
+	reversed := wantLogTable(colorNone, []logLine{row(1), row(2), row(3)})
 	for _, tc := range []struct {
 		args []string
 		want string

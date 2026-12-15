@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"away/internal/args"
 	"away/internal/job"
@@ -16,9 +17,9 @@ import (
 
 const runsUsage = "away runs [.]"
 
-// runRuns implements `away runs [.]`: one line per retained run log,
-// oldest first (newest at the bottom), as
-// "<id>  <YYYY-MM-DD-HHMM>  <exit>  <dir-basename>  <target>". The exit
+// runRuns implements `away runs [.]`: a header row, then one line per
+// retained run log, oldest first (newest at the bottom), as
+// "<exit>  <id>  <YYYY-MM-DD-HHMM>  <age>  <target>  <dir-basename>". The exit
 // column is the footer's exit code, or "-" when the log has no footer
 // (still running, or its supervisor died). Run history is the run-log
 // files: the same traversal as `away logs -l`.
@@ -62,13 +63,13 @@ func runRuns(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		groups = filterRunLogGroups(groups, here)
 	}
-	printRuns(out, groups, jobs, func(f runlogs.File) string { return runExit(f.Path) })
+	printRuns(out, groups, jobs, func(f runlogs.File) string { return runExit(f.Path) }, cfgNow(cfg))
 	return ExitOK
 }
 
 // printRuns prints the run lines oldest first; exitOf supplies the
 // result column (a seam for tests).
-func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, exitOf func(runlogs.File) string) {
+func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, exitOf func(runlogs.File) string, now time.Time) {
 	type entry struct {
 		jobID string
 		file  runlogs.File
@@ -99,39 +100,131 @@ func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job,
 	for _, e := range entries {
 		m := runMetaFor(e.jobID, e.file, jobs)
 		rows = append(rows, runRow{id: e.jobID, stamp: logListStamp(e.file.Name),
-			value: exitOf(e.file), base: m.base, target: m.target, dirKey: m.dirKey})
+			age: runAge(e.file.Name, now), value: exitOf(e.file), base: m.base, target: m.target, dirKey: m.dirKey})
 	}
-	for _, line := range formatRunRows(level, rows) {
+	for _, line := range formatRunRows(level, "exit", rows) {
 		fmt.Fprintln(out, line)
 	}
 }
 
-// runRow is one "<id>  <stamp>  <value>  <dir-basename>  <target>" line
-// of `away runs` / `away logs -l`; value is the exit code or byte size.
+// runRow is one line of `away runs` / `away logs -l` / `away info`;
+// value is the exit code or byte size.
 type runRow struct {
-	id, stamp, value, base, target, dirKey string
+	id, stamp, age, value, base, target, dirKey string
 }
 
-// formatRunRows pads id, stamp and dir to the widest value over all rows
-// and right-aligns value; padding sits outside the colour codes.
-func formatRunRows(level colorLevel, rows []runRow) []string {
-	var wID, wStamp, wValue, wBase int
-	for _, r := range rows {
-		wID = max(wID, len(r.id))
-		wStamp = max(wStamp, len(r.stamp))
-		wValue = max(wValue, len(r.value))
-		wBase = max(wBase, len(r.base))
+// tableCell is one cell of an aligned table: right-aligned or not,
+// and coloured with the dirKey palette colour or plain.
+type tableCell struct {
+	text  string
+	right bool
+	color bool
+}
+
+// runCells orders a row's columns: with valueName "exit" the order is
+// exit, id, start, age, target, dir; otherwise (bytes) it is id,
+// start, age, <value>, target, dir. Numbers, age and dir are right-
+// aligned; only id and target are coloured.
+func runCells(r runRow, valueName string) []tableCell {
+	id := tableCell{text: r.id, color: true}
+	stamp := tableCell{text: r.stamp}
+	age := tableCell{text: r.age, right: true}
+	value := tableCell{text: r.value, right: true}
+	target := tableCell{text: r.target, color: true}
+	dir := tableCell{text: r.base, right: true}
+	if valueName == "exit" {
+		return []tableCell{value, id, stamp, age, target, dir}
 	}
-	lines := make([]string, 0, len(rows))
+	return []tableCell{id, stamp, age, value, target, dir}
+}
+
+// runHeader is the header row for runCells.
+func runHeader(valueName string) runRow {
+	return runRow{id: "id", stamp: "start", age: "age", value: valueName, base: "dir", target: "target"}
+}
+
+// formatRunRows prints a header row then the rows, columns padded to
+// the widest value (header included); padding sits outside colour codes.
+func formatRunRows(level colorLevel, valueName string, rows []runRow) []string {
+	table := [][]tableCell{runCells(runHeader(valueName), valueName)}
+	keys := []string{""}
 	for _, r := range rows {
-		lines = append(lines, fmt.Sprintf("%s%s  %s%s  %s%s  %s%s  %s",
-			colorizeDir(level, r.dirKey, r.id), colPad(r.id, wID),
-			colorizeDir(level, r.dirKey, r.stamp), colPad(r.stamp, wStamp),
-			colPad(r.value, wValue), r.value,
-			colorizeDir(level, r.dirKey, r.base), colPad(r.base, wBase),
-			r.target))
+		table = append(table, runCells(r, valueName))
+		keys = append(keys, r.dirKey)
+	}
+	return formatTable(level, table, keys)
+}
+
+// formatTable aligns cells by column with two spaces between columns;
+// row 0 is the header and is never coloured. The last column of a
+// left-aligned cell gets no trailing padding.
+func formatTable(level colorLevel, table [][]tableCell, keys []string) []string {
+	var widths []int
+	for _, row := range table {
+		for i, c := range row {
+			if i >= len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], len(c.text))
+		}
+	}
+	lines := make([]string, 0, len(table))
+	for ri, row := range table {
+		var b strings.Builder
+		for i, c := range row {
+			if i > 0 {
+				b.WriteString("  ")
+			}
+			text := c.text
+			if c.color && ri > 0 {
+				text = colorizeDir(level, keys[ri], c.text)
+			}
+			pad := colPad(c.text, widths[i])
+			switch {
+			case c.right:
+				b.WriteString(pad + text)
+			case i == len(row)-1:
+				b.WriteString(text)
+			default:
+				b.WriteString(text + pad)
+			}
+		}
+		lines = append(lines, b.String())
 	}
 	return lines
+}
+
+// runAge renders how long ago the run in log file name started:
+// "Ns ago" under a minute, "Nm ago" under an hour, else whole hours
+// "Nh ago"; "-" when the name carries no stamp.
+func runAge(name string, now time.Time) string {
+	if len(name) < 15 {
+		return "-"
+	}
+	start, err := time.Parse("20060102T150405", name[:15])
+	if err != nil {
+		return "-"
+	}
+	d := now.Sub(start)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d/time.Minute))
+	default:
+		return fmt.Sprintf("%dh ago", int(d/time.Hour))
+	}
+}
+
+// cfgNow is the current time for age columns: cfg.Now when set (tests).
+func cfgNow(cfg Config) time.Time {
+	if cfg.Now != nil {
+		return cfg.Now()
+	}
+	return time.Now()
 }
 
 // colPad returns the spaces that widen s to w columns.
