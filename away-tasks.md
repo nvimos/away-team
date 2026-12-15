@@ -438,7 +438,7 @@ deletes or rewrites other boxes.
 - [ ] away list -v --id <id>: show only that job (ac: 0/4). TASK-347 (backlog: To Do).
   Done when: backlog TASK-347 is Done, tested and committed.
 
-- [ ] away listings: colour only the id (ac: 0/4). TASK-348 (backlog: To Do).
+- [x] away listings: colour only the id (ac: 0/4). TASK-348 (backlog: To Do).
   Done when: backlog TASK-348 is Done, tested and committed.
 
 - [ ] away jobs: alias of away list (ac: 0/4). TASK-349 (backlog: To Do).
@@ -452,4 +452,28 @@ deletes or rewrites other boxes.
 
 - [ ] away config: verb may come after the key; bare key means get (ac: 0/4). TASK-352 (backlog: To Do).
   Done when: backlog TASK-352 is Done, tested and committed.
+
+- [ ] away add: status-line scan misses lines held in make variables (ac: 0/3). TASK-356 (backlog: To Do).
+  Done when: backlog TASK-356 is Done, tested and committed.
+
+- [ ] away scenario sim: harness (store, in-process cli, tick step, fake clock) (ac: 0/2). TASK-357 (backlog: To Do).
+  Done when: backlog TASK-357 is Done, tested and committed.
+
+- [ ] away scenario sim: scripted fake make per target (ac: 0/2). TASK-358 (backlog: To Do).
+  Done when: backlog TASK-358 is Done, tested and committed.
+
+- [ ] away scenario sim: done, stall, checker fallback scenarios (ac: 0/3). TASK-359 (backlog: To Do).
+  Done when: backlog TASK-359 is Done, tested and committed.
+
+- [ ] away scenario sim: re-add, cancel/resume, remove between ticks (ac: 0/3). TASK-360 (backlog: To Do).
+  Done when: backlog TASK-360 is Done, tested and committed.
+
+- [ ] away scenario sim: --ui fairness and gates mid-tick (ac: 0/3). TASK-361 (backlog: To Do).
+  Done when: backlog TASK-361 is Done, tested and committed.
+
+- [ ] away idle: fast hook callback (openspec away-hook-callback-fast) (ac: 0/2). TASK-362 (backlog: To Do).
+  Done when: backlog TASK-362 is Done, tested and committed.
+
+- [ ] make away-refresh: resync away-tasks.md from proposals (openspec away-tasks-refresh) (ac: 0/2). TASK-363 (backlog: To Do).
+  Done when: backlog TASK-363 is Done, tested and committed.
 
