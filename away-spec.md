@@ -81,9 +81,9 @@ away disable
 away cancel <id>
 away cancel <dir> <target>
 away cancel -i [-t <duration>]
-away resume <id>
+away resume <id> | .
 away prune [--older-than <duration>] [--dry-run]
-away stop <id>
+away stop <id> | .
 away terminate
 away logs <id> [-N | -v] [-r]
 away logs . [-N | -v] [-r]
@@ -137,6 +137,7 @@ GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
 
 `away run <id>` runs one `active` or `blocked` job now (owner, 2026-12-13, D50 supersedes the foreground-only D44):
 - `away run .` (Project Director, 2026-12-15) runs every job registered for exactly the current folder (same rule as `remove .`/`runs .`), oldest created first, one after another through the single-id path (same folder lock and live-run guard). Without `--wait` one detached child runs `away run . --wait`. `.` is not combinable with ids. No job for the folder: message on stderr, exit 1. A failed or not-started job does not stop the rest; exit 1 if any job failed, else 0; a signal/abort stops the loop with its own code (130/143).
+- `away resume .` and `away stop .` (Project Director, 2026-12-15) act on every job of exactly the current folder (shared helper `dotJobIDs`); `.` is not combinable with ids; no job for the folder: message, exit 1; exit 1 if any job fails, the rest still run. `cancel .`, `logs .`, `list .`, `runs .`, `remove .` already had it. Not added: `terminate` (global, all processes) and `status` (global counts; `list .` covers the folder).
 - No idle or battery gate, at the start or during the run: the user asked for it. The job's time cap and the outcome rules of sections 5 and 6 apply unchanged.
 - **Background by default**: without `--wait`, away re-execs itself detached and returns exit 0 immediately with the child pid (`started in background`); the outcome is visible in `away list` and the job log, not in the shell. `--wait` keeps the old blocking behaviour (result line on stdout/stderr, exit `0`/`1`). The folder lock is probed *before* backgrounding, so a busy folder refuses synchronously. The parent keeps the lock across the spawn and first writes a single-flight claim (`<lock>.claim`, carrying the child's token) exclusively under it; the child waits out the parent's hold, then clears the claim once it owns the lock. A fresh claim seen by a second background `away run`, a `--wait` run or a supervisor pick (each checked only while holding the folder lock) refuses or skips synchronously, so no check-then-release window remains; a claim older than 30 s is reaped as stale (a dead parent or child).
 - Per-project run lock (D49, internal/runlock): one make run at a time **per job folder**, named from the folder; unrelated folders run concurrently. The tick supervisor takes the same lock for its pick and skips a busy folder that cycle (`run_busy` log) instead of double-running make in one directory. Refusals name the holder pid from a readable `<lock>.pid` sidecar (D51); a stale sidecar left by a crashed holder liveness-checks to "unknown".

@@ -178,7 +178,10 @@ Prints the resume-contract template to stdout in three labelled parts
 project, write your tasks as checkboxes, then schedule with
 "away add away-resume agent=<agent>". Writes no files.
 `,
-	"stop": `away stop <id>
+	"stop": `away stop <id>|.
+
+"." stops every job registered to the current folder (exact folder);
+exit 1 when no job is registered there.
 
 Signals only the away process running that job — the tick
 supervisor while it runs the job, or that job's background/--wait
