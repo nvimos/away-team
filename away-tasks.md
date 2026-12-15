@@ -523,3 +523,6 @@ deletes or rewrites other boxes.
 - [ ] away help: usage forms stacked, flags in columns (ac: 0/4). TASK-369 (backlog: To Do).
   Done when: backlog TASK-369 is Done, tested and committed.
 
+- [ ] away logs -l: log path as last column (ac: 0/4). TASK-370 (backlog: To Do).
+  Done when: backlog TASK-370 is Done, tested and committed.
+
