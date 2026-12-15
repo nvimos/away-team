@@ -301,7 +301,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 				return ExitRejected
 			}
 		}
-		printRunLogGroups(out, errw, groups, labels, filepath.Join(sd, "logs"), false, cfgNow(cfg))
+		printRunLogGroups(out, groups, labels, false, cfgNow(cfg))
 		return ExitOK
 	}
 	st, err := openStore(cfg)

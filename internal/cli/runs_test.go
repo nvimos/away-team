@@ -29,8 +29,8 @@ func TestFooterExit(t *testing.T) {
 func TestFormatRunRowsAligned(t *testing.T) {
 	t.Parallel()
 	rows := []runRow{
-		{id: "121746", stamp: "2026-12-15-0110", age: "16h ago", value: "0", base: "moo", target: "away-pic"},
-		{id: "4b", stamp: "2026-12-15-0833", age: "9m ago", value: "12", base: "nvimos-away-team", target: "away-resume"},
+		{id: "121746", stamp: "2026-12-15-0110", age: "16h ago", value: "0", base: "moo", target: "away-pic", path: "p1"},
+		{id: "4b", stamp: "2026-12-15-0833", age: "9m ago", value: "12", base: "nvimos-away-team", target: "away-resume", path: "p2"},
 	}
 	cases := []struct {
 		valueName string
@@ -42,9 +42,9 @@ func TestFormatRunRowsAligned(t *testing.T) {
 			"  12  4b      2026-12-15-0833   9m ago  nvimos-away-team  away-resume",
 		}},
 		{"bytes", []string{
-			"id      start                age  bytes               dir  target",
-			"121746  2026-12-15-0110  16h ago      0               moo  away-pic",
-			"4b      2026-12-15-0833   9m ago     12  nvimos-away-team  away-resume",
+			"id      start                age  bytes               dir  target       path",
+			"121746  2026-12-15-0110  16h ago      0               moo  away-pic     p1",
+			"4b      2026-12-15-0833   9m ago     12  nvimos-away-team  away-resume  p2",
 		}},
 	}
 	for _, c := range cases {

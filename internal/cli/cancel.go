@@ -642,7 +642,6 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	}
-	logsPath := filepath.Join(dir, "logs")
 	if list {
 		if len(res.Args) > 1 {
 			fmt.Fprintln(errw, "usage: "+usage)
@@ -697,7 +696,6 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 			}
 			if len(files) == 0 {
 				printNoLog(cfg, out, j)
-				fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsPath))
 				return ExitOK
 			}
 			groups = []runlogs.JobLogs{{JobID: j.ID, Files: files}}
@@ -709,10 +707,9 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 			} else if code := streamRunLogGroups(out, errw, groups, reverse); code != ExitOK {
 				return code
 			}
-			fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsPath))
 			return ExitOK
 		}
-		printRunLogGroups(out, errw, groups, labels, logsPath, reverse, cfgNow(cfg))
+		printRunLogGroups(out, groups, labels, reverse, cfgNow(cfg))
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
@@ -754,7 +751,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				}
 				return ExitOK
 			}
-			printRunLogGroups(out, errw, groups, jobsByID(folderJobs), logsPath, false, cfgNow(cfg))
+			printRunLogGroups(out, groups, jobsByID(folderJobs), false, cfgNow(cfg))
 			fmt.Fprintf(errw, "away logs: %d jobs in this folder; name one to read a log\n", len(folderJobs))
 			return ExitOK
 		}
@@ -950,17 +947,18 @@ func streamRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, reverse b
 // print "-" for dir basename and target. The logs root goes to stderr
 // at the end, keeping stdout data-only; no groups at all says "no run
 // logs found" on stdout.
-func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, logsDir string, reverse bool, now time.Time) {
+func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, reverse bool, now time.Time) {
 	level := listColorLevel(out)
 	if len(groups) == 0 {
 		fmt.Fprintln(out, "no run logs found")
 	} else {
 		var rows []runRow
+		home, _ := os.UserHomeDir()
 		for _, g := range groups {
 			for _, f := range g.Files {
 				m := runMetaFor(g.JobID, f, jobs)
 				rows = append(rows, runRow{id: g.JobID, stamp: logListStamp(f.Name), age: runAge(f.Name, now),
-					value: strconv.FormatInt(f.Size, 10), base: m.base, target: m.target, dirKey: m.dirKey})
+					value: strconv.FormatInt(f.Size, 10), base: m.base, target: m.target, dirKey: m.dirKey, path: tildeDir(f.Path, home)})
 			}
 		}
 		lines := formatRunRows(level, "bytes", rows)
@@ -973,9 +971,6 @@ func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[s
 		for _, line := range lines {
 			fmt.Fprintln(out, line)
 		}
-	}
-	if logsDir != "" {
-		fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsDir))
 	}
 }
 

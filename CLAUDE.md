@@ -41,8 +41,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Colours: only the id, in the job directory's palette colour; target, start and
   dir are plain; padding sits outside colour codes; no colour on a non-TTY or with
   `NO_COLOR`. `away list` colours `id:` with its directory colour.
-- `away logs -l` ends each row with the log `path` (home as `~`); the
-  `logs dir:` line goes (Project Director, 2026-12-15, TASK-370, pending).
+- `away logs -l` ends each row with the log `path` (home as `~`); there is no
+  `logs dir:` line (Project Director, 2026-12-15, TASK-370).
 - `away logs -v/--verbose` works with and without `-l` and streams all matched logs
   oldest -> newest (newest at bottom); `-r/--reverse` reverses content/list order.
   `-v`/`-r` with `-N` or `--prune`, and `-r` without `-l`/`-v`, are usage errors.

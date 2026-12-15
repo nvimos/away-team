@@ -110,7 +110,7 @@ func printRuns(out io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job,
 // runRow is one line of `away runs` / `away logs -l` / `away info`;
 // value is the exit code or byte size.
 type runRow struct {
-	id, stamp, age, value, base, target, dirKey string
+	id, stamp, age, value, base, target, dirKey, path string
 }
 
 // tableCell is one cell of an aligned table: right-aligned or not,
@@ -135,12 +135,12 @@ func runCells(r runRow, valueName string) []tableCell {
 	if valueName == "exit" {
 		return []tableCell{value, id, stamp, age, dir, target}
 	}
-	return []tableCell{id, stamp, age, value, dir, target}
+	return []tableCell{id, stamp, age, value, dir, target, {text: r.path}}
 }
 
 // runHeader is the header row for runCells.
 func runHeader(valueName string) runRow {
-	return runRow{id: "id", stamp: "start", age: "age", value: valueName, base: "dir", target: "target"}
+	return runRow{id: "id", stamp: "start", age: "age", value: valueName, base: "dir", target: "target", path: "path"}
 }
 
 // formatRunRows prints a header row then the rows, columns padded to

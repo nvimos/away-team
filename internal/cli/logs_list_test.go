@@ -66,11 +66,11 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	forceListColor(t, colorTruecolor)
 	lineByID := map[string][]logLine{
 		jA.ID: {
-			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA},
-			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: dirA},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000002.000Z.log")},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000001.000Z.log")},
 		},
-		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: dirB}},
-		"orphan0": {{id: "orphan0", stamp: "2026-12-13-0000", bytes: "4", base: "-", target: "-", key: "orphan0"}},
+		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: dirB, path: logPath(t, state, jB.ID, "20261213T000001.000Z.log")}},
+		"orphan0": {{id: "orphan0", stamp: "2026-12-13-0000", bytes: "4", base: "-", target: "-", key: "orphan0", path: logPath(t, state, "orphan0", "20261213T000001.000Z.log")}},
 	}
 	ids := []string{jA.ID, jB.ID, "orphan0"}
 	sort.Strings(ids)
@@ -96,7 +96,7 @@ func TestLogsListingPlainNonTTY(t *testing.T) {
 	}
 	j := addStateJob(t, state, dir, job.StateDone, "all")
 	writeRunLog(t, state, j.ID, "20261213T000001.000Z.log", "x")
-	want := wantLogGroups(map[string][]string{j.ID: {"2026-12-13-0000  1  proj  all"}})
+	want := wantLogGroups(state, map[string][]string{j.ID: {"2026-12-13-0000  1  proj  all"}})
 	for _, args := range [][]string{{"logs", "-l", j.ID}, {"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) {
@@ -131,7 +131,7 @@ func TestLogsListTimestampFormatAndSameMinute(t *testing.T) {
 	writeRunLog(t, state, j.ID, "20261214T235101.642Z.log", "a")
 	writeRunLog(t, state, j.ID, "20261214T235101.642Z-2.log", "bb")
 	writeRunLog(t, state, j.ID, "20261214T235902.000Z.log", "ccc")
-	want := wantLogGroups(map[string][]string{j.ID: {
+	want := wantLogGroups(state, map[string][]string{j.ID: {
 		"2026-12-14-2359  3  proj  all",
 		"2026-12-14-2351  2  proj  all",
 		"2026-12-14-2351  1  proj  all",
@@ -141,8 +141,14 @@ func TestLogsListTimestampFormatAndSameMinute(t *testing.T) {
 		if code != ExitOK || out != want || errw != logsDirLine(state) {
 			t.Fatalf("%v: code %d out %q err %q, want %q err %q", args, code, out, errw, want, logsDirLine(state))
 		}
-		if strings.Contains(out, "20261214T235101.642Z") || strings.Contains(out, ".log") {
-			t.Fatalf("%v: listing leaks raw filename: %q", args, out)
+		for i, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+			if i == 0 {
+				continue
+			}
+			f := strings.Fields(line)
+			if len(f) < 2 || strings.Contains(f[1], "T") || !strings.Contains(f[1], "-") {
+				t.Fatalf("%v: start column is not the display stamp: %q", args, line)
+			}
 		}
 	}
 }
@@ -189,7 +195,7 @@ func TestLogsVerboseAndReverseOrder(t *testing.T) {
 	}
 	// Plain -l listing reversed: default newest-first, -r oldest-first.
 	row := func(sec int) logLine {
-		return logLine{id: j.ID, stamp: "2026-12-13-0000", bytes: fmt.Sprint(len(body(sec))), base: "proj", target: "all"}
+		return logLine{id: j.ID, stamp: "2026-12-13-0000", bytes: fmt.Sprint(len(body(sec))), base: "proj", target: "all", path: logPath(t, state, j.ID, fmt.Sprintf("20261213T00000%d.000Z.log", sec))}
 	}
 	// The header stays on top; -r reverses only the data rows.
 	plain := wantLogTable(colorNone, []logLine{row(3), row(2), row(1)})

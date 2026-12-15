@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"away/internal/job"
-	"away/internal/pathutil"
+	"away/internal/runlogs"
 	"away/internal/store"
 )
 
@@ -39,15 +39,15 @@ var logsNow = time.Date(2026, 12, 15, 0, 0, 30, 0, time.UTC)
 
 // logLine is one expected log-listing row; key is the colour key.
 type logLine struct {
-	id, stamp, bytes, base, target, key string
+	id, stamp, bytes, base, target, key, path string
 }
 
 // wantLogTable renders the expected listing independently of
-// formatRunRows: header "id start age bytes dir target", age from the
-// minute stamp against logsNow, age/bytes/dir right-aligned, only id
-// coloured at level.
+// formatRunRows: header "id start age bytes dir target path", age from
+// the minute stamp against logsNow, age/bytes/dir right-aligned, only
+// id coloured at level.
 func wantLogTable(level colorLevel, lines []logLine) string {
-	rows := [][]string{{"id", "start", "age", "bytes", "dir", "target"}}
+	rows := [][]string{{"id", "start", "age", "bytes", "dir", "target", "path"}}
 	for _, l := range lines {
 		start, err := time.Parse("2006-01-02-1504", l.stamp)
 		age := "-"
@@ -62,15 +62,15 @@ func wantLogTable(level colorLevel, lines []logLine) string {
 				age = fmt.Sprintf("%dh ago", int(d.Hours()))
 			}
 		}
-		rows = append(rows, []string{l.id, l.stamp, age, l.bytes, l.base, l.target})
+		rows = append(rows, []string{l.id, l.stamp, age, l.bytes, l.base, l.target, l.path})
 	}
-	w := make([]int, 6)
+	w := make([]int, 7)
 	for _, r := range rows {
 		for i, c := range r {
 			w[i] = max(w[i], len(c))
 		}
 	}
-	right := []bool{false, false, true, true, true, false}
+	right := []bool{false, false, true, true, true, false, false}
 	var b strings.Builder
 	for ri, r := range rows {
 		for i, c := range r {
@@ -135,26 +135,42 @@ func addStateJob(t *testing.T, state, dir string, st job.State, target string) j
 	return j
 }
 
+// logPath is the expected path column for one retained log file, home
+// as ~.
+func logPath(t *testing.T, state, jobID, name string) string {
+	t.Helper()
+	home, _ := os.UserHomeDir()
+	return tildeDir(filepath.Join(state, "logs", jobID, name), home)
+}
+
 // wantLogGroups renders the pinned log-listing bytes for the given
 // job-id -> "<stamp>  <bytes>  <dir-basename>  <target>" lines as a
-// plain wantLogTable: one row per file, ids sorted.
-func wantLogGroups(groups map[string][]string) string {
+// plain wantLogTable: one row per file, ids sorted. The path column is
+// derived from the retained files on disk in runlogs order.
+func wantLogGroups(state string, groups map[string][]string) string {
 	ids := make([]string, 0, len(groups))
 	for id := range groups {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	home, _ := os.UserHomeDir()
 	var lines []logLine
 	for _, id := range ids {
-		for _, line := range groups[id] {
+		files, _ := runlogs.ListJob(state, id)
+		for i, line := range groups[id] {
 			f := strings.Split(line, "  ")
-			lines = append(lines, logLine{id: id, stamp: f[0], bytes: f[1], base: f[2], target: f[3]})
+			p := ""
+			if i < len(files) {
+				p = tildeDir(files[i].Path, home)
+			}
+			lines = append(lines, logLine{id: id, stamp: f[0], bytes: f[1], base: f[2], target: f[3], path: p})
 		}
 	}
 	return wantLogTable(colorNone, lines)
 }
 
-// logsDirLine is the stderr logs-root line both log listings print.
+// logsDirLine is the stderr logs-root line both log listings used to
+// print; TASK-370 moved the path into every row and dropped the line.
 func logsDirLine(state string) string {
-	return "logs dir: " + pathutil.ToReport(filepath.Join(state, "logs")) + "\n"
+	return ""
 }

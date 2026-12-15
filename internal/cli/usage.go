@@ -88,32 +88,30 @@ With none it prints "no jobs in this folder" (exit 0).
                      -N, or -N with -l/-v/-r is a usage error
                      (exit 2).
   -l, --list         list the retained log files, newest first, one
-                     line per file as "<id>  <timestamp>  <bytes>
-                     <dir-basename>  <target>". The timestamp is the
+                     line per file as "<id>  <timestamp>  <age>  <bytes>
+                     <dir-basename>  <target>  <path>", with the log
+                     path last (home shown as ~). The timestamp is the
                      UTC start stamp shown as YYYY-MM-DD-HHMM (e.g.
                      2026-12-14-2351), never the raw filename;
                      same-minute files keep their own lines in raw
                      recency order. Removed jobs show "-" for
-                     dir-basename and target. The id, timestamp and
-                     dir-basename are coloured by the job's directory
-                     colour; the logs root directory is printed at
-                     the bottom to stderr. With an id, that job's
-                     files only; with ".", the listing of the current
-                     folder's jobs, exactly as "away list --logs ."
-                     (jobs without files are omitted, no hint line);
-                     without one, every job directory with logs under
-                     logs/ (removed jobs included; directories
-                     without logs are omitted). A known job with no
-                     files says so (exit 0); an unknown id is an
-                     error (exit 1). -l with --prune/--keep is a
-                     usage error (exit 2).
+                     dir-basename and target. Only the id is coloured
+                     by the job's directory colour. With an id, that
+                     job's files only; with ".", the listing of the
+                     current folder's jobs, exactly as
+                     "away list --logs ." (jobs without files are
+                     omitted, no hint line); without one, every job
+                     directory with logs under logs/ (removed jobs
+                     included; directories without logs are omitted).
+                     A known job with no files says so (exit 0); an
+                     unknown id is an error (exit 1). -l with
+                     --prune/--keep is a usage error (exit 2).
   -v, --verbose      stream the contents of every matched retained
                      log (all of a job's logs, or all filtered jobs')
                      in the existing raw log format, oldest first with
                      the newest at the bottom; -r reverses the stream
                      to newest first. Works with and without -l: with
-                     -l the matched listing selection applies and
-                     the logs-dir line is still printed to stderr;
+                     -l the matched listing selection applies;
                      without -l, "away logs <id> -v" and "away logs
                      . -v" stream the job's (or folder jobs') logs.
                      -v cannot be combined with -N or --prune (exit 2).

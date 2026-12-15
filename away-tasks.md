@@ -523,8 +523,11 @@ deletes or rewrites other boxes.
 - [ ] away help: usage forms stacked, flags in columns (ac: 0/4). TASK-369 (backlog: To Do).
   Done when: backlog TASK-369 is Done, tested and committed.
 
-- [ ] away logs -l: log path as last column (ac: 0/4). TASK-370 (backlog: To Do).
+- [x] away logs -l: log path as last column (ac: 4/4). TASK-370 (backlog: Done).
   Done when: backlog TASK-370 is Done, tested and committed.
+  Done: `away logs -l` / `list --logs` rows end with the log path (home as `~`);
+  the `logs dir:` stderr line is gone; spec §3, help, CLAUDE.md updated; full
+  `go test ./...` green.
 
 - [ ] away: explain 0x80070002 (file not found); code table setup (ac: 0/5). TASK-371 (backlog: To Do).
   Done when: backlog TASK-371 is Done, tested and committed.
