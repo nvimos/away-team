@@ -32,7 +32,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   - Columns aligned to the widest value; exit, age and bytes right-aligned; dir
     right-aligned.
   - start is the UTC start `YYYY-MM-DD-HHMM`, never the raw filename.
-  - age is `Ns ago` under 1 minute, `Nm ago` under 1 hour, else `Nh ago`.
+  - age is `Ns ago` under 1 minute, `Nm ago` under 1 hour, else `Nh ago`;
+    `away info` omits "ago" (`Ns`, `Nm`, `Nh`).
   - dir/target/vars come from the store, else the log header; `-` only if unknown.
 - Colours: only id and target, both in the job directory's palette colour; start and
   dir are plain; padding sits outside colour codes; no colour on a non-TTY or with
