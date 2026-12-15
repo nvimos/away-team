@@ -27,7 +27,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   - `away runs`: `exit  id  start  age  dir  target`.
   - `away logs -l`: `id  start  age  bytes  dir  target`.
   - `away info` tables use the same order, plus `vars` (and `path` for logs, home as `~`).
-  - Only id and target are coloured, both with the job directory's palette colour.
+  - Only the id is coloured, with the job directory's palette colour (Project
+    Director, 2026-12-15, TASK-348; target is plain).
   - One header row naming the columns; `-r` reverses data rows only.
   - Columns aligned to the widest value; exit, age and bytes right-aligned; dir
     right-aligned.
@@ -35,7 +36,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   - age is `Ns ago` under 1 minute, `Nm ago` under 1 hour, else `Nh ago`;
     `away info` omits "ago" (`Ns`, `Nm`, `Nh`).
   - dir/target/vars come from the store, else the log header; `-` only if unknown.
-- Colours: only id and target, both in the job directory's palette colour; start and
+- Palette: no red, no green; they read as failure/success (Project Director,
+  2026-12-15, TASK-348).
+- Colours: only the id, in the job directory's palette colour; target, start and
   dir are plain; padding sits outside colour codes; no colour on a non-TTY or with
   `NO_COLOR`. `away list` colours `id:` with its directory colour.
 - Both log listings print `logs dir: <state dir>/logs` at the bottom on stderr.
@@ -45,6 +48,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - See `away-spec.md` §3 for the full contract and `help-layout.md` for help output.
 
 ## Milestone and feature freeze (Project Director, 2026-12-15)
+
+- Override (Project Director, 2026-12-15, later): disregard the freeze until
+  release 26; there are no users yet. After release 26, freeze only significant
+  changes. Approved `internal/job` addition: `Checker` field (TASK-355).
 
 - Active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
   Finish its open tasks first: test suite (TASK-335), input-hook probe runner and
