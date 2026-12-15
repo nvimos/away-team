@@ -37,14 +37,14 @@ func TestFormatRunRowsAligned(t *testing.T) {
 		want      []string
 	}{
 		{"exit", []string{
-			"exit  id      start                age  target                    dir",
-			"   0  121746  2026-12-15-0110  16h ago  away-pic                  moo",
-			"  12  4b      2026-12-15-0833   9m ago  away-resume  nvimos-away-team",
+			"exit  id      start                age               dir  target",
+			"   0  121746  2026-12-15-0110  16h ago               moo  away-pic",
+			"  12  4b      2026-12-15-0833   9m ago  nvimos-away-team  away-resume",
 		}},
 		{"bytes", []string{
-			"id      start                age  bytes  target                    dir",
-			"121746  2026-12-15-0110  16h ago      0  away-pic                  moo",
-			"4b      2026-12-15-0833   9m ago     12  away-resume  nvimos-away-team",
+			"id      start                age  bytes               dir  target",
+			"121746  2026-12-15-0110  16h ago      0               moo  away-pic",
+			"4b      2026-12-15-0833   9m ago     12  nvimos-away-team  away-resume",
 		}},
 	}
 	for _, c := range cases {
@@ -65,8 +65,8 @@ func TestFormatRunRowsColour(t *testing.T) {
 	t.Parallel()
 	rows := []runRow{{id: "4b", stamp: "2026-12-15-0833", age: "9m ago", value: "0", base: "proj", target: "all", dirKey: "k"}}
 	got := formatRunRows(colorTruecolor, "exit", rows)
-	want := "   0  " + colorizeDir(colorTruecolor, "k", "4b") + "  2026-12-15-0833  9m ago  " +
-		colorizeDir(colorTruecolor, "k", "all") + "     proj"
+	want := "   0  " + colorizeDir(colorTruecolor, "k", "4b") + "  2026-12-15-0833  9m ago  proj  " +
+		colorizeDir(colorTruecolor, "k", "all")
 	if got[1] != want {
 		t.Errorf("coloured row:\n got %q\nwant %q", got[1], want)
 	}
@@ -102,10 +102,10 @@ func TestPrintRunsOrderAndRemoved(t *testing.T) {
 	var out bytes.Buffer
 	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
 	printRuns(&out, groups, jobs, func(runlogs.File) string { return "0" }, now)
-	want := "exit  id  start                age  target   dir\n" +
-		"   0  aa  2026-12-13-1000  38h ago  build   proj\n" +
-		"   0  bb  2026-12-14-0000  24h ago  -          -\n" +
-		"   0  aa  2026-12-14-2351   8m ago  build   proj\n"
+	want := "exit  id  start                age   dir  target\n" +
+		"   0  aa  2026-12-13-1000  38h ago  proj  build\n" +
+		"   0  bb  2026-12-14-0000  24h ago     -  -\n" +
+		"   0  aa  2026-12-14-2351   8m ago  proj  build\n"
 	if out.String() != want {
 		t.Errorf("runs output:\n%s\nwant:\n%s", out.String(), want)
 	}

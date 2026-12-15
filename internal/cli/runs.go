@@ -19,7 +19,7 @@ const runsUsage = "away runs [.]"
 
 // runRuns implements `away runs [.]`: a header row, then one line per
 // retained run log, oldest first (newest at the bottom), as
-// "<exit>  <id>  <YYYY-MM-DD-HHMM>  <age>  <target>  <dir-basename>". The exit
+// "<exit>  <id>  <YYYY-MM-DD-HHMM>  <age>  <dir-basename>  <target>". The exit
 // column is the footer's exit code, or "-" when the log has no footer
 // (still running, or its supervisor died). Run history is the run-log
 // files: the same traversal as `away logs -l`.
@@ -122,8 +122,8 @@ type tableCell struct {
 }
 
 // runCells orders a row's columns: with valueName "exit" the order is
-// exit, id, start, age, target, dir; otherwise (bytes) it is id,
-// start, age, <value>, target, dir. Numbers, age and dir are right-
+// exit, id, start, age, dir, target; otherwise (bytes) it is id,
+// start, age, <value>, dir, target. Numbers, age and dir are right-
 // aligned; only id and target are coloured.
 func runCells(r runRow, valueName string) []tableCell {
 	id := tableCell{text: r.id, color: true}
@@ -133,9 +133,9 @@ func runCells(r runRow, valueName string) []tableCell {
 	target := tableCell{text: r.target, color: true}
 	dir := tableCell{text: r.base, right: true}
 	if valueName == "exit" {
-		return []tableCell{value, id, stamp, age, target, dir}
+		return []tableCell{value, id, stamp, age, dir, target}
 	}
-	return []tableCell{id, stamp, age, value, target, dir}
+	return []tableCell{id, stamp, age, value, dir, target}
 }
 
 // runHeader is the header row for runCells.

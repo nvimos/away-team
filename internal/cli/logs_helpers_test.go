@@ -43,11 +43,11 @@ type logLine struct {
 }
 
 // wantLogTable renders the expected listing independently of
-// formatRunRows: header "id start age bytes target dir", age from the
+// formatRunRows: header "id start age bytes dir target", age from the
 // minute stamp against logsNow, age/bytes/dir right-aligned, id and
 // target coloured at level.
 func wantLogTable(level colorLevel, lines []logLine) string {
-	rows := [][]string{{"id", "start", "age", "bytes", "target", "dir"}}
+	rows := [][]string{{"id", "start", "age", "bytes", "dir", "target"}}
 	for _, l := range lines {
 		start, err := time.Parse("2006-01-02-1504", l.stamp)
 		age := "-"
@@ -62,7 +62,7 @@ func wantLogTable(level colorLevel, lines []logLine) string {
 				age = fmt.Sprintf("%dh ago", int(d.Hours()))
 			}
 		}
-		rows = append(rows, []string{l.id, l.stamp, age, l.bytes, l.target, l.base})
+		rows = append(rows, []string{l.id, l.stamp, age, l.bytes, l.base, l.target})
 	}
 	w := make([]int, 6)
 	for _, r := range rows {
@@ -70,7 +70,7 @@ func wantLogTable(level colorLevel, lines []logLine) string {
 			w[i] = max(w[i], len(c))
 		}
 	}
-	right := []bool{false, false, true, true, false, true}
+	right := []bool{false, false, true, true, true, false}
 	var b strings.Builder
 	for ri, r := range rows {
 		for i, c := range r {
@@ -78,11 +78,13 @@ func wantLogTable(level colorLevel, lines []logLine) string {
 				b.WriteString("  ")
 			}
 			pad := strings.Repeat(" ", w[i]-len(c))
-			if ri > 0 && (i == 0 || i == 4) {
+			if ri > 0 && (i == 0 || i == 5) {
 				c = colorizeDir(level, lines[ri-1].key, c)
 			}
 			if right[i] {
 				b.WriteString(pad + c)
+			} else if i == len(r)-1 {
+				b.WriteString(c)
 			} else {
 				b.WriteString(c + pad)
 			}

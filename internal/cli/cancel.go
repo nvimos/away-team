@@ -941,7 +941,7 @@ func streamRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, reverse b
 
 // printRunLogGroups prints the shared log listing for `away logs -l`
 // and `away list --logs`: a header row, then one line per retained
-// file, "<id>  <timestamp>  <age>  <bytes>  <target>  <dir-basename>",
+// file, "<id>  <timestamp>  <age>  <bytes>  <dir-basename>  <target>",
 // where the timestamp is the filename's UTC start shown as
 // YYYY-MM-DD-HHMM, with each job's files in runlogs order (newest
 // first). Reverse flips the data line order (header stays on top).
