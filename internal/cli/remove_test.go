@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -333,5 +334,101 @@ func TestRemoveThenListDoesNotShowRemoved(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "no jobs") {
 		t.Fatalf("list after remove-all: %q", out.String())
+	}
+}
+
+// TestRemoveDotRemovesFolderJobs: "." deletes every job tied to the
+// current folder, across all states, leaving other folders and
+// subfolders alone. Runs sequentially because it changes the working
+// directory.
+func TestRemoveDotRemovesFolderJobs(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: t.TempDir()}
+	here := filepath.Join(dir, "here")
+	sub := filepath.Join(here, "sub")
+	other := filepath.Join(dir, "other")
+	for _, j := range []job.Job{
+		{Dir: here, Target: "all", State: job.StateActive},
+		{Dir: here, Target: "build", State: job.StateRejected},
+		{Dir: here, Target: "clean", State: job.StateDone},
+		{Dir: sub, Target: "all", State: job.StateCancelled},
+		{Dir: other, Target: "all", State: job.StateFailed},
+	} {
+		if _, _, err := st.Add(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(here, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, here)
+
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "remove", ".")
+	if code != ExitOK {
+		t.Fatalf("remove . exit = %d (stderr %s)", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "removed 3 (active:1, done:1, rejected:1)") {
+		t.Fatalf("remove . summary: %q", out.String())
+	}
+	left, _ := st.Load()
+	if len(left) != 2 {
+		t.Fatalf("remove . left %d jobs, want 2 (subfolder + other folder): %+v", len(left), left)
+	}
+	for _, j := range left {
+		if j.Dir != sub && j.Dir != other {
+			t.Errorf("remove . kept a current-folder job: %+v", j)
+		}
+	}
+	code, out, _ = runMain(Config{StateDir: st.Dir}, "remove", ".")
+	if code != ExitOK || strings.TrimSpace(out.String()) != "removed 0" {
+		t.Fatalf("second remove .: exit %d out %q, want removed 0", code, out.String())
+	}
+}
+
+func TestRemoveDotRefusesCombosAndPaths(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: t.TempDir()}
+	if _, _, err := st.Add(job.Job{Dir: dir, Target: "all", State: job.StateRejected}); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	for _, argv := range [][]string{
+		{"remove", ".", "--all"},
+		{"remove", ".", "--id", "x"},
+		{"remove", ".", "--rejected"},
+		{"remove", "./"},
+		{"remove", ".", "."},
+	} {
+		code, _, errw := runMain(Config{StateDir: st.Dir}, argv...)
+		if code != ExitUsage {
+			t.Fatalf("%v: exit = %d, want %d (stderr %s)", argv, code, ExitUsage, errw.String())
+		}
+	}
+	if jobs, _ := st.Load(); len(jobs) != 1 {
+		t.Fatalf("refused remove variants deleted records: %d left", len(jobs))
+	}
+}
+
+func TestRemoveDotRunningJobRefused(t *testing.T) {
+	dir := t.TempDir()
+	st := &store.Store{Dir: t.TempDir()}
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	if _, _, err := st.Add(job.Job{Dir: dir, Target: "all", State: job.StateActive, RunningSince: &now, RunPID: 4242}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Add(job.Job{Dir: dir, Target: "other", State: job.StateRejected}); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	alive := Config{StateDir: st.Dir, Alive: func(pid int, _ int64) bool { return pid == 4242 }}
+	code, _, errw := runMain(alive, "remove", ".")
+	if code != ExitUsage {
+		t.Fatalf("remove . with live run exit = %d, want %d (stderr %s)", code, ExitUsage, errw.String())
+	}
+	if !strings.Contains(errw.String(), "running") {
+		t.Fatalf("refusal must name the running job: %q", errw.String())
+	}
+	if jobs, _ := st.Load(); len(jobs) != 2 {
+		t.Fatalf("refused remove . deleted records: %d left", len(jobs))
 	}
 }

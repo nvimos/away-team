@@ -10,6 +10,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
 
 	"away/internal/args"
@@ -18,16 +19,18 @@ import (
 	"away/internal/store"
 )
 
-const removeUsage = "away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all]"
+const removeUsage = "away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all] | ."
 
 // runRemove implements `away remove`. Flags: --id <id>, --rejected,
 // --failed, --cancelled, --stalled, --active, --running, --scheduled,
 // --all; state flags may combine and --all overrides them. --id picks
 // one job (exact id or unique prefix) and may repeat; it cannot be
-// combined with state flags. --running selects active jobs with the
-// RunningSince crash marker; --scheduled active jobs without it;
-// --active both. With no selector: usage error (exit 2) naming the
-// required flags.
+// combined with state flags. The positional "." selects every job
+// tied to the current folder (exact folder, via jobsInDir) and cannot
+// be combined with other selection flags. --running selects active
+// jobs with the RunningSince crash marker; --scheduled active jobs
+// without it; --active both. With no selector: usage error (exit 2)
+// naming the required flags.
 func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("remove", withHelp(args.Spec{
 		Longs: map[string]args.Arity{
@@ -50,9 +53,16 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	if len(res.Args) > 0 {
-		fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[0], removeUsage)
-		return ExitUsage
+		if res.Args[0] != "." {
+			fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[0], removeUsage)
+			return ExitUsage
+		}
+		if len(res.Args) > 1 {
+			fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[1], removeUsage)
+			return ExitUsage
+		}
 	}
+	folder := len(res.Args) == 1
 	var ids []string
 	for _, o := range res.Opts {
 		if o.Name != "id" {
@@ -86,8 +96,12 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away remove: --id cannot be combined with other selection flags\nusage: %s\n", removeUsage)
 		return ExitUsage
 	}
-	if len(ids) == 0 && !all && len(states) == 0 && !markerFlags {
-		fmt.Fprintf(errw, "away remove: pick what to remove: --id <id>, --rejected, --failed, --cancelled, --stalled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
+	if folder && (len(ids) > 0 || all || len(states) > 0 || markerFlags) {
+		fmt.Fprintf(errw, "away remove: . cannot be combined with other selection flags\nusage: %s\n", removeUsage)
+		return ExitUsage
+	}
+	if len(ids) == 0 && !all && len(states) == 0 && !markerFlags && !folder {
+		fmt.Fprintf(errw, "away remove: pick what to remove: --id <id>, --rejected, --failed, --cancelled, --stalled, --active, --running, --scheduled, --all, or . (removing active jobs must be deliberate)\n")
 		fmt.Fprintln(errw, "usage: "+removeUsage)
 		return ExitUsage
 	}
@@ -115,12 +129,27 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 			}
 		}
 	}
+	var folderIDs map[string]bool
+	if folder {
+		wd, werr := os.Getwd()
+		if werr != nil {
+			fmt.Fprintf(errw, "away remove: %v\n", werr)
+			return ExitRejected
+		}
+		folderIDs = map[string]bool{}
+		for _, j := range jobsInDir(jobs, wd) {
+			folderIDs[j.ID] = true
+		}
+	}
 	// --all overrides the individual state flags.
 	if all {
 		states = nil
 	}
 	// match selects what this invocation would delete.
 	match := func(j job.Job) bool {
+		if folder {
+			return folderIDs[j.ID]
+		}
 		if byID != nil {
 			return byID[j.ID]
 		}

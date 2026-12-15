@@ -175,12 +175,15 @@ start a new supervisor. Taking an id is a usage error (exit 2);
 use stop <id> for one job. Each process still alive after the
 30-second wait gets a "still running: <pid>" line on stderr.
 `,
-	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all]
+	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all] | .
 
-Removes tasks from the list by id or state; without flags nothing
-is removed (a plain summary is printed). --help is a general flag:
-every command accepts it.
+Removes tasks from the list by id, state, or current folder; without
+a selector nothing is removed (a plain summary is printed). --help is
+a general flag: every command accepts it.
 
+  .             removes every job tied to the current folder (exact
+                folder, no subfolders); cannot be combined with
+                other selection flags.
   --id <id>     removes the job with that id (exact id or unique
                 prefix); --id may repeat and cannot be combined with
                 state flags.
