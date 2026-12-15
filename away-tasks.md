@@ -317,6 +317,10 @@ deletes or rewrites other boxes.
   modes + real click, Q5 baseline vs installed Notepad capture; SendPlay hangs
   on Windows 11 (process killed, no events recorded); CHECKLISTS updated.
   Project Director runs `make test-interactive` and records results; box open.
+  > QUESTION FOR PROJECT DIRECTOR: clean worktree check from HEAD 6137647:
+  > `go vet ./...` and `go test ./... -count=1 -timeout 15s` green,
+  > run.ps1 parses. Can you run `make test-interactive` and record Q3-Q5
+  > results? Box stays open until then.
 
 - [x] Bare `away` target listing contract fix: no phantom targets (`agent/has/no/rule`),
       shared admission check, spec §152 alignment. TASK-340.
@@ -377,6 +381,9 @@ deletes or rewrites other boxes.
   filter, 300 ms watchdog best-effort (zero-handle reinstall), GetLastInputInfo
   fallback, tickall logger seam, spec updated; build ok, no tests/vet per pause.
   Live checks remain Project Director-run; box stays open until they pass.
+  > QUESTION FOR PROJECT DIRECTOR: clean worktree check from HEAD 6137647:
+  > `go vet ./...` and `go test ./... -count=1 -timeout 15s` green. Can you
+  > run the TASK-338 live checks and record results? Box stays open until then.
 
 - [x] `away logs -l` / `away list --logs` and `away list`: job ID on each log-file
       line with dir basename + target columns, timestamp display 2026-12-14-2351,
