@@ -534,8 +534,13 @@ deletes or rewrites other boxes.
 - [ ] away scenario sim: tick trigger misconfigured (ac: 0/3). TASK-367 (backlog: To Do).
   Done when: backlog TASK-367 is Done, tested and committed.
 
-- [ ] away: drift checks between binary, task and job store (ac: 0/4). TASK-368 (backlog: To Do).
+- [x] away: drift checks between binary, task and job store (ac: 4/4). TASK-368 (backlog: Done).
   Done when: backlog TASK-368 is Done, tested and committed.
+  Done: internal/cli/drift.go warns in list (text/table) and info for task
+  exe != this binary, last tick version != this build, store schema newer,
+  and dead-pid .lock.pid/.claim sidecars; fast schtasks XML probe (cached,
+  no PowerShell); scenario 12 in internal/scenario/drift_test.go; proposal
+  Drift section lists checks.
 
 - [x] away help: usage forms stacked, flags in columns (ac: 4/4). TASK-369 (backlog: Done).
   Done when: backlog TASK-369 is Done, tested and committed.

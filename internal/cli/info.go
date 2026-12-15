@@ -43,6 +43,7 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away info: %v\n", err)
 		return ExitRejected
 	}
+	drift := driftWarnings(cfg)
 	groups, err := runlogs.List(dir)
 	if err != nil {
 		fmt.Fprintf(errw, "away info: %v\n", err)
@@ -50,6 +51,7 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	jobs, err := loadJobMap(cfg)
 	if err != nil {
+		printDriftWarnings(out, drift)
 		fmt.Fprintf(errw, "away info: %v\n", err)
 		return ExitRejected
 	}
@@ -65,6 +67,7 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 
 	fmt.Fprintln(out, "\nrecent runs:")
 	printInfoRows(out, level, true, latestRows(groups, jobs, exitOf, now))
+	printDriftWarnings(out, drift)
 	return ExitOK
 }
 

@@ -149,15 +149,17 @@ func (l *Log) Count(event, id string) int {
 // Sim is one in-process scenario world: a temp state dir, a temp job
 // folder, fake seams and a scripted fake make.
 type Sim struct {
-	T       testing.TB
-	Root    string
-	State   string
-	Folder  string
-	Clock   *Clock
-	Idle    *Idle
-	Power   *Power
-	Log     *Log
-	Targets map[string]bool
+	T         testing.TB
+	Root      string
+	State     string
+	Folder    string
+	Clock     *Clock
+	Idle      *Idle
+	Power     *Power
+	Log       *Log
+	Targets   map[string]bool
+	Scheduler job.Scheduler
+	Version   string
 
 	makePath string
 	runner   func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error)
@@ -277,13 +279,18 @@ func (s *Sim) CLI(args ...string) (int, string, string) {
 	}
 	defer func() { _ = os.Chdir(old) }()
 	var out, errw bytes.Buffer
+	sched := s.Scheduler
+	if sched == nil {
+		sched = stubScheduler{}
+	}
 	cfg := cli.Config{
 		StateDir:   s.State,
 		Stdout:     &out,
 		Stderr:     &errw,
 		Args:       args,
 		Now:        s.Clock.Now,
-		Scheduler:  stubScheduler{},
+		Scheduler:  sched,
+		Version:    s.Version,
 		MakeRunner: s.MakeRunner(),
 		SeedRunner: s.seedRun,
 		Alive:      func(int, int64) bool { return false },

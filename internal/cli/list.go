@@ -304,6 +304,15 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		printRunLogGroups(out, groups, labels, false, cfgNow(cfg))
 		return ExitOK
 	}
+	// Drift warnings are for the human text/table surfaces only (never
+	// --json, which must stay valid JSON). They use the fast task probe,
+	// not PowerShell, and print before any store-load error so a newer
+	// store schema still explains itself.
+	var drift []string
+	if !jsonOut && !res.Bool("logs") {
+		drift = driftWarnings(cfg)
+		printDriftWarnings(out, drift)
+	}
 	st, err := openStore(cfg)
 	if err != nil {
 		fmt.Fprintf(errw, "away list: %v\n", err)
