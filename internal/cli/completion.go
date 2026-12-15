@@ -52,6 +52,7 @@ var completionFlags = map[string][]string{
 	"list":       {"--id", "--verbose", "--json", "--logs", "-t", "--table"},
 	"cancel":     {"-i", "-t"},
 	"remove":     {"--id", "--rejected", "--failed", "--cancelled", "--stalled", "--active", "--running", "--scheduled", "--all"},
+	"reschedule": {"--vars"},
 	"prune":      {"--older-than", "--dry-run"},
 	"completion": {"-i", "-y"},
 	"logs":       {"-l", "--list", "-v", "--verbose", "-r", "--reverse", "--prune", "--keep"},
@@ -373,7 +374,7 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 		switch cmd {
 		case "list":
 			cands = append(cands, listStates...)
-		case "remove":
+		case "remove", "reschedule":
 			cands = append(cands, jobIDs(cfg)...)
 		case "run", "resume", "stop":
 			cands = append(cands, ".")

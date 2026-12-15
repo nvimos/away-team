@@ -83,6 +83,7 @@ away cancel <id>
 away cancel <dir> <target>
 away cancel -i [-t <duration>]
 away resume <id> | .
+away reschedule <id> --vars '<k=v ...>'
 away prune [--older-than <duration>] [--dry-run]
 away stop <id> | .
 away terminate
@@ -123,7 +124,7 @@ List output format (owner, 2026-12-13):
   contains color escapes.
 
 Rules:
-- The first argument is a subcommand if it is one of: `add`, `list`, `jobs`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `terminate`, `logs`, `tick-all`, `remove`, `run`, `runs`, `info`, `config` (or a unique prefix of one). Otherwise it is a usage error (exit 2): there is no implicit add, scheduling always needs `away add <target>` (Project Director, 2026-12-15).
+- The first argument is a subcommand if it is one of: `add`, `list`, `jobs`, `status`, `enable`, `disable`, `cancel`, `resume`, `reschedule`, `prune`, `stop`, `terminate`, `logs`, `tick-all`, `remove`, `run`, `runs`, `info`, `config` (or a unique prefix of one). Otherwise it is a usage error (exit 2): there is no implicit add, scheduling always needs `away add <target>` (Project Director, 2026-12-15).
 - Make-program prefix: removed (Project Director, 2026-12-15) with the implicit add; `away make ...` and `away gmake ...` are unknown commands. `away add make foo` keeps `make` as a positional.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C / console interrupt), `143` (the `away terminate`/`stop` named-event abort path, including an idle supervisor signalled with no job running — D56).
 - One `away.exe` on Windows (TASK-342): the installed binary is a GUI-subsystem executable (`-H=windowsgui`). For terminal commands it attaches to the parent console only when a standard handle is missing, reopens only the missing `CONIN$`/`CONOUT$` handles, and preserves inherited pipes, file redirects and NUL; it never allocates a console. `away tick-all` never attaches to or allocates a console, so the scheduled task stays windowless (section 8). The background `away run` child keeps `CREATE_NO_WINDOW` with NUL std handles and stays windowless. `go run`, `go test` and non-Windows builds remain console-subsystem binaries.
@@ -145,6 +146,8 @@ GNU option semantics (owner, 2026-12-12) for every subcommand's flags:
 - A job in any other state is not started (use `away resume` first).
 - Exit code `0` when the run was started (background: when the child was spawned) without an error, `1` otherwise.
 - A make target named `run` is scheduled with `away add run`.
+
+`away reschedule <id> --vars '<k=v ...>'` replaces the stored make variables of one job (exact id or unique prefix). `--vars` is required and takes one quoted, space-separated list of `VAR=value` pairs parsed with the same rules as `add` (DRY names stripped, `dry=0` kept); the list replaces the old variables, and `--vars ''` clears them. Bad syntax, a missing or repeated `--vars`, or extra arguments is a usage error (exit 2) and leaves the job unchanged; an unknown or ambiguous id exits 1; changing vars to match another job's folder, target and vars is refused (exit 1). Prints `rescheduled <id>`; the next run passes the new variables and `away list -t` shows them.
 
 `away remove` (D40, extended 2026-12-15): deletes job records from the store. Selectors: `--id <id>` (exact id or unique prefix; repeatable; not combined with state flags), `--rejected`, `--failed`, `--cancelled`, `--stalled`, `--active`, `--running`, `--scheduled`, `--all` (`--all` overrides the state flags), and the positional literal `.` (all jobs tied to the current folder, exact folder via `jobsInDir`; not combined with other selection flags). Without a selector it is a usage error (exit 2). A live run (RunningSince set and RunPID alive) is refused with exit 2 and must be cancelled first. Output lists `removed <id>  dir=...  target=...` per job and `removed N (state:count, ...)`, or `removed 0` when nothing matches; an unknown `--id` is an error (exit 1).
 

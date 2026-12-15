@@ -38,12 +38,12 @@ func TestCommandPrefixRouting(t *testing.T) {
 
 func TestCommandPrefixAmbiguousRefuses(t *testing.T) {
 	t.Parallel()
-	// `re` matches resume and remove: refuse, exit 2, nothing runs.
+	// `re` matches resume, reschedule and remove: refuse, exit 2, nothing runs.
 	code, out, errw := runMainArgs(t, []string{"re"})
 	if code != ExitUsage {
 		t.Fatalf("re: exit %d, want %d (stderr %q)", code, ExitUsage, errw)
 	}
-	want := `away: ambiguous command "re", could be: resume, remove`
+	want := `away: ambiguous command "re", could be: resume, reschedule, remove`
 	if errw != want+"\n" {
 		t.Errorf("stderr = %q, want %q", errw, want)
 	}

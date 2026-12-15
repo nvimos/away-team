@@ -450,8 +450,12 @@ deletes or rewrites other boxes.
   at -h/-hh/-hhh and jobs --help equals list --help; completion offers jobs with
   list flags/states; spec updated; alias tests added.
 
-- [ ] away reschedule <id> --vars: change the job vars (ac: 0/4). TASK-350 (backlog: To Do).
+- [x] away reschedule <id> --vars: change the job vars (ac: 4/4). TASK-350 (backlog: Done).
   Done when: backlog TASK-350 is Done, tested and committed.
+  Done: new `away reschedule <id> --vars '<k=v ...>'` replaces stored vars
+  (same VAR=value rules as add, '' clears, duplicate identity refused);
+  spec/help/completion updated; tests cover list -t, next run via slow test,
+  bad syntax leaves job unchanged, unknown id, collision.
 
 - [ ] away targets: list compatible make targets as its own command (ac: 0/5). TASK-351 (backlog: To Do).
   Done when: backlog TASK-351 is Done, tested and committed.

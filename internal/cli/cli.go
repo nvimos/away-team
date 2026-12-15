@@ -46,7 +46,7 @@ const (
 // subcommands is the exact routing set from spec section 3.
 var subcommands = map[string]bool{
 	"add": true, "list": true, "jobs": true, "status": true, "enable": true,
-	"disable": true, "cancel": true, "resume": true, "prune": true,
+	"disable": true, "cancel": true, "resume": true, "reschedule": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
 	"run": true, "runs": true, "info": true,
 	"completion": true, "__complete": true, "contract": true,
@@ -58,7 +58,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "resume", "prune", "list", "jobs", "status", "logs", "runs", "info",
+	"add", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "runs", "info",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -195,6 +195,8 @@ func Main(cfg Config) int {
 		return runCancel(ctx, cfg, out, errw, rest)
 	case "resume":
 		return runResume(cfg, out, errw, rest)
+	case "reschedule":
+		return runReschedule(cfg, out, errw, rest)
 	case "prune":
 		return runPrune(cfg, out, errw, rest)
 	case "remove":

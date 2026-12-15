@@ -202,6 +202,16 @@ start a new supervisor. Taking an id is a usage error (exit 2);
 use stop <id> for one job. Each process still alive after the
 30-second wait gets a "still running: <pid>" line on stderr.
 `,
+	"reschedule": `away reschedule <id> --vars '<k=v ...>'
+
+Replaces the stored make variables of one job (exact id or unique prefix).
+--vars takes one quoted, space-separated list of VAR=value pairs; the
+whole list replaces the old variables, and an empty value clears them.
+Same variable rules as away add (DRY is never stored). Bad variable
+syntax, a missing or repeated --vars, or extra arguments is a usage error
+(exit 2) and leaves the job unchanged. Unknown or ambiguous id exits 1.
+Prints "rescheduled <id>".
+`,
 	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all] | .
 
 Removes tasks from the list by id, state, or current folder; without

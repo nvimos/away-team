@@ -44,7 +44,7 @@ func TestPresenceFlagsInHelp(t *testing.T) {
 		"--timeout", "--ui", "--older-than", "--dry-run",
 		"-v", "--verbose", "--json", "--logs",
 		"-l", "--list", "-v", "--verbose", "-r", "--reverse", "--prune", "--keep",
-		"--wait", "-i", "-t",
+		"--wait", "-i", "-t", "--vars",
 		"--rejected", "--cancelled", "--active", "--running", "--scheduled", "--all",
 		"-y", "--list",
 	}

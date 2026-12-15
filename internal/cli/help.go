@@ -69,6 +69,8 @@ var helpSections = []helpSection{
                --checker <target>     fallback target that prints the status line
                --ui                   UI job; also enables the input hook while it runs
   away resume <id>|.                  make a stopped job active again
+  away reschedule <id> --vars '<k=v ...>'
+                                      replace the job's variables
   away prune [--older-than <d>]       forget old finished jobs
                --older-than <duration>  age since finished (default 30d)
                --dry-run                show what would be removed
@@ -85,6 +87,9 @@ var helpSections = []helpSection{
     --ui       mark the job as one that needs the desktop; also enables the
                input hook while the job runs
   resume   takes a job in any state back to active
+  reschedule  replaces the job's make variables; --vars is required
+           ('VAR=value ...' in one quoted argument, '' clears them);
+           a bad value is a usage error and changes nothing
   prune    removes finished jobs, active ones are never touched
     --older-than  age since the job finished, default 30 days
     --dry-run     show what would be removed
