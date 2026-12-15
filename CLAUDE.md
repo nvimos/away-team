@@ -331,3 +331,8 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - The away-resume agent works through away-tasks.md: one task, test, commit,
   tick. It may need human decisions written under the task.
 - DeepSeek V4.1 Flash (opencode-go) is the current away-resume model.
+- `away remove .` removes all jobs tied to the current folder (exact folder,
+  no subfolders; not combinable with other selection flags; live-run guard kept).
+- Bare `away` batches target checks into one `make -pn <target>...` call and
+  splits only on nonzero exit (`makefile.CheckTargetsWithRunner`); 12 targets
+  went 11.9s -> ~2s. The remaining cost is make parsing the Makefile itself.

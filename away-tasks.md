@@ -398,6 +398,15 @@ deletes or rewrites other boxes.
   match; logs root on stderr; spec §3/help/completion/tests updated; go build/vet
   + focused tests pass; `make install` built v1.0.0-dev-ga25f619 and installed.
 
+- [x] `away remove .` removes all jobs tied to the current folder (exact
+      folder via `jobsInDir`, no subfolders; rejected when combined with other
+      selectors; live-run guard applies).
+  Done (7c93d6d): positional `.` selector, help/spec/tests updated.
+
+- [x] Bare `away` target verification batches into one `make -pn` invocation
+      with split-on-nonzero fallback (`makefile.CheckTargetsWithRunner`).
+  Done (ecf04ba): 12 targets ~11.9s -> ~2s; spec §152/tests updated.
+
 ## After core stable: Q1 2027 (m-3)
 
 - [ ] Rewrite git history to remove committed binaries (TASK-344, Q1 2027):

@@ -291,6 +291,7 @@ next model in the fallback chain is tried automatically (see CLAUDE.md
 | 2026-12-12 (wave 2) | Wave B exec (proc, probe, runner) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-d39c7433be4a14b46f1e2ee9`, worktree `../nvimos-away-team-exec` | running — job-object runner core, probe with tripwire, capped real-run path |
 | 2026-12-12 | Brief v3 (editor) | `opencode/deepseek-v4.1-flash-free` | pid `process-e5079e4d32ae-f12903c3be1da22d1bee3237` | **done** (exit 0) — initial-prompt.md v3 written, v2 archived |
 | 2026-12-12 | Roster | PM | — | `roster.md` created: active/available/poor-work/quota sections, 24 h retry rule, `ask-gemini`/`ask-claude` shims added to `~/.bash_profile.d/ask-ai.fn` |
+| 2026-12-15 | direct session (`away remove .`, bare listing perf) | `opencode-go/deepseek-v4.1-flash` | this session | **done** — `7c93d6d`: `away remove .` deletes every job tied to the current folder (exact folder via `jobsInDir`; rejects combo flags and live runs; help/spec/tests). `ecf04ba`: bare `away` batches target checks into one `make -pn` call with split-on-nonzero fallback (`CheckTargetsWithRunner`; 12 targets 11.9s -> ~2s; spec §152/tests). `go vet ./...` and makefile/cli tests green; install not refreshed. |
 
 **Owner rule (2026-12-12, standing):** every owner-requested task is delegated to agents
 (opencode when local spawning is unavailable); at most 4 agents run concurrently (role-agnostic slots); every written
