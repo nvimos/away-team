@@ -97,6 +97,7 @@ var helpSections = []helpSection{
                -v, --verbose          add a stats block to each job
                --json                 machine-readable, with full paths
                --logs                 list available run logs
+               -t, --table            one aligned row per job
   away status                       job counts and scheduled task state
   away logs <id>|.                  newest run log (details: away logs --help)
   away logs -l [<id>|.]             list retained log files
@@ -115,6 +116,7 @@ var helpSections = []helpSection{
     -v         adds a stats block to each job
     --json     machine-readable, with full paths
     --logs     list the available run logs instead of the jobs
+    -t         table: state, id, dir, target, vars; one row per job
   status       job counts and the state of the scheduled task
 
 `,

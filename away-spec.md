@@ -74,7 +74,7 @@ away does not know what a job does. It only knows the probe contract (section 4)
 ```
 away <target> [VAR=value ...]      same as: away add <target> [VAR=value ...]
 away add [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
-away list [.] [active|done|rejected|cancelled|failed|stalled|blocked] [--logs]   (default: all, grouped; . = this folder only; the home folder shows as ~, not in --json; --logs lists retained run logs instead of jobs)
+away list [.] [active|done|rejected|cancelled|failed|stalled|blocked] [--logs] [-t|--table]   (default: all, grouped; . = this folder only; the home folder shows as ~, not in --json; --logs lists retained run logs instead of jobs; -t/--table prints one header row `state  id  dir  target  vars` then one row per job in display-group order, columns padded to the longest value and two spaces apart, vars `-` if none, id and dir in the job directory's palette colour (none on a non-TTY or with NO_COLOR); combines with `.` and a state; with --json, -v or --logs it is a usage error, exit 2)
 away status
 away enable
 away disable

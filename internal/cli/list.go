@@ -51,7 +51,7 @@ var displayGroups = []displayGroup{
 	{name: "rejected", state: job.StateRejected},
 }
 
-const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json] [--logs]"
+const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json] [--logs] [-t|--table]"
 
 // tildeDir renders dir for the listing, with the home folder as ~. Only
 // whole folder names match, ignoring case. Display only: the stored dir
@@ -146,9 +146,9 @@ func loadJobMap(cfg Config) (map[string]job.Job, error) {
 
 func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
-		Shorts:    map[byte]args.Arity{'v': args.NoArg},
-		ShortLong: map[byte]string{'v': "verbose"},
-		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg, "logs": args.NoArg},
+		Shorts:    map[byte]args.Arity{'v': args.NoArg, 't': args.NoArg},
+		ShortLong: map[byte]string{'v': "verbose", 't': "table"},
+		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg, "logs": args.NoArg, "table": args.NoArg},
 	}), argv, listUsage, errw)
 	if res == nil {
 		return ExitUsage
@@ -170,6 +170,19 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		default:
 			fmt.Fprintln(errw, "usage: "+listUsage)
 			return ExitUsage
+		}
+	}
+	table := res.Bool("table")
+	if table {
+		for _, c := range []struct {
+			on   bool
+			flag string
+		}{{jsonOut, "--json"}, {verbose, "-v"}, {res.Bool("logs"), "--logs"}} {
+			if c.on {
+				fmt.Fprintf(errw, "away list: --table cannot be combined with %s\n", c.flag)
+				fmt.Fprintln(errw, "usage: "+listUsage)
+				return ExitUsage
+			}
 		}
 	}
 	if res.Bool("logs") {
@@ -290,6 +303,10 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away list: unknown state %q\n", filter)
 		return ExitUsage
 	}
+	if table {
+		home, _ := os.UserHomeDir()
+		return printJobTable(out, jobs, filter, here, home, listColorLevel(out))
+	}
 	if len(jobs) == 0 {
 		if here {
 			fmt.Fprintln(out, "no jobs in this folder")
@@ -388,6 +405,74 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	if shown == 0 {
 		fmt.Fprintln(out, "no jobs match")
 		return ExitRejected
+	}
+	return ExitOK
+}
+
+// printJobTable renders `away list -t`: one header row, then one row per
+// job in display-group order (state, id, dir, target, vars), columns
+// padded to the longest value and two spaces apart. Id and dir carry the
+// job directory's palette colour; padding stays outside the colour codes.
+func printJobTable(out io.Writer, jobs []job.Job, filter string, here bool, home string, level colorLevel) int {
+	header := []string{"state", "id", "dir", "target", "vars"}
+	type row struct {
+		cells []string
+		dir   string
+	}
+	var rows []row
+	for _, g := range displayGroups {
+		if filter != "" && !((filter == "active" && g.state == job.StateActive) || g.name == filter) {
+			continue
+		}
+		for _, j := range jobs {
+			if !groupMatches(g, j) {
+				continue
+			}
+			vars := sortedVarString(j.Vars) // "-" when none
+			rows = append(rows, row{[]string{g.name, j.ID, tildeDir(j.Dir, home), j.Target, vars}, j.Dir})
+		}
+	}
+	if len(rows) == 0 {
+		switch {
+		case filter != "":
+			fmt.Fprintln(out, "no jobs match")
+			return ExitRejected
+		case here:
+			fmt.Fprintln(out, "no jobs in this folder")
+		default:
+			fmt.Fprintln(out, "no jobs")
+		}
+		return ExitOK
+	}
+	width := make([]int, len(header))
+	for i, h := range header {
+		width[i] = len(h)
+	}
+	for _, r := range rows {
+		for i, c := range r.cells {
+			if len(c) > width[i] {
+				width[i] = len(c)
+			}
+		}
+	}
+	line := func(cells []string, dir string) {
+		var b strings.Builder
+		last := len(cells) - 1
+		for i, c := range cells {
+			shown := c
+			if dir != "" && (i == 1 || i == 2) {
+				shown = colorizeDir(level, dir, c)
+			}
+			b.WriteString(shown)
+			if i < last {
+				b.WriteString(strings.Repeat(" ", width[i]-len(c)+2))
+			}
+		}
+		fmt.Fprintln(out, b.String())
+	}
+	line(header, "")
+	for _, r := range rows {
+		line(r.cells, r.dir)
 	}
 	return ExitOK
 }
