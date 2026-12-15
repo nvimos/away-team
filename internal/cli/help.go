@@ -131,7 +131,7 @@ var helpSections = []helpSection{
   away stop <id>                      stop the run of one job
   away terminate                      stop every away process
 `,
-		cmds: `  away run <id>                     run a job now (no idle/battery gate)
+		cmds: `  away run <id>|.                   run a job now (no idle/battery gate); . = this folder's jobs
                --wait                 block until the run ends
   away cancel <id> | <dir> <target> | -i
                -t <duration>          how long -i waits (default 3m)
