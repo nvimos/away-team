@@ -444,8 +444,11 @@ deletes or rewrites other boxes.
 - [x] away listings: colour only the id (ac: 0/4). TASK-348 (backlog: To Do).
   Done when: backlog TASK-348 is Done, tested and committed.
 
-- [ ] away jobs: alias of away list (ac: 0/4). TASK-349 (backlog: To Do).
+- [x] away jobs: alias of away list (ac: 4/4). TASK-349 (backlog: Done).
   Done when: backlog TASK-349 is Done, tested and committed.
+  Done: routed `jobs` to runList (same flags/output/exit codes); help shows it
+  at -h/-hh/-hhh and jobs --help equals list --help; completion offers jobs with
+  list flags/states; spec updated; alias tests added.
 
 - [ ] away reschedule <id> --vars: change the job vars (ac: 0/4). TASK-350 (backlog: To Do).
   Done when: backlog TASK-350 is Done, tested and committed.

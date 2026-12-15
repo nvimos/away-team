@@ -75,6 +75,7 @@ away does not know what a job does. It only knows the probe contract (section 4)
 away                               same as: away info
 away add [--checker <target>] [--ui] [--timeout <N(h|m|s)>] <target> [VAR=value ...]
 away list [--id <id>] [.] [active|done|rejected|cancelled|failed|stalled|blocked] [--logs] [-t|--table]   (default: all, grouped; --id <id> shows only that job, exact id or unique prefix, unknown/ambiguous id is an error exit 1; . = this folder only; the home folder shows as ~, not in --json; --logs lists retained run logs instead of jobs; -t/--table prints one header row `state  id  dir  target  vars` then one row per job in display-group order, columns padded to the longest value and two spaces apart, vars `-` if none, only the id in the job directory's palette colour, dir and the other cells plain (none on a non-TTY or with NO_COLOR; TASK-348); combines with `.` and a state; with --json, -v or --logs it is a usage error, exit 2)
+away jobs [same flags and arguments as list]   (synonym of `away list`: same flags, output and exit codes; TASK-349)
 away status
 away enable
 away disable
@@ -122,7 +123,7 @@ List output format (owner, 2026-12-13):
   contains color escapes.
 
 Rules:
-- The first argument is a subcommand if it is one of: `add`, `list`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `terminate`, `logs`, `tick-all`, `remove`, `run`, `runs`, `info`, `config` (or a unique prefix of one). Otherwise it is a usage error (exit 2): there is no implicit add, scheduling always needs `away add <target>` (Project Director, 2026-12-15).
+- The first argument is a subcommand if it is one of: `add`, `list`, `jobs`, `status`, `enable`, `disable`, `cancel`, `resume`, `prune`, `stop`, `terminate`, `logs`, `tick-all`, `remove`, `run`, `runs`, `info`, `config` (or a unique prefix of one). Otherwise it is a usage error (exit 2): there is no implicit add, scheduling always needs `away add <target>` (Project Director, 2026-12-15).
 - Make-program prefix: removed (Project Director, 2026-12-15) with the implicit add; `away make ...` and `away gmake ...` are unknown commands. `away add make foo` keeps `make` as a positional.
 - Exit codes: `0` (success), `1` (rejected / failed / no match), `2` (usage error), `3` (timeout / interactive prompt timeout / probe timeout), `130` (Ctrl-C / console interrupt), `143` (the `away terminate`/`stop` named-event abort path, including an idle supervisor signalled with no job running — D56).
 - One `away.exe` on Windows (TASK-342): the installed binary is a GUI-subsystem executable (`-H=windowsgui`). For terminal commands it attaches to the parent console only when a standard handle is missing, reopens only the missing `CONIN$`/`CONOUT$` handles, and preserves inherited pipes, file redirects and NUL; it never allocates a console. `away tick-all` never attaches to or allocates a console, so the scheduled task stays windowless (section 8). The background `away run` child keeps `CREATE_NO_WINDOW` with NUL std handles and stays windowless. `go run`, `go test` and non-Windows builds remain console-subsystem binaries.

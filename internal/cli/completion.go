@@ -366,6 +366,9 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 		cands = append(cands, "-h", "--help", "-V", "--version")
 	} else {
 		cmd := argv[0]
+		if cmd == "jobs" {
+			cmd = "list"
+		}
 		cands = append(cands, completionFlags[cmd]...)
 		switch cmd {
 		case "list":

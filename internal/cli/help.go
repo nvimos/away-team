@@ -95,10 +95,12 @@ var helpSections = []helpSection{
 	{
 		name: "state", title: "Checking state", from: helpBasic,
 		basic: `  away list                           all jobs, grouped by state
+  away jobs                           alias of list (same flags and output)
   away logs <id>|.                    the newest run log
   away runs [.]                       recent runs, newest at bottom
 `,
 		cmds: `  away list [.] [<state>]            all jobs, grouped by state
+  away jobs [.] [<state>]            alias of list (same flags and output)
                --id <id>              only that job (exact id or unique prefix)
                -v, --verbose          add a stats block to each job
                --json                 machine-readable, with full paths
@@ -117,7 +119,7 @@ var helpSections = []helpSection{
       failed, stalled, blocked. 'active' shows running and scheduled.
 `,
 		full: `
-  list
+  list / jobs  (jobs is an alias of list: same flags, output, exit codes)
     running    active and currently executing (run marker set)
     scheduled  active, waiting for the next idle window
     --id <id>  only that job (exact id or unique prefix)
