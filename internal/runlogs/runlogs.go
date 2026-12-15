@@ -781,3 +781,28 @@ func listJobDir(dir string) ([]File, error) {
 	}
 	return files, nil
 }
+
+// ReadHeader returns the header record of the log at path: the first
+// "# {...}" line within the first 16 KiB. Logs written before the
+// header existed, or unreadable files, return an error.
+func ReadHeader(path string) (Header, error) {
+	var h Header
+	f, err := os.Open(path)
+	if err != nil {
+		return h, err
+	}
+	defer f.Close()
+	buf := make([]byte, 16<<10)
+	n, _ := f.Read(buf)
+	for _, line := range strings.Split(string(buf[:n]), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.HasPrefix(line, "# {") {
+			err := json.Unmarshal([]byte(line[2:]), &h)
+			return h, err
+		}
+		if line == "--- output ---" {
+			break
+		}
+	}
+	return h, errors.New("runlogs: no header record")
+}

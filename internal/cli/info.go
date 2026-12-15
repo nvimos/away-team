@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
-	"path/filepath"
+	"os"
 	"sort"
 	"strings"
 
@@ -54,41 +54,35 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	level := listColorLevel(out)
 
 	fmt.Fprintln(out, "runs per job:")
-	printInfoRows(out, level, perJobRows(groups, jobs, exitOf))
+	printInfoRows(out, level, "exit", false, perJobRows(groups, jobs, exitOf))
 
 	fmt.Fprintln(out, "\nrunner:")
 	printInfoRunner(out, cfg, dir)
 
 	fmt.Fprintln(out, "\nrecent logs:")
-	printInfoRows(out, level, latestRows(groups, jobs, func(f runlogs.File) string {
+	printInfoRows(out, level, "bytes", true, latestRows(groups, jobs, func(f runlogs.File) string {
 		return fmt.Sprint(f.Size)
 	}))
 
 	fmt.Fprintln(out, "\nlatest runs:")
-	printInfoRows(out, level, latestRows(groups, jobs, exitOf))
+	printInfoRows(out, level, "exit", false, latestRows(groups, jobs, exitOf))
 	return ExitOK
 }
 
-// infoRow is one "<id>  <stamp>  <value>  <dir-basename>  <target>" line;
-// dirKey picks the palette colour.
+// infoRow is one "<id>  <stamp>  <value>  <dir-basename>  <target>  <vars>
+// [<path>]" line; dirKey picks the palette colour.
 type infoRow struct {
-	id, stamp, value, base, target, dirKey string
+	id, stamp, value, base, target, vars, path, dirKey string
 }
 
+// newInfoRow fills a row: dir/target/vars from the store, or from the
+// log header for removed jobs (runMetaFor); path is the log file with
+// the home folder as ~.
 func newInfoRow(jobID string, f runlogs.File, jobs map[string]job.Job, value string) infoRow {
-	r := infoRow{id: jobID, stamp: logListStamp(f.Name), value: value, base: "-", target: "-", dirKey: jobID}
-	if j, ok := jobs[jobID]; ok {
-		if j.Dir != "" {
-			r.dirKey = j.Dir
-		}
-		if b := filepath.Base(filepath.Clean(j.Dir)); b != "" && b != "." && b != string(filepath.Separator) {
-			r.base = b
-		}
-		if j.Target != "" {
-			r.target = j.Target
-		}
-	}
-	return r
+	m := runMetaFor(jobID, f, jobs)
+	home, _ := os.UserHomeDir()
+	return infoRow{id: jobID, stamp: logListStamp(f.Name), value: value,
+		base: m.base, target: m.target, vars: m.vars, path: tildeDir(f.Path, home), dirKey: m.dirKey}
 }
 
 // perJobRows keeps each job's infoCount newest runs, newest first,
@@ -140,28 +134,44 @@ func latestRows(groups []runlogs.JobLogs, jobs map[string]job.Job, valueOf func(
 	return rows
 }
 
-// printInfoRows prints rows with aligned columns (padding computed on
+// printInfoRows prints a header row ("id  start  <valueName>  dir  target
+// vars [path]") and the rows with aligned columns (padding computed on
 // the plain text, colour added after), or "-" when there are none.
-func printInfoRows(out io.Writer, level colorLevel, rows []infoRow) {
+func printInfoRows(out io.Writer, level colorLevel, valueName string, showPath bool, rows []infoRow) {
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "  -")
 		return
 	}
-	var wID, wStamp, wValue, wBase int
-	for _, r := range rows {
+	head := infoRow{id: "id", stamp: "start", value: valueName, base: "dir", target: "target", vars: "vars", path: "path"}
+	all := append([]infoRow{head}, rows...)
+	var wID, wStamp, wValue, wBase, wTarget, wVars int
+	for _, r := range all {
 		wID = max(wID, len(r.id))
 		wStamp = max(wStamp, len(r.stamp))
 		wValue = max(wValue, len(r.value))
 		wBase = max(wBase, len(r.base))
+		wTarget = max(wTarget, len(r.target))
+		wVars = max(wVars, len(r.vars))
 	}
 	pad := func(s string, w int) string { return strings.Repeat(" ", w-len(s)) }
-	for _, r := range rows {
-		fmt.Fprintf(out, "  %s%s  %s%s  %s%s  %s%s  %s\n",
-			colorizeDir(level, r.dirKey, r.id), pad(r.id, wID),
-			colorizeDir(level, r.dirKey, r.stamp), pad(r.stamp, wStamp),
+	for i, r := range all {
+		id, stamp, base := r.id, r.stamp, r.base
+		if i > 0 {
+			id = colorizeDir(level, r.dirKey, r.id)
+			stamp = colorizeDir(level, r.dirKey, r.stamp)
+			base = colorizeDir(level, r.dirKey, r.base)
+		}
+		line := fmt.Sprintf("  %s%s  %s%s  %s%s  %s%s  %s%s  %s",
+			id, pad(r.id, wID),
+			stamp, pad(r.stamp, wStamp),
 			pad(r.value, wValue), r.value,
-			colorizeDir(level, r.dirKey, r.base), pad(r.base, wBase),
-			r.target)
+			base, pad(r.base, wBase),
+			r.target, pad(r.target, wTarget),
+			r.vars)
+		if showPath {
+			line += pad(r.vars, wVars) + "  " + r.path
+		}
+		fmt.Fprintln(out, line)
 	}
 }
 
