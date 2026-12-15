@@ -23,13 +23,19 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 
 ## Log/list output conventions (Project Director, 2026-12-15)
 
-- `away logs -l` / `away list --logs` lines: `<id>  <timestamp>  <bytes>  <dir-basename>
-  <target>`; timestamp is the file's UTC start formatted `YYYY-MM-DD-HHMM` (e.g.
-  `2026-12-14-2351`), never the raw filename; no separate job-id header line;
-  removed/unknown jobs print `-` for dir-basename and target.
-- Colours: job id, timestamp and dir-basename use the job directory's palette colour
-  (same colour as `id:`/`dir:` in `away list`); target is plain; no colour on a
-  non-TTY or with `NO_COLOR`. `away list` colours `id:` with its directory colour.
+- Run tables (Project Director, 2026-12-15, supersedes the old line form):
+  - `away runs`: `exit  id  start  age  target  dir`.
+  - `away logs -l`: `id  start  age  bytes  target  dir`.
+  - `away info` tables use the same order, plus `vars` (and `path` for logs, home as `~`).
+  - One header row naming the columns; `-r` reverses data rows only.
+  - Columns aligned to the widest value; exit, age and bytes right-aligned; dir
+    right-aligned.
+  - start is the UTC start `YYYY-MM-DD-HHMM`, never the raw filename.
+  - age is `Ns ago` under 1 minute, `Nm ago` under 1 hour, else `Nh ago`.
+  - dir/target/vars come from the store, else the log header; `-` only if unknown.
+- Colours: only id and target, both in the job directory's palette colour; start and
+  dir are plain; padding sits outside colour codes; no colour on a non-TTY or with
+  `NO_COLOR`. `away list` colours `id:` with its directory colour.
 - Both log listings print `logs dir: <state dir>/logs` at the bottom on stderr.
 - `away logs -v/--verbose` works with and without `-l` and streams all matched logs
   oldest -> newest (newest at bottom); `-r/--reverse` reverses content/list order.
