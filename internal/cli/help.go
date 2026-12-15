@@ -269,16 +269,17 @@ func findSection(name string) (helpSection, bool) {
 	return helpSection{}, false
 }
 
-// printCommandHelp writes a command's detailed help, or the no-more-help
-// line naming the section that documents it.
+// printCommandHelp writes a command's detailed help, or else the full
+// help of the section that lists it (what `away <section> -hh` shows, at
+// every help level). Only a command in no section gets the short line.
 func printCommandHelp(w io.Writer, cmd string) {
 	if txt, ok := commandHelp[cmd]; ok {
 		fmt.Fprint(w, txt)
 		return
 	}
 	for _, s := range helpSections {
-		if strings.Contains(s.cmds, "  away "+cmd) {
-			fmt.Fprintf(w, "no more help for %q (see away %s -hh for its section)\n", cmd, s.name)
+		if strings.Contains(s.cmds, "  away "+cmd+" ") || strings.Contains(s.cmds, "  away "+cmd+"\n") {
+			printSection(w, s, helpFull)
 			return
 		}
 	}

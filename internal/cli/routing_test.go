@@ -149,7 +149,7 @@ func TestAddKeepsMakeAsTarget(t *testing.T) {
 
 // TestPerCommandHelp (owner request, 2026-12-13): --help on any
 // subcommand prints that command's detailed help when one exists, else
-// the "no more help" line; both exit 0.
+// the full help of the section that lists it; both exit 0.
 func TestPerCommandHelp(t *testing.T) {
 	t.Parallel()
 	cfg := Config{Args: []string{"remove", "--help"}, StateDir: t.TempDir()}
@@ -170,8 +170,8 @@ func TestPerCommandHelp(t *testing.T) {
 		if got := Main(cfg2); got != ExitOK {
 			t.Fatalf("list %s: exit %d, want %d", form, got, ExitOK)
 		}
-		if !strings.Contains(out2.String(), `no more help for "list"`) {
-			t.Errorf("list %s: stdout %q lacks the no-more-help line", form, out2.String())
+		if !strings.Contains(out2.String(), "Checking state:") || strings.Contains(out2.String(), "no more help") {
+			t.Errorf("list %s: stdout %q is not the state section", form, out2.String())
 		}
 	}
 	// The main help keeps remove to a single line pointing at the

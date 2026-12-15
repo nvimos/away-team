@@ -167,7 +167,7 @@ func Main(cfg Config) int {
 	}
 	// Per-command --help (owner request, 2026-12-13): a general flag on
 	// every subcommand. Commands with detailed help print it; the rest
-	// answer "no more help for <command>".
+	// print the full help of the section that lists them.
 	if asksHelp(rest...) {
 		printCommandHelp(out, cmd)
 		return ExitOK

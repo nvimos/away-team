@@ -24,7 +24,7 @@ func printVersion(w io.Writer, version string) {
 
 // commandHelp holds the per-command detailed help shown by
 // `away <command> --help` (owner request, 2026-12-13). Commands without
-// an entry answer "no more help for <command>".
+// an entry print the full help of the section that lists them.
 var commandHelp = map[string]string{
 	"info": `away info
 

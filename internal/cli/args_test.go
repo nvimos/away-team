@@ -141,7 +141,7 @@ func TestCommandHelpStackedFlags(t *testing.T) {
 			t.Errorf("%v: exit %d, stdout %q", form, code, out)
 		}
 	}
-	if _, out, _ := runMainArgs(t, []string{"list", "-v"}); strings.Contains(out, "no more help") {
+	if _, out, _ := runMainArgs(t, []string{"list", "-v"}); strings.Contains(out, "Checking state:") {
 		t.Errorf("list -v printed help: %q", out)
 	}
 }
@@ -192,7 +192,7 @@ func TestHelpEdgeForms(t *testing.T) {
 	}
 	same([]string{"-h", "--", "schedule"}, []string{"-h", "schedule"})
 	same([]string{"-h", "--"}, []string{"-h"})
-	if code, out, errw := runMainArgs(t, []string{"list", "--", "-h"}); code != ExitUsage || strings.Contains(out, "no more help") || !strings.Contains(errw, `"-h"`) {
+	if code, out, errw := runMainArgs(t, []string{"list", "--", "-h"}); code != ExitUsage || strings.Contains(out, "Checking state:") || !strings.Contains(errw, `"-h"`) {
 		t.Errorf("list -- -h: exit %d, stdout %q, stderr %q; want exit 2 naming the positional", code, out, errw)
 	}
 	// Pinned: on a subcommand the help flag wins and the command's
