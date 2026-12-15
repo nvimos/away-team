@@ -342,3 +342,12 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 - Bare `away` batches target checks into one `make -pn <target>...` call and
   splits only on nonzero exit (`makefile.CheckTargetsWithRunner`); 12 targets
   went 11.9s -> ~2s. The remaining cost is make parsing the Makefile itself.
+- Input probes never assume a keyboard layout (Dvorak, Colemak, custom):
+  measure key codes first by sending the characters into the probe's own
+  input box (`tool/probe/inputbox`), then expect those codes.
+- AHK in probes: v2 has no `SendRaw` (`Send "{Raw}..."`); `SendText` is
+  VK_PACKET 0xe7; `SendPlay` is blocked on Windows. Run each script with
+  `/ErrorStdOut` and a hard 15 s timeout, and keep its logs.
+- The hook logger appends to its `-out` file: delete it first, one log per check.
+- A probe target window must be GUI-subsystem (`-H=windowsgui`) and found
+  by window class; a console exe's terminal title can match its window title.

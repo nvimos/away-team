@@ -364,6 +364,13 @@ Aligned with `initial-prompt.md` §10; the brief is the decision document.
 
 ## 8. Immediate next actions
 
+**Current (Project Director, 2026-12-15):** milestone `away core stable` (m-5, due
+2026-12-31). Done: TASK-337 (probe runner + live Q3-Q5 run). Open: TASK-335 (test suite),
+TASK-342 (one GUI-subsystem `away.exe`). `PR-blow-review` (7 commits, worktree
+`../nvimos-away-team.ws/blow-review`) is 7 behind main; trial merge is clean; it has no
+lane row in `agent-swarm.md` and has untracked verifier output, so it is not rebased
+without its session's go. The list below is the original 2026-12-12 plan, kept as history.
+
 1. Owner answers §6 (D1, D8, OPEN-8, D11, D2) or says "go with the recommended".
 2. PM records the answers here and in `agent-swarm.md` §9, then starts W0 (spike) only.
 3. After W0: freeze `internal/job` + interfaces; then A → B → C → D → E as waves, each with a fresh
@@ -447,3 +454,4 @@ the PM's call once single-PM ownership is picked.
 | 2026-12-14 ~13:08 | verifier (TASK-317) | `opencode-go/glm-5.4` | PID 7596 | **done** — PASS 5/5 (stderr `signaled: 0`, exit 143, aborted log/footer/counters, install dry-run + 7 stub scenarios). Archive: .prompts/2026-12-14-1308-verify-glm-terminate.md |
 | 2026-12-14 ~13:29 | fixer (TASK-317), attempt 1 | `opencode-go/qwen4-max` | PID 11804 | **FAILED at start** — OpenCode Go 5-hour usage limit; no edits. Both minors fixed directly by PM as `10f278f`. Archive: .prompts/2026-12-14-1329-fixer-qwen-terminate.md |
 | 2026-12-14 | TASK-317 merge | another session / PM re-verify | — | **done** — merged `--no-ff` af910f2 (second parent `10f278f`); PM re-ran `go vet ./...` + `go test ./...` on main, all green. Install + task tick pending until uncommitted WIP in main lands (board §5) |
+| 2026-12-15 | TASK-337 probe fixes + live run | claude-code (Opus 5.5), built directly on main (not delegated, no cross-model review, no prompt archive) | — | **done** — `19c5c2a`, `af3b353`, `e0a37a3`, `c6d1eac`, `c9a0bd1`. Probe fixes: measured key codes (calibration, no layout assumed), Send `{Raw}` instead of v2-missing SendRaw, SendText = VK_PACKET, own input box `tool/probe/inputbox` instead of Notepad, 15 s AHK timeout with per-run logs, `real=1` optional real-input steps, one hook log per question. Project Director ran `make research-probe real=1`: Q3-Q5 PASS (results in `tool/probe/CHECKLISTS.md`). `go vet ./tool/probe/...` clean. TASK-337 Done. |
