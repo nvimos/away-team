@@ -11,7 +11,8 @@
 //   - "remaining work = no"  -> done
 //   - nonzero exit (not killed) -> failed
 //   - "yes" with a count lower than last_count -> stall_ticks reset
-//   - "yes" without a decrease (or without a count) -> stall_ticks++;
+//   - "yes" with a higher count -> new baseline, stall-neutral (tasks added)
+//   - "yes" with the same count (or without a count) -> stall_ticks++;
 //     3 consecutive -> stalled
 //   - killed runs are stall-neutral; a cap kill increments
 //     consecutive_timeouts, and 3 consecutive cap-kills with no completed
@@ -959,6 +960,11 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 			} else if c < *j2.LastCount {
 				j2.LastCount = &c
 				j2.StallTicks = 0
+			} else if c > *j2.LastCount {
+				// Tasks were added (away-sync, a new blocker): new
+				// baseline, stall-neutral. Only a run that leaves the
+				// count unchanged moves toward stalled.
+				j2.LastCount = &c
 			} else {
 				j2.LastCount = &c
 				j2.StallTicks++
