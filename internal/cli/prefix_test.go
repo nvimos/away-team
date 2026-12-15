@@ -29,10 +29,10 @@ func TestCommandPrefixRouting(t *testing.T) {
 	if code != ExitOK || out == "" {
 		t.Fatalf("LIST: exit %d, stdout %q", code, out)
 	}
-	// The make strip keeps working through the resolver.
-	code, out, _ = runMainArgs(t, []string{"make", "li"})
-	if code != ExitOK || out == "" {
-		t.Fatalf("make li: exit %d, stdout %q", code, out)
+	// `in` is info's unique prefix.
+	code, out, _ = runMainArgs(t, []string{"in"})
+	if code != ExitOK || !strings.Contains(out, "runner:") {
+		t.Fatalf("in: exit %d, stdout %q", code, out)
 	}
 }
 

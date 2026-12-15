@@ -498,58 +498,6 @@ func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r R
 	}
 }
 
-// CheckTargetsWithRunner applies the CheckTargetWithRunner rule to every
-// target, but batches them so the common case costs one make invocation:
-// `make -pn <t1> <t2> ...` exits 0 only when every target exists. On a
-// nonzero exit the batch is split in half and retried until single
-// targets are classified exactly like CheckTarget. That keeps the same
-// result per target (invalid names and targets whose check errors are
-// omitted) while avoiding one slow Makefile parse per target for the
-// bare `away` listing. Order of the input is preserved.
-func CheckTargetsWithRunner(ctx context.Context, dir, makeExe string, targets []string, r Runner) []string {
-	if dir == "" {
-		return nil
-	}
-	if r == nil {
-		r = execRunner{}
-	}
-	makeExe = defaultMake(makeExe)
-	verified := make([]string, 0, len(targets))
-	var check func(list []string)
-	check = func(list []string) {
-		if len(list) == 0 || ctx.Err() != nil {
-			return
-		}
-		valid := make([]string, 0, len(list))
-		for _, t := range list {
-			if t == "" || strings.HasPrefix(t, "-") || strings.ContainsAny(t, " \t\r\n") {
-				continue
-			}
-			valid = append(valid, t)
-		}
-		if len(valid) == 0 {
-			return
-		}
-		args := append([]string{"-pn"}, valid...)
-		_, _, code, rerr := r.Run(ctx, dir, makeExe, args...)
-		if ctx.Err() != nil || rerr != nil {
-			return
-		}
-		if code == 0 {
-			verified = append(verified, valid...)
-			return
-		}
-		if len(valid) == 1 {
-			return
-		}
-		mid := len(valid) / 2
-		check(valid[:mid])
-		check(valid[mid:])
-	}
-	check(targets)
-	return verified
-}
-
 // UnknownVarError is returned by NormalizeVars for a variable make
 // does not define. Defined lists the matchable discovered names.
 type UnknownVarError struct {

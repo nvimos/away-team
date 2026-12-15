@@ -26,6 +26,17 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
+	"info": `away info
+
+One-screen overview, read-only, four sections:
+  runs per job   the 3 newest runs of each job
+  runner         scheduled task state, trigger (idle or schedule), interval
+  recent logs    the 3 newest log files (bytes in the third column)
+  latest runs    the 3 newest runs across all jobs, newest at bottom
+Run lines: <id>  <YYYY-MM-DD-HHMM UTC start>  <exit>  <dir-basename>  <target>,
+as away runs; log lines as away logs -l. An empty section prints -.
+Colours follow away logs -l; none on a non-TTY or with NO_COLOR.
+`,
 	"runs": `away runs [.]
 
 Lists the runs away has executed, one line per retained run log,

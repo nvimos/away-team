@@ -3,8 +3,9 @@
 // status, cancel (interactive and direct), resume, prune and logs.
 //
 // Routing (spec section 3): the first argument is a subcommand only when it
-// is one of the known names; otherwise the whole invocation is treated as
-// `away add`. Exit codes: 0 success, 1 rejected/failed/no match, 2 usage
+// is one of the known names (or a unique prefix); anything else is a usage
+// error. Bare `away` runs `away info`; adding a job always needs an
+// explicit `away add` (Project Director, 2026-12-15). Exit codes: 0 success, 1 rejected/failed/no match, 2 usage
 // error, 3 timeout (including the interactive prompt and probe timeouts),
 // 130 interrupted (Ctrl-C), 143 aborted by `away terminate`/`away stop`.
 //
@@ -28,7 +29,6 @@ import (
 	"away/internal/args"
 	"away/internal/job"
 	"away/internal/log"
-	"away/internal/makefile"
 	"away/internal/store"
 )
 
@@ -47,7 +47,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
-	"run":        true, "runs": true,
+	"run":        true, "runs": true, "info": true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true,
 }
@@ -57,7 +57,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "resume", "prune", "list", "status", "logs", "runs",
+	"add", "resume", "prune", "list", "status", "logs", "runs", "info",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -91,10 +91,6 @@ type Config struct {
 	// BackgroundRun overrides the detached re-exec for `away run`
 	// (tests). Nil spawns the real child; the return is the child pid.
 	BackgroundRun func(id string) (pid int, err error)
-	// MakeRunner, when set, replaces the real exec runner used by the
-	// bare listing's admission-parity target check (tests). Nil uses
-	// makefile.CheckTarget's real process runner.
-	MakeRunner makefile.Runner
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string
@@ -114,22 +110,9 @@ func Main(cfg Config) int {
 		cfg.Stdin = os.Stdin
 	}
 	if len(cfg.Args) == 0 {
-		// Bare invocation (owner, 2026-12-13): context-aware. With
-		// compatible make targets in the current directory it lists them
-		// with one-liner commands that would schedule each (printing
-		// only, never scheduling); without them it prints the brief
-		// help. Full help stays at -h.
-		return runBare(cfg, out, errw)
-	}
-	// Make-program prefix (owner request, 2026-12-13): `away make
-	// <target> ...` and `away gmake <target> ...` drop the leading make
-	// program name and route the rest as if it were typed directly, so
-	// pasted make invocations schedule without hand-editing.
-	if a := cfg.Args[0]; a == "make" || a == "gmake" {
-		cfg.Args = cfg.Args[1:]
-		if len(cfg.Args) == 0 {
-			return runBare(cfg, out, errw)
-		}
+		// Bare invocation (Project Director, 2026-12-15): the info
+		// overview. The old implicit-add listing is gone.
+		return runInfo(cfg, out, errw, nil)
 	}
 	// Help flags stack (D53, help.go); the word `help` counts as one h.
 	// A leading pure -v/--verbose stacks too when a later argument asks
@@ -142,8 +125,8 @@ func Main(cfg Config) int {
 	// Prefix matching at the command position (openspec:
 	// away-prefix-matching): an exact or unique case-insensitive prefix
 	// routes to its subcommand; an ambiguous prefix refuses with the
-	// candidates in declaration order and runs nothing. A prefix that
-	// matches nothing falls through to `add` below (bare make target).
+	// candidates in declaration order and runs nothing. A word that
+	// matches nothing is a usage error below (no implicit add).
 	if resolved, cands, ok := args.ResolveCommand(cfg.Args[0], subcommandOrder); ok {
 		if resolved == "help" {
 			level, names := splitHelp(cfg.Args[1:])
@@ -156,7 +139,7 @@ func Main(cfg Config) int {
 		return ExitUsage
 	} else if syn := versionSynonym(cfg.Args[0]); syn != "" {
 		// Version-synonym exception (rule 7): the global help and
-		// version synonyms never fall through to add; a prefix of
+		// version synonyms resolve; a prefix of
 		// either resolves (`away v`, `away -ver`).
 		if syn == "help" {
 			level, names := splitHelp(cfg.Args[1:])
@@ -166,15 +149,17 @@ func Main(cfg Config) int {
 		return ExitOK
 	} else if _, found := findSection(cfg.Args[0]); found && asksHelp(cfg.Args[1:]...) {
 		// `away schedule -h`: a section name only counts together with a
-		// help flag; without one it stays a make target.
+		// help flag; without one it is an unknown command.
 		level, names := splitHelp(cfg.Args)
 		return runHelp(level, names, out, errw)
 	}
 	cmd := cfg.Args[0]
 	rest := cfg.Args[1:]
 	if !subcommands[cmd] {
-		// Bare make target: the whole invocation is an add.
-		cmd, rest = "add", cfg.Args
+		// No implicit add (Project Director, 2026-12-15): scheduling
+		// needs `away add <target>`.
+		fmt.Fprintf(errw, "away: unknown command %q (to schedule a make target: away add %s)\n", cmd, cmd)
+		return ExitUsage
 	}
 	ctx := cfg.Context
 	if ctx == nil {
@@ -214,6 +199,8 @@ func Main(cfg Config) int {
 		return runLogs(cfg, out, errw, rest)
 	case "runs":
 		return runRuns(cfg, out, errw, rest)
+	case "info":
+		return runInfo(cfg, out, errw, rest)
 	case "enable":
 		return runEnable(cfg, out, errw, rest)
 	case "disable":

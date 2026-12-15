@@ -126,8 +126,8 @@ func TestHelpSection(t *testing.T) {
 		}
 	}
 	code, out, errw := runMainArgs(t, []string{"schedule"})
-	if code != ExitRejected || !strings.Contains(errw, "rejected:") {
-		t.Errorf("bare schedule must go to add: exit %d, stdout %q, stderr %q", code, out, errw)
+	if code != ExitUsage || !strings.Contains(errw, "unknown command") {
+		t.Errorf("bare schedule must be an unknown command (no implicit add): exit %d, stdout %q, stderr %q", code, out, errw)
 	}
 }
 
