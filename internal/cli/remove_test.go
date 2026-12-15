@@ -216,7 +216,7 @@ func TestRemoveHelpMentionsSplit(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	fmt.Fprint(&out, commandHelp["remove"])
-	for _, want := range []string{"--running", "--scheduled", "stale"} {
+	for _, want := range []string{"--running", "--scheduled", "--id", "--stalled", "stale"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("remove help missing %q", want)
 		}
@@ -239,6 +239,85 @@ func TestRemoveNothingMatches(t *testing.T) {
 	}
 	if strings.TrimSpace(out.String()) != "removed 0" {
 		t.Fatalf("empty removal output: %q", out.String())
+	}
+}
+
+func TestRemoveByID(t *testing.T) {
+	t.Parallel()
+	st := seedRemove(t)
+	jobs, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := jobs[0]
+	for _, j := range jobs[1:] {
+		if j.State == job.StateRejected {
+			target = j
+			break
+		}
+	}
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "remove", "--id", target.ID)
+	if code != ExitOK {
+		t.Fatalf("--id exit = %d (stderr %s)", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "removed "+target.ID) || !strings.Contains(out.String(), "removed 1") {
+		t.Fatalf("--id output: %q", out.String())
+	}
+	left, _ := st.Load()
+	if len(left) != 3 {
+		t.Fatalf("--id left %d jobs, want 3", len(left))
+	}
+	for _, j := range left {
+		if j.ID == target.ID {
+			t.Fatalf("--id left target %+v", target)
+		}
+	}
+}
+
+func TestRemoveByIDUnknownRefused(t *testing.T) {
+	t.Parallel()
+	st := seedRemove(t)
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "remove", "--id", "zzzz")
+	if code != ExitRejected {
+		t.Fatalf("unknown --id exit = %d, want %d (stderr %s)", code, ExitRejected, errw.String())
+	}
+	if jobs, _ := st.Load(); len(jobs) != 4 {
+		t.Fatalf("unknown --id deleted records: %d left", len(jobs))
+	}
+}
+
+func TestRemoveIDWithStateFlagRefused(t *testing.T) {
+	t.Parallel()
+	st := seedRemove(t)
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "remove", "--id", "abc", "--all")
+	if code != ExitUsage {
+		t.Fatalf("--id with --all exit = %d, want %d (stderr %s)", code, ExitUsage, errw.String())
+	}
+	if jobs, _ := st.Load(); len(jobs) != 4 {
+		t.Fatalf("combo deleted records: %d left", len(jobs))
+	}
+}
+
+func TestRemoveStalledFlag(t *testing.T) {
+	t.Parallel()
+	st := &store.Store{Dir: t.TempDir()}
+	j, _, err := st.Add(job.Job{Dir: filepath.Join(st.Dir, "stalled"), Target: "all", State: job.StateStalled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Add(job.Job{Dir: filepath.Join(st.Dir, "active"), Target: "all", State: job.StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "remove", "--stalled")
+	if code != ExitOK {
+		t.Fatalf("--stalled exit = %d (stderr %s)", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "removed 1 (stalled:1)") || !strings.Contains(out.String(), j.ID) {
+		t.Fatalf("--stalled output: %q", out.String())
+	}
+	jobs, _ := st.Load()
+	if len(jobs) != 1 || jobs[0].State != job.StateActive {
+		t.Fatalf("after --stalled: %+v, want only active job", jobs)
 	}
 }
 

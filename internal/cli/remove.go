@@ -15,21 +15,26 @@ import (
 	"away/internal/args"
 	"away/internal/job"
 	"away/internal/pathutil"
+	"away/internal/store"
 )
 
-const removeUsage = "away remove --rejected | --failed | --cancelled | --active | --running | --scheduled | --all"
+const removeUsage = "away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all]"
 
-// runRemove implements `away remove`. Flags: --rejected, --cancelled,
-// --active, --running, --scheduled, --all; several may combine, --all
-// overrides the others. --running selects active jobs with the
+// runRemove implements `away remove`. Flags: --id <id>, --rejected,
+// --failed, --cancelled, --stalled, --active, --running, --scheduled,
+// --all; state flags may combine and --all overrides them. --id picks
+// one job (exact id or unique prefix) and may repeat; it cannot be
+// combined with state flags. --running selects active jobs with the
 // RunningSince crash marker; --scheduled active jobs without it;
-// --active both. With no state flag: usage error (exit 2) naming a
-// required flag.
+// --active both. With no selector: usage error (exit 2) naming the
+// required flags.
 func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("remove", withHelp(args.Spec{
 		Longs: map[string]args.Arity{
+			"id":        args.RequiredArg,
 			"rejected":  args.NoArg,
 			"cancelled": args.NoArg,
+			"stalled":   args.NoArg,
 			"active":    args.NoArg,
 			"running":   args.NoArg,
 			"scheduled": args.NoArg,
@@ -48,6 +53,17 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away remove: unexpected argument %q\nusage: %s\n", res.Args[0], removeUsage)
 		return ExitUsage
 	}
+	var ids []string
+	for _, o := range res.Opts {
+		if o.Name != "id" {
+			continue
+		}
+		if o.Value == "" {
+			fmt.Fprintf(errw, "away remove: --id requires a non-empty id\nusage: %s\n", removeUsage)
+			return ExitUsage
+		}
+		ids = append(ids, o.Value)
+	}
 	all := res.Bool("all")
 	markerFlags := res.Bool("running") || res.Bool("scheduled")
 	states := map[job.State]bool{}
@@ -60,11 +76,18 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	if res.Bool("cancelled") {
 		states[job.StateCancelled] = true
 	}
+	if res.Bool("stalled") {
+		states[job.StateStalled] = true
+	}
 	if res.Bool("active") {
 		states[job.StateActive] = true
 	}
-	if !all && len(states) == 0 && !markerFlags {
-		fmt.Fprintf(errw, "away remove: pick what to remove: --rejected, --failed, --cancelled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
+	if len(ids) > 0 && (all || len(states) > 0 || markerFlags) {
+		fmt.Fprintf(errw, "away remove: --id cannot be combined with other selection flags\nusage: %s\n", removeUsage)
+		return ExitUsage
+	}
+	if len(ids) == 0 && !all && len(states) == 0 && !markerFlags {
+		fmt.Fprintf(errw, "away remove: pick what to remove: --id <id>, --rejected, --failed, --cancelled, --stalled, --active, --running, --scheduled, or --all (removing active jobs must be deliberate)\n")
 		fmt.Fprintln(errw, "usage: "+removeUsage)
 		return ExitUsage
 	}
@@ -78,12 +101,29 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away remove: %v\n", lerr)
 		return ExitRejected
 	}
+	var byID map[string]bool
+	if len(ids) > 0 {
+		byID = map[string]bool{}
+		for _, q := range ids {
+			found, ferr := store.FindByIDOrPrefix(jobs, q)
+			if ferr != nil {
+				fmt.Fprintf(errw, "away remove: %v\n", ferr)
+				return ExitRejected
+			}
+			for _, j := range found {
+				byID[j.ID] = true
+			}
+		}
+	}
 	// --all overrides the individual state flags.
 	if all {
 		states = nil
 	}
 	// match selects what this invocation would delete.
 	match := func(j job.Job) bool {
+		if byID != nil {
+			return byID[j.ID]
+		}
 		if all {
 			return true
 		}

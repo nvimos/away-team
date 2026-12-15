@@ -175,20 +175,23 @@ start a new supervisor. Taking an id is a usage error (exit 2);
 use stop <id> for one job. Each process still alive after the
 30-second wait gets a "still running: <pid>" line on stderr.
 `,
-	"remove": `away remove [--rejected] [--cancelled] [--active | --running | --scheduled | --all]
+	"remove": `away remove [--id <id>] [--rejected] [--failed] [--cancelled] [--stalled] [--active | --running | --scheduled | --all]
 
-Removes tasks from the list by state; without flags nothing is
-removed (a plain summary is printed). --help is a general flag:
+Removes tasks from the list by id or state; without flags nothing
+is removed (a plain summary is printed). --help is a general flag:
 every command accepts it.
 
+  --id <id>     removes the job with that id (exact id or unique
+                prefix); --id may repeat and cannot be combined with
+                state flags.
   --running     removes active jobs with a run marker whose PID is
                 dead (stale markers after a crash); a marker with a
-                live PID is refused — cancel the run first.
+                live PID is refused - cancel the run first.
   --scheduled   removes active jobs without a marker.
   --active      means both of the above.
-  --rejected / --cancelled / --all
-                remove tasks in those terminal states; --all covers
-                every state.
+  --rejected / --failed / --cancelled / --stalled / --all
+                remove tasks in those states; --all covers every
+                state.
 `,
 }
 

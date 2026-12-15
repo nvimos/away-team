@@ -323,8 +323,13 @@ func TestCompleteHelper(t *testing.T) {
 	}
 
 	code, out, _ = runC(t, []string{"__complete", "remove", "--"}, cfg)
-	if !strings.Contains(out, "--running\n") || !strings.Contains(out, "--scheduled\n") {
-		t.Fatalf("remove completion lacks the D42 flags:\n%s", out)
+	if !strings.Contains(out, "--running\n") || !strings.Contains(out, "--scheduled\n") ||
+		!strings.Contains(out, "--id\n") || !strings.Contains(out, "--stalled\n") {
+		t.Fatalf("remove completion lacks the state/id flags:\n%s", out)
+	}
+	code, out, _ = runC(t, []string{"__complete", "remove", ""}, cfg)
+	if code != ExitOK || !strings.Contains(out, "abc123\n") {
+		t.Fatalf("remove completion must offer job ids: %q", out)
 	}
 
 	code, out, _ = runC(t, []string{"__complete", "completion", ""}, cfg)
