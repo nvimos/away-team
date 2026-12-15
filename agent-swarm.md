@@ -105,6 +105,10 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | PR-bare-targets-fix (TASK-340) | merged into main as `97874b8` (was `63c7884`) | **merged** — harden ruleTargets, includes walker, TargetKnobs fixes, bare listing uses CheckTarget, spec §152, tests; build ok, no tests/vet per pause; worktree/branch removed | paths clean in main |
 | PR-logs-list-ids (TASK-345) | merged into main as `a25f619` (was `3c1a240`) | **merged** — log lines with id/timestamp/bytes/dir-basename/target, matching colours, logs root on stderr; `-v` all logs oldest->newest, `-r` reverse; spec/help/completion/tests; installed `v1.0.0-dev-ga25f619`; worktree/branch removed | paths clean in main |
 
+`PR-blow-review` (worktree `../nvimos-away-team.ws/blow-review`) is in progress in
+another session (Project Director, 2026-12-15); that session owns its rebase and merge.
+As of main `383bf00` it is 7 commits behind main, and a trial merge is clean.
+
 Worktrees `PR-help-minors`, `PR-resume-331`, `PR-toolpaths` are retained; their states are
 not claimed here — see `progress.md` §4 before touching them.
 

@@ -116,6 +116,12 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   unless the whole chain is exhausted. The earlier contributor-only restriction
   is lifted when contributor models are exhausted or failing; prefer the
   strongest available non-expensive model for each role.
+- A worktree or `PR-*` branch with no lane row may belong to another live
+  session: report its state (ahead/behind, trial merge), but do not rebase,
+  merge or edit it until the Project Director says whose it is (Project
+  Director, 2026-12-15).
+- Changes to shared files (`CLAUDE.md`, `progress.md`) go mid-file, not at the
+  end: two branches appending at the end of the same file conflict on merge.
 - In-flight work that is broken or split across stashes must be recorded in a
   `fix-seshion.<agent>-<ymd>-<hhmm>.md` handoff file in `doc-wip/` (template:
   `doc-wip/fix-seshion.template.md`; `doc-wip/` is gitignored), listing the

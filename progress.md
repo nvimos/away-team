@@ -365,11 +365,11 @@ Aligned with `initial-prompt.md` §10; the brief is the decision document.
 ## 8. Immediate next actions
 
 **Current (Project Director, 2026-12-15):** milestone `away core stable` (m-5, due
-2026-12-31). Done: TASK-337 (probe runner + live Q3-Q5 run). Open: TASK-335 (test suite),
-TASK-342 (one GUI-subsystem `away.exe`). `PR-blow-review` (7 commits, worktree
-`../nvimos-away-team.ws/blow-review`) is 7 behind main; trial merge is clean; it has no
-lane row in `agent-swarm.md` and has untracked verifier output, so it is not rebased
-without its session's go. The list below is the original 2026-12-12 plan, kept as history.
+2026-12-31). Done: TASK-337 (probe runner + live Q3-Q5 run), TASK-338, TASK-342
+(`94d6035`). Open: TASK-335 (test suite). `PR-blow-review` (worktree
+`../nvimos-away-team.ws/blow-review`) is owned by another session (Project Director,
+2026-12-15): do not rebase, merge or edit it. Trial merge with main `383bf00` is clean.
+The list below is the original 2026-12-12 plan, kept as history.
 
 1. Owner answers §6 (D1, D8, OPEN-8, D11, D2) or says "go with the recommended".
 2. PM records the answers here and in `agent-swarm.md` §9, then starts W0 (spike) only.
