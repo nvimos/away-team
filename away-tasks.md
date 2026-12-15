@@ -435,8 +435,11 @@ deletes or rewrites other boxes.
   Done when: every box in openspec/changes/away-test-suite/tasks.md is ticked, tested and committed.
   Ticked 2026-12-15; E2 race remains environment-blocked (noted in tasks.md).
 
-- [ ] away list -v --id <id>: show only that job (ac: 0/4). TASK-347 (backlog: To Do).
+- [x] away list -v --id <id>: show only that job (ac: 4/4). TASK-347 (backlog: Done).
   Done when: backlog TASK-347 is Done, tested and committed.
+  Done: --id exact/unique-prefix filter for all list forms (plain, -v, --json,
+  -t, --logs); unknown id exit 1, empty/repeated id usage exit 2; spec/help/
+  completion updated; tests added.
 
 - [x] away listings: colour only the id (ac: 0/4). TASK-348 (backlog: To Do).
   Done when: backlog TASK-348 is Done, tested and committed.

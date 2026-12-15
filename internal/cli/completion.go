@@ -49,7 +49,7 @@ var completeNames = map[string]bool{"bash": true, "zsh": true, "pwsh": true}
 // and must stay in sync with the specs in the other files of this package.
 var completionFlags = map[string][]string{
 	"add":        {"--ui", "--timeout", "--checker"},
-	"list":       {"--verbose", "--json", "--logs", "-t", "--table"},
+	"list":       {"--id", "--verbose", "--json", "--logs", "-t", "--table"},
 	"cancel":     {"-i", "-t"},
 	"remove":     {"--id", "--rejected", "--failed", "--cancelled", "--stalled", "--active", "--running", "--scheduled", "--all"},
 	"prune":      {"--older-than", "--dry-run"},

@@ -51,7 +51,7 @@ var displayGroups = []displayGroup{
 	{name: "rejected", state: job.StateRejected},
 }
 
-const listUsage = "away list [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json] [--logs] [-t|--table]"
+const listUsage = "away list [--id <id>] [-v|--verbose] [.] [running|scheduled|active|done|rejected|cancelled|failed|stalled|blocked] [--json] [--logs] [-t|--table]"
 
 // tildeDir renders dir for the listing, with the home folder as ~. Only
 // whole folder names match, ignoring case. Display only: the stored dir
@@ -170,7 +170,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	res := parseSub("list", withHelp(args.Spec{
 		Shorts:    map[byte]args.Arity{'v': args.NoArg, 't': args.NoArg},
 		ShortLong: map[byte]string{'v': "verbose", 't': "table"},
-		Longs:     map[string]args.Arity{"json": args.NoArg, "verbose": args.NoArg, "logs": args.NoArg, "table": args.NoArg},
+		Longs:     map[string]args.Arity{"id": args.RequiredArg, "json": args.NoArg, "verbose": args.NoArg, "logs": args.NoArg, "table": args.NoArg},
 	}), argv, listUsage, errw)
 	if res == nil {
 		return ExitUsage
@@ -178,6 +178,21 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	if res.Help() {
 		printHelp(out)
 		return ExitOK
+	}
+	idQuery := ""
+	for _, o := range res.Opts {
+		if o.Name != "id" {
+			continue
+		}
+		if o.Value == "" {
+			fmt.Fprintf(errw, "away list: --id requires a non-empty id\nusage: %s\n", listUsage)
+			return ExitUsage
+		}
+		if idQuery != "" {
+			fmt.Fprintf(errw, "away list: --id may be given only once\nusage: %s\n", listUsage)
+			return ExitUsage
+		}
+		idQuery = o.Value
 	}
 	jsonOut := res.Bool("json")
 	verbose := res.Bool("verbose")
@@ -228,7 +243,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		// store jobs; orphans drop out.
 		var restrictJobs []job.Job
 		restricted := false
-		if here || filter != "" {
+		if here || filter != "" || idQuery != "" {
 			st, err := openStore(cfg)
 			if err != nil {
 				fmt.Fprintf(errw, "away list: %v\n", err)
@@ -238,6 +253,13 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			if err != nil {
 				fmt.Fprintf(errw, "away list: %v\n", err)
 				return ExitRejected
+			}
+			if idQuery != "" {
+				jobs, err = store.FindByIDOrPrefix(jobs, idQuery)
+				if err != nil {
+					fmt.Fprintf(errw, "away list: %v\n", err)
+					return ExitRejected
+				}
 			}
 			if here {
 				wd, err := os.Getwd()
@@ -291,6 +313,13 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 	if err != nil {
 		fmt.Fprintf(errw, "away list: %v\n", err)
 		return ExitRejected
+	}
+	if idQuery != "" {
+		jobs, err = store.FindByIDOrPrefix(jobs, idQuery)
+		if err != nil {
+			fmt.Fprintf(errw, "away list: %v\n", err)
+			return ExitRejected
+		}
 	}
 	if here {
 		wd, err := os.Getwd()

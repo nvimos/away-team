@@ -99,6 +99,7 @@ var helpSections = []helpSection{
   away runs [.]                       recent runs, newest at bottom
 `,
 		cmds: `  away list [.] [<state>]            all jobs, grouped by state
+               --id <id>              only that job (exact id or unique prefix)
                -v, --verbose          add a stats block to each job
                --json                 machine-readable, with full paths
                --logs                 list available run logs
@@ -119,6 +120,7 @@ var helpSections = []helpSection{
   list
     running    active and currently executing (run marker set)
     scheduled  active, waiting for the next idle window
+    --id <id>  only that job (exact id or unique prefix)
     -v         adds a stats block to each job
     --json     machine-readable, with full paths
     --logs     list the available run logs instead of the jobs
