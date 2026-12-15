@@ -233,9 +233,14 @@ low-level hook is installed, versus uninstalled?
 
 **Interactive runner:** `make research-probe` (Q5 portion) runs the sequence
 `SendInput "abc123{Enter}"` twice — baseline (no hook) and installed (hook) —
-captures the target (Notepad) text via UI Automation for both, parses the
-installed hook log's `WM_KEYDOWN` vk order, and reports pass/fail with
-differences automatically.
+into the probe's own input box (`tool/probe/inputbox`, window class
+`AwayProbeInputBox`). For both runs it captures the box's final text and the
+keys the box received, compares them with the installed hook log's
+`WM_KEYDOWN` vk order (expected codes from the current keyboard layout), and
+reports pass/fail per check. Each AHK script runs with a hard 15 s timeout;
+its script, stdout and stderr stay in `ahk/<nn>-<name>.*` under the temp
+folder, and a failed run prints `ahk-failed`. `make research-probe real=1`
+adds the real key/click reference steps to Q3/Q4.
 
 ### Preconditions and setup
 
