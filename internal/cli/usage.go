@@ -26,6 +26,19 @@ func printVersion(w io.Writer, version string) {
 // `away <command> --help` (owner request, 2026-12-13). Commands without
 // an entry answer "no more help for <command>".
 var commandHelp = map[string]string{
+	"runs": `away runs [.]
+
+Lists the runs away has executed, one line per retained run log,
+oldest first (newest at the bottom):
+  <id>  <YYYY-MM-DD-HHMM UTC start>  <exit>  <dir-basename>  <target>
+<exit> is the footer's exit code, or - when the log has no footer (still
+running, or its supervisor died). Removed jobs print - for dir-basename
+and target. id, timestamp and dir-basename take the job folder's colour;
+no colour on a non-TTY or with NO_COLOR.
+
+"." lists only the runs of jobs registered to the current folder (exact
+folder, no subfolders). No runs: "no runs found", exit 0.
+`,
 	"logs": `away logs <id> [-N | -v] [-r]
 away logs . [-N | -v] [-r]
 away logs -l [<id>|.] [-v] [-r]

@@ -91,6 +91,7 @@ var helpSections = []helpSection{
 		name: "state", title: "Checking state", from: helpBasic,
 		basic: `  away list                           all jobs, grouped by state
   away logs <id>|.                    the newest run log
+  away runs [.]                       recent runs, newest at bottom
 `,
 		cmds: `  away list [.] [<state>]            all jobs, grouped by state
                -v, --verbose          add a stats block to each job
@@ -99,6 +100,7 @@ var helpSections = []helpSection{
   away status                       job counts and scheduled task state
   away logs <id>|.                  newest run log (details: away logs --help)
   away logs -l [<id>|.]             list retained log files
+  away runs [.]                     recent runs with exit code (details: away runs --help)
 `,
 		notes: `      . = only the jobs of the current folder. The home folder shows as ~.
       For logs, one folder job shows its log; several show the grouped
@@ -116,7 +118,7 @@ var helpSections = []helpSection{
   status       job counts and the state of the scheduled task
 
 `,
-		detailed: []string{"logs"},
+		detailed: []string{"logs", "runs"},
 	},
 	{
 		name: "control", title: "Controlling runs", from: helpBasic,
