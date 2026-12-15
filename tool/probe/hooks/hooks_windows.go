@@ -96,7 +96,9 @@ var (
 	totalMouse, injectedMouse uint64
 )
 
-func Run(duration time.Duration, outPath string) error {
+// Run logs input events until duration passes, Ctrl+C arrives, or stopFile
+// (when non-empty) exists.
+func Run(duration time.Duration, outPath, stopFile string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -137,10 +139,27 @@ func Run(duration time.Duration, outPath string) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
 
+	// stopFile: the runner creates it to ask for a clean exit (a separate
+	// console process cannot be sent Ctrl+C from pwsh).
+	stopTick := time.NewTicker(100 * time.Millisecond)
 	go func() {
-		select {
-		case <-time.After(duration):
-		case <-sigCh:
+		defer stopTick.Stop()
+		deadline := time.After(duration)
+	wait:
+		for {
+			select {
+			case <-deadline:
+				break wait
+			case <-sigCh:
+				break wait
+			case <-stopTick.C:
+				if stopFile == "" {
+					continue
+				}
+				if _, err := os.Stat(stopFile); err == nil {
+					break wait
+				}
+			}
 		}
 		procPostThreadMessageW.Call(tid, wmQuit, 0, 0)
 	}()
@@ -170,6 +189,9 @@ func emit(line string) {
 	fmt.Println(line)
 	if outBuf != nil {
 		fmt.Fprintln(outBuf, line)
+		// Flush per line: the runner may kill the probe, and a buffered tail
+		// would be lost (seen 2026-12-15: log cut at 16384 bytes).
+		outBuf.Flush()
 	}
 }
 

@@ -18,9 +18,10 @@ import (
 func main() {
 	duration := flag.Duration("duration", 30*time.Second, "how long to log input events")
 	out := flag.String("out", "", "optional file to append events to")
+	stop := flag.String("stop", "", "optional file; when it appears, exit cleanly")
 	flag.Parse()
 
-	if err := hooks.Run(*duration, *out); err != nil {
+	if err := hooks.Run(*duration, *out, *stop); err != nil {
 		fmt.Fprintln(os.Stderr, "hooks:", err)
 		os.Exit(1)
 	}

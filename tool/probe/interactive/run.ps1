@@ -75,15 +75,22 @@ function Run-Ahk($content, $timeout = 3) {
 
 function Start-Hook($duration = 120) {
     $log = Join-Path $tmp "hooks.log"
+    $stop = Join-Path $tmp "hooks.stop"
     if (Test-Path $log) { Remove-Item $log }
-    $proc = Start-Process $hookExe -ArgumentList "-duration ${duration}s -out `"$log`"" -PassThru
+    if (Test-Path $stop) { Remove-Item $stop }
+    $proc = Start-Process $hookExe -ArgumentList "-duration ${duration}s -out `"$log`" -stop `"$stop`"" -PassThru
     Start-Sleep -Seconds 2
     return $proc
 }
 
 function Stop-Hook($proc) {
-    if ($proc -and -not $proc.HasExited) { $proc | Stop-Process -Force }
-    Start-Sleep -Seconds 1
+    $stop = Join-Path $tmp "hooks.stop"
+    if ($proc -and -not $proc.HasExited) {
+        # Ask for a clean exit first; force-kill only as a fallback.
+        New-Item -ItemType File -Path $stop -Force | Out-Null
+        if (-not $proc.WaitForExit(3000)) { $proc | Stop-Process -Force }
+    }
+    if (Test-Path $stop) { Remove-Item $stop }
     return (Join-Path $tmp "hooks.log")
 }
 
