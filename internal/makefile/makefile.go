@@ -476,9 +476,9 @@ type ruleInfo struct {
 // rules). The exit code is not inspected: 2 (no rule for the probe) is
 // the normal answer. No database means make could not read the
 // Makefile and is an error quoting stderr.
-func readRules(ctx context.Context, dir, makeExe string, vars []string, r Runner) (map[string]ruleInfo, error) {
+func readRules(ctx context.Context, dir, makeExe string, vars []string, r Runner) (map[string]ruleInfo, string, error) {
 	if dir == "" {
-		return nil, fmt.Errorf("makefile: empty directory")
+		return nil, "", fmt.Errorf("makefile: empty directory")
 	}
 	if r == nil {
 		r = execRunner{}
@@ -486,16 +486,16 @@ func readRules(ctx context.Context, dir, makeExe string, vars []string, r Runner
 	args := append([]string{"-pqRr", probeTarget}, vars...)
 	stdout, stderr, code, rerr := r.Run(ctx, dir, defaultMake(makeExe), args...)
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("makefile: rule check interrupted: %w", ctx.Err())
+		return nil, "", fmt.Errorf("makefile: rule check interrupted: %w", ctx.Err())
 	}
 	if rerr != nil {
-		return nil, fmt.Errorf("makefile: make -p failed to run: %w", rerr)
+		return nil, "", fmt.Errorf("makefile: make -p failed to run: %w", rerr)
 	}
 	rules, ok := parseRules(stdout)
 	if !ok {
-		return nil, fmt.Errorf("makefile: make -p exited %d without a rule database: %s", code, truncate(stderr, 500))
+		return nil, "", fmt.Errorf("makefile: make -p exited %d without a rule database: %s", code, truncate(stderr, 500))
 	}
-	return rules, nil
+	return rules, stdout, nil
 }
 
 // parseRules reads the "# Files" section of a `make -p` dump. ok is
@@ -563,7 +563,7 @@ func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r R
 	}
 	// away_check names the asked target; real make ignores the variable,
 	// the test fakemake answers with a rule for it.
-	rules, err := readRules(ctx, dir, makeExe, []string{"away_check=" + target}, r)
+	rules, _, err := readRules(ctx, dir, makeExe, []string{"away_check=" + target}, r)
 	if err != nil {
 		return false, err
 	}
@@ -575,13 +575,15 @@ func CheckTargetWithRunner(ctx context.Context, dir, makeExe, target string, r R
 // line ("remaining work"), following prerequisites and recursive
 // `$(MAKE) ... <target>` lines to the targets they name. The recipes
 // come from the rule database and are never executed (see probeTarget);
-// variable references stay unexpanded. A spawn failure is returned as
-// an error.
+// variable references in recipes are expanded from the same dump's
+// "# Variables" section before the scan (TASK-356). A spawn failure is
+// returned as an error.
 func ShowsStatusLine(ctx context.Context, dir, makeExe, target string, vars []string, r Runner) (bool, error) {
-	rules, err := readRules(ctx, dir, makeExe, vars, r)
+	rules, dump, err := readRules(ctx, dir, makeExe, vars, r)
 	if err != nil {
 		return false, err
 	}
+	varDB := makeVariableMap(dump)
 	seen := map[string]bool{}
 	var walk func(name string, depth int) bool
 	walk = func(name string, depth int) bool {
@@ -590,11 +592,12 @@ func ShowsStatusLine(ctx context.Context, dir, makeExe, target string, vars []st
 			return false
 		}
 		seen[name] = true
-		for _, line := range ri.recipe {
+		for _, rawLine := range ri.recipe {
+			line := expandMakeVars(rawLine, varDB)
 			if strings.Contains(strings.ToLower(line), "remaining work") {
 				return true
 			}
-			for _, t := range recursiveMakeTargets(line) {
+			for _, t := range recursiveMakeTargets(rawLine) {
 				if walk(t, depth+1) {
 					return true
 				}
@@ -608,6 +611,76 @@ func ShowsStatusLine(ctx context.Context, dir, makeExe, target string, vars []st
 		return false
 	}
 	return walk(target, 0), nil
+}
+
+// makeVariableMap parses the "# Variables" section of a make -p dump
+// into a name -> value table; a missing section yields an empty map.
+func makeVariableMap(dump string) map[string]string {
+	parsed, err := ParseDump(dump)
+	if err != nil {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(parsed))
+	for _, v := range parsed {
+		out[v.Name] = v.Value
+	}
+	return out
+}
+
+// expandMakeVars expands $(NAME) and ${NAME} references whose NAME is in
+// vars, recursively (depth-limited, cycle-safe). Unknown references,
+// make functions and automatic variables stay verbatim; $$ is preserved.
+func expandMakeVars(s string, vars map[string]string) string {
+	return expandMakeVarsDepth(s, vars, 0, map[string]bool{})
+}
+
+func expandMakeVarsDepth(s string, vars map[string]string, depth int, active map[string]bool) string {
+	if depth > 10 || !strings.Contains(s, "$") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '$' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		if i+1 >= len(s) {
+			b.WriteByte('$')
+			break
+		}
+		if s[i+1] == '$' {
+			b.WriteString("$$")
+			i += 2
+			continue
+		}
+		open := s[i+1]
+		if open != '(' && open != '{' {
+			b.WriteString(s[i : i+2])
+			i += 2
+			continue
+		}
+		closeCh := byte(')')
+		if open == '{' {
+			closeCh = '}'
+		}
+		rel := strings.IndexByte(s[i+2:], closeCh)
+		if rel < 0 {
+			b.WriteString(s[i:])
+			break
+		}
+		end := i + 2 + rel
+		name := s[i+2 : end]
+		if v, ok := vars[name]; ok && !active[name] {
+			active[name] = true
+			b.WriteString(expandMakeVarsDepth(v, vars, depth+1, active))
+			delete(active, name)
+		} else {
+			b.WriteString(s[i : end+1])
+		}
+		i = end + 1
+	}
+	return b.String()
 }
 
 // recursiveMakeTargets returns the plain target words of a recipe line

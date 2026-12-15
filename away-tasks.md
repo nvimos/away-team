@@ -469,8 +469,12 @@ deletes or rewrites other boxes.
   <key> <value> set); ambiguous/extra args exit 2; spec/help updated;
   equivalence and usage tests added.
 
-- [ ] away add: status-line scan misses lines held in make variables (ac: 0/3). TASK-356 (backlog: To Do).
+- [x] away add: status-line scan misses lines held in make variables (ac: 3/3). TASK-356 (backlog: Done).
   Done when: backlog TASK-356 is Done, tested and committed.
+  Done: ShowsStatusLine builds a variable table from the make -p dump and
+  recursively expands $(VAR)/${VAR} in recipes before scanning (unknown
+  refs/functions preserved; recursive make detection uses raw lines);
+  unit + real-make tests, CLI no-warning test, +marker test green.
 
 - [ ] away scenario sim: harness (store, in-process cli, tick step, fake clock) (ac: 0/2). TASK-357 (backlog: To Do).
   Done when: backlog TASK-357 is Done, tested and committed.
