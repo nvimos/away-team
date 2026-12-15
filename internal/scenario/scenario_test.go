@@ -11,7 +11,8 @@ import (
 // process, sleep, real LOCALAPPDATA or Task Scheduler; the fake clock
 // and idle/power seams gate the tick without touching host devices.
 func TestScenarioAddTickExpect(t *testing.T) {
-	t.Parallel()
+	// Sequential: the under-1-s budget is measured while no other
+	// scenario competes for the host's file I/O.
 	start := time.Now()
 	s := New(t)
 	s.AddMakeTarget("build")
