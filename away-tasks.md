@@ -483,3 +483,12 @@ deletes or rewrites other boxes.
 - [ ] away: heal a scheduled task that still runs the removed launcher (ac: 0/4). TASK-365 (backlog: To Do).
   Done when: backlog TASK-365 is Done, tested and committed.
 
+- [ ] away scenario sim: scheduled task runs a missing exe (ac: 0/3). TASK-366 (backlog: To Do).
+  Done when: backlog TASK-366 is Done, tested and committed.
+
+- [ ] away scenario sim: tick trigger misconfigured (ac: 0/3). TASK-367 (backlog: To Do).
+  Done when: backlog TASK-367 is Done, tested and committed.
+
+- [ ] away: drift checks between binary, task and job store (ac: 0/4). TASK-368 (backlog: To Do).
+  Done when: backlog TASK-368 is Done, tested and committed.
+
