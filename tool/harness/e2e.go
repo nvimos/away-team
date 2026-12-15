@@ -41,7 +41,7 @@ const (
 	tickWait = 25 * time.Second
 )
 
-var idRe = regexp.MustCompile(`\b([0-9a-fA-F]{6,})\b`)
+var idRe = regexp.MustCompile(`(?m)^([0-9a-zA-Z]{2,})$`)
 
 // e2eState is the LOCALAPPDATA override every away invocation gets: the
 // store must land under the temp root, never in the owner's real
@@ -165,7 +165,7 @@ func main() {
 		if otherID == "" || otherID == jobID {
 			return out2, fmt.Errorf("expected a distinct second job id, got %q", otherID)
 		}
-		out3, err := away(ctx, exe, other, nil, "cancel", otherID[:6])
+		out3, err := away(ctx, exe, other, nil, "cancel", otherID)
 		if err != nil {
 			return out3, err
 		}

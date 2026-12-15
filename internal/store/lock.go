@@ -232,8 +232,8 @@ func validateJobID(id string) error {
 	}
 	for i := 0; i < len(id); i++ {
 		c := id[i]
-		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-		if !isHex {
+		alnum := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		if !alnum {
 			return fmt.Errorf("store: invalid job id %q", id)
 		}
 	}

@@ -3,23 +3,30 @@ package store
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
+	"math/big"
 	"testing"
 
 	"away/internal/job"
 )
 
+func base36Of(sum []byte) string {
+	return new(big.Int).SetBytes(sum).Text(36)
+}
+
 func TestComputeIDKnownAnswer(t *testing.T) {
 	// Spec §4.1 formula, computed here independently of the impl:
-	// SHA-256("c:\foo" + "\n" + "all" + "\n" + "A=1\nB=2")[:6] hex.
+	// first 2 base-36 chars of SHA-256("c:\foo\nall\nA=1\nB=2").
 	sum := sha256.Sum256([]byte("c:\\foo\nall\nA=1\nB=2"))
-	want := hex.EncodeToString(sum[:])[:6]
+	want := base36Of(sum[:])[:2]
 	got, err := ComputeID(`C:\Foo\`, "all", map[string]string{"B": "2", "A": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
 		t.Errorf("ComputeID = %s, want %s", got, want)
+	}
+	if len(got) != 2 {
+		t.Errorf("id len = %d, want 2", len(got))
 	}
 	// Deterministic and insensitive to dir spelling/order of vars.
 	got2, err := ComputeID("/c/foo", "all", map[string]string{"A": "1", "B": "2"})
@@ -35,8 +42,14 @@ func TestComputeIDKnownAnswer(t *testing.T) {
 		if id == want {
 			t.Errorf("%s change did not change id", name)
 		}
-		if len(id) != 6 {
-			t.Errorf("%s id len = %d, want 6", name, len(id))
+		if len(id) != 2 {
+			t.Errorf("%s id len = %d, want 2", name, len(id))
+		}
+		for i := 0; i < len(id); i++ {
+			c := id[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) {
+				t.Errorf("%s id %q not lower-case alphanumeric", name, id)
+			}
 		}
 	}
 	if _, err := ComputeID("relative", "all", nil); err == nil {
@@ -55,7 +68,13 @@ func mustID(t *testing.T, dir, target string, vars map[string]string) string {
 
 const fakeHex = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
-func TestIDCollisionExtendsByTwo(t *testing.T) {
+func TestIDCollisionExtendsByOne(t *testing.T) {
+	n, ok := new(big.Int).SetString(fakeHex, 16)
+	if !ok {
+		t.Fatal("bad fake hash")
+	}
+	b36 := n.Text(36)
+	wantA, wantB := b36[:2], b36[:3]
 	s := &Store{
 		Dir:     t.TempDir(),
 		Clock:   &fakeClock{baseTime},
@@ -67,18 +86,18 @@ func TestIDCollisionExtendsByTwo(t *testing.T) {
 		return j
 	}
 	a, added, err := s.Add(mk("t1"))
-	if err != nil || !added || a.ID != "abcdef" {
-		t.Fatalf("A = %+v added=%v err=%v, want id abcdef", a, added, err)
+	if err != nil || !added || a.ID != wantA {
+		t.Fatalf("A = %+v added=%v err=%v, want id %s", a, added, err, wantA)
 	}
 	b, added, err := s.Add(mk("t2"))
-	if err != nil || !added || b.ID != "abcdef01" {
-		t.Fatalf("B = %+v added=%v err=%v, want collision-extended abcdef01", b, added, err)
+	if err != nil || !added || b.ID != wantB {
+		t.Fatalf("B = %+v added=%v err=%v, want collision-extended %s", b, added, err, wantB)
 	}
 	// Re-add of B's identity returns B's extended id, not added.
 	b2 := mk("t2")
 	b2.UI = true
 	bAgain, added, err := s.Add(b2)
-	if err != nil || added || bAgain.ID != "abcdef01" || !bAgain.UI {
+	if err != nil || added || bAgain.ID != wantB || !bAgain.UI {
 		t.Fatalf("B re-add = %+v added=%v err=%v", bAgain, added, err)
 	}
 }
@@ -87,7 +106,7 @@ func TestIDSpaceExhausted(t *testing.T) {
 	s := &Store{
 		Dir:     t.TempDir(),
 		Clock:   &fakeClock{baseTime},
-		HashHex: func(string) string { return "abcdef" }, // exactly 6 chars
+		HashHex: func(string) string { return "ff" }, // base36 "73", exactly 2 chars
 	}
 	j := sampleJob("")
 	j.Target = "t1"

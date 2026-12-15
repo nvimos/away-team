@@ -189,7 +189,7 @@ Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` 
 ### 4.1 Job identity
 - Normalized folder: absolute, cleaned path, case-folded.
 - Stored vars: user vars normalized to Makefile spelling, sorted by name. `DRY` is never stored.
-- Job id: first 6 hex characters of SHA-256 over `normalizedDir + "\n" + target + "\n" + sortedVars`. Extended on collision.
+- Job id: first 2 base-36 alphanumeric characters (lower-case `0-9a-z`) of SHA-256 over `normalizedDir + "\n" + target + "\n" + sortedVars`. Extended by one character on collision. Existing legacy 6-hex ids stay valid and an identity already in the store keeps its id.
 
 ### 4.2 Variable handling
 - Case-insensitive match against Makefile variable definitions scanned via `make -pq` with file-regex fallback.

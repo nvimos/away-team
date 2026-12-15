@@ -436,7 +436,7 @@ func TestLogsListSingleJob(t *testing.T) {
 	for _, args := range [][]string{
 		{"logs", "-l", j.ID},
 		{"logs", "--list", j.ID},
-		{"logs", "-l", j.ID[:4]}, // unique prefix resolves like findJob
+		{"logs", "-l", j.ID[:1]}, // unique prefix resolves like findJob
 	} {
 		code, out, errw := logsCall(t, state, args...)
 		if code != ExitOK || out != want || errw != logsDirLine(state) {

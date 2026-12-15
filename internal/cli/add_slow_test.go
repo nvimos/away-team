@@ -121,8 +121,8 @@ func TestAddAcceptsAndPrintsBareIDLast(t *testing.T) {
 		t.Fatalf("output %q", out.String())
 	}
 	id := lines[len(lines)-1]
-	if len(id) != 6 {
-		t.Fatalf("last line %q is not a bare 6-char id; full output %q", id, out.String())
+	if len(id) != 2 {
+		t.Fatalf("last line %q is not a bare 2-char id; full output %q", id, out.String())
 	}
 	jobs, err := st.Load()
 	if err != nil {

@@ -38,11 +38,11 @@ func seedJobs(t *testing.T) (*store.Store, string, string, string) {
 func TestCancelByID(t *testing.T) {
 	t.Parallel()
 	st, idActive, _, _ := seedJobs(t)
-	code, out, errw := runMain(Config{StateDir: st.Dir}, "cancel", idActive[:6])
+	code, out, errw := runMain(Config{StateDir: st.Dir}, "cancel", idActive)
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
-	if !strings.Contains(out.String(), "cancelled "+idActive[:6]) {
+	if !strings.Contains(out.String(), "cancelled "+idActive) {
 		t.Fatalf("out = %q", out.String())
 	}
 	jobs, _ := st.Load()
@@ -57,15 +57,20 @@ func TestCancelByID(t *testing.T) {
 
 func TestCancelByIDPrefix(t *testing.T) {
 	t.Parallel()
-	st, idActive, _, _ := seedJobs(t)
-	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", idActive[:4])
+	dir := t.TempDir()
+	st := &store.Store{Dir: dir}
+	j, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "a"), Target: "all", State: job.StateActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, errw := runMain(Config{StateDir: st.Dir}, "cancel", j.ID[:1])
 	if code != ExitOK {
 		t.Fatalf("exit = %d (stderr: %s)", code, errw.String())
 	}
 	jobs, _ := st.Load()
-	for _, j := range jobs {
-		if j.ID == idActive && j.State != job.StateCancelled {
-			t.Fatalf("prefix cancel did not land: %+v", j)
+	for _, jj := range jobs {
+		if jj.ID == j.ID && jj.State != job.StateCancelled {
+			t.Fatalf("prefix cancel did not land: %+v", jj)
 		}
 	}
 }

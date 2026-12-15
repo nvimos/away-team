@@ -458,7 +458,7 @@ type logIndex struct {
 // scanLogIndex removes explicit -N tokens (anywhere after the job
 // id, before `--`) from argv and reports the selection. A -N before
 // any positional is a usage error, never a job id: job ids are
-// 6-hex, so a leading-dash first argument stays an error, as do
+// alphanumeric, so a leading-dash first argument stays an error, as do
 // multiple indexes and an overflowing one. The value of --keep is
 // skipped, so `--keep -1` reaches the keep validation below instead
 // of being misread as a selection. Tokens that are not exactly
@@ -704,7 +704,7 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	// "." is the only special selector: the store job(s) defined in
 	// the current folder (exact folder, via jobsInDir). Every other
 	// arg, including "./" and "..", keeps going through findJob.
-	// Job ids are 6-hex, so "." cannot collide with a prefix.
+	// Job ids are alphanumeric, so "." cannot collide with a prefix.
 	var j job.Job
 	if res.Args[0] == "." {
 		folderJobs, ferr := jobsInCurrentDir(cfg)
