@@ -77,8 +77,8 @@ clean:
 
 # Interactive input-hook probe runner (TASK-337). Project Director-gated.
 .PHONY: research-probe
-research-probe: ## run the interactive input-hook probe (Project Director-gated)
-	@pwsh -NoProfile -ExecutionPolicy Bypass -File tool/probe/interactive/run.ps1
+research-probe: ## run the input-hook probe (real=1 adds real key/click reference steps)
+	@pwsh -NoProfile -ExecutionPolicy Bypass -File tool/probe/interactive/run.ps1 $(if $(filter 1,$(real)),-Real)
 
 # Real calls: one request of each agent's quota. only=<text> asks the agents
 # whose name contains text, dry=1 prints the names, time_limit=<seconds> per agent.

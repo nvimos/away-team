@@ -1,8 +1,15 @@
 # Interactive test runner for the input-hook probe (TASK-337).
 # Project Director-gated: runs the hook logger and AutoHotkey scripts.
 # All temporary output goes under $env:TEMP.
+# -Real (make research-probe real=1) adds the real key/click reference steps,
+# which wait for the Project Director; without it the run needs no input.
+param([switch]$Real)
 
 $ErrorActionPreference = "Stop"
+
+Add-Type -Name Kbd -Namespace AwayProbe -MemberDefinition '[DllImport("user32.dll")] public static extern short VkKeyScan(char c);'
+# vk the current keyboard layout uses for a character, in the logger's format (0x47)
+function Get-Vk([char]$c) { '0x{0:x}' -f ([AwayProbe.Kbd]::VkKeyScan($c) -band 0xff) }
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
 Set-Location $repoRoot
 
@@ -73,8 +80,10 @@ function Run-Ahk($content, $timeout = 3) {
     if (-not $proc.HasExited) { $proc | Stop-Process -Force; Start-Sleep -Milliseconds 200 }
 }
 
-function Start-Hook($duration = 120) {
-    $log = Join-Path $tmp "hooks.log"
+function Start-Hook($duration = 120, $name = "hooks") {
+    # one log per question, so a later question cannot overwrite an earlier log
+    $log = Join-Path $tmp "$name.log"
+    $script:hookLog = $log
     $stop = Join-Path $tmp "hooks.stop"
     if (Test-Path $log) { Remove-Item $log }
     if (Test-Path $stop) { Remove-Item $stop }
@@ -91,7 +100,16 @@ function Stop-Hook($proc) {
         if (-not $proc.WaitForExit(3000)) { $proc | Stop-Process -Force }
     }
     if (Test-Path $stop) { Remove-Item $stop }
-    return (Join-Path $tmp "hooks.log")
+    return $script:hookLog
+}
+
+function Wait-RealInput($what) {
+    if ($Real) {
+        Write-Host "Now $what for reference, then press Enter here."
+        Read-Host "Enter to stop logger" | Out-Null
+    } else {
+        Write-Host "  skipped real-input reference (make research-probe real=1 to include)"
+    }
 }
 
 # ============================================================
@@ -100,33 +118,34 @@ Write-Host " Q3 - Keyboard injected flag (all AHK send modes)"
 Write-Host "============================================================"
 Write-Host "The hook logger will run. AutoHotkey sends one key per mode:"
 Write-Host "  SendInput -> a, SendEvent -> b, SendPlay -> c, Send -> d,"
-Write-Host "  SendRaw -> e, SendText -> f"
-Write-Host "Then press a REAL key (e.g. z) for the hardware reference."
+Write-Host "  Send {Raw} -> e, SendText -> f"
+if ($Real) { Write-Host "Then press a REAL key (e.g. z) for the hardware reference." }
 Write-Host "Do not touch the keyboard until prompted."
 Write-Host ""
-$hookProc = Start-Hook 120
+$hookProc = Start-Hook 120 "q3"
 
 # ensure a target window exists for the sends
 Start-FreshNotepad | Out-Null
 
+# AHK v2 has no SendRaw: Send "{Raw}..." replaces it.
 $modes = [ordered]@{
-    'SendInput' = 'a'
-    'SendEvent' = 'b'
-    'SendPlay'  = 'c'
-    'Send'      = 'd'
-    'SendRaw'   = 'e'
-    'SendText'  = 'f'
+    'SendInput' = @{ key = 'a'; cmd = 'SendInput "a"' }
+    'SendEvent' = @{ key = 'b'; cmd = 'SendEvent "b"' }
+    'SendPlay'  = @{ key = 'c'; cmd = 'SendPlay "c"' }
+    'Send'      = @{ key = 'd'; cmd = 'Send "d"' }
+    'SendRaw'   = @{ key = 'e'; cmd = 'Send "{Raw}e"' }
+    'SendText'  = @{ key = 'f'; cmd = 'SendText "f"' }
 }
 foreach ($m in $modes.Keys) {
-    $key = $modes[$m]
-    Write-Host "  running $m -> $key"
+    $cmd = $modes[$m].cmd
+    Write-Host "  running $cmd"
     $content = @"
 #Requires AutoHotkey v2.0
 Sleep 300
 if WinExist("ahk_exe Notepad.exe")
     WinActivate
 Sleep 300
-$m "$key"
+$cmd
 Sleep 300
 "@
     Run-Ahk $content 3
@@ -134,37 +153,47 @@ Sleep 300
 }
 
 Write-Host ""
-Write-Host "Now press a REAL hardware key (e.g. z) for reference, then press Enter here."
-Read-Host "Enter to stop logger" | Out-Null
+Wait-RealInput "press a REAL hardware key (e.g. z)"
 
 $q3Log = Stop-Hook $hookProc
 Write-Host ""
 Write-Host "Q3 results (WM_KEYDOWN lines):"
 $keyDowns = @(Get-Content $q3Log | Where-Object { $_ -match "`tkey`tWM_KEYDOWN" })
-$vkMap = [ordered]@{
-    '0x41' = 'SendInput (a)'
-    '0x42' = 'SendEvent (b)'
-    '0x43' = 'SendPlay (c)'
-    '0x44' = 'Send (d)'
-    '0x45' = 'SendRaw (e)'
-    '0x46' = 'SendText (f)'
+# Expected vk comes from the current keyboard layout (Send "d" is 0x47 on a
+# layout with d on the G key). SendText sends VK_PACKET (0xe7), not the letter.
+# SendPlay is blocked on current Windows, so no key-down is expected.
+$vkMap = [ordered]@{}
+foreach ($m in $modes.Keys) {
+    $vk = if ($m -eq 'SendText') { '0xe7' } else { Get-Vk $modes[$m].key }
+    $vkMap[$vk] = "$m ($($modes[$m].key))"
 }
 foreach ($vk in $vkMap.Keys) {
-    $line = $keyDowns | Where-Object { ($_ -split "`t")[4] -eq $vk } | Select-Object -First 1
+    # prefer the injected line: a real key typed during the run can share the vk
+    $hits = @($keyDowns | Where-Object { ($_ -split "`t")[4] -eq $vk })
+    $line = @($hits | Where-Object { ($_ -split "`t")[3] -eq 'true' }) + $hits | Select-Object -First 1
     if ($line) {
         $f = $line -split "`t"
-        Write-Host ("  {0,-18} injected={1,-5} flags={2}" -f $vkMap[$vk], $f[3], $f[9])
+        Write-Host ("  {0,-15} vk={1,-5} injected={2,-5} flags={3}" -f $vkMap[$vk], $vk, $f[3], $f[9])
+    } elseif ($vkMap[$vk] -like 'SendPlay*') {
+        Write-Host ("  {0,-15} vk={1,-5} (none, expected: SendPlay is blocked on Windows)" -f $vkMap[$vk], $vk)
     } else {
-        Write-Host ("  {0,-18} (no WM_KEYDOWN captured)" -f $vkMap[$vk])
+        Write-Host ("  {0,-15} vk={1,-5} (no WM_KEYDOWN captured)" -f $vkMap[$vk], $vk)
     }
 }
-# hardware reference: real keys only (injected=false); injected leftovers are not hardware
-$hw = $keyDowns | Where-Object { $f = $_ -split "`t"; -not ($vkMap.Keys -contains $f[4]) -and $f[3] -eq 'false' }
-Write-Host ""
-Write-Host ("  hardware-reference key lines: {0}" -f @($hw).Count)
-foreach ($line in ($hw | Select-Object -First 10)) {
-    $f = $line -split "`t"
-    Write-Host ("    vk={0} injected={1} flags={2}" -f $f[4], $f[3], $f[9])
+$other = @($keyDowns | Where-Object { -not ($vkMap.Keys -contains ($_ -split "`t")[4]) })
+if ($Real) {
+    # hardware reference: real keys only (injected=false)
+    $hw = @($other | Where-Object { ($_ -split "`t")[3] -eq 'false' })
+    Write-Host ""
+    Write-Host ("  hardware-reference key lines: {0}" -f $hw.Count)
+    foreach ($line in ($hw | Select-Object -First 10)) {
+        $f = $line -split "`t"
+        Write-Host ("    vk={0} injected={1} flags={2}" -f $f[4], $f[3], $f[9])
+    }
+}
+$stray = @($other | Where-Object { ($_ -split "`t")[3] -eq 'true' })
+if ($stray.Count) {
+    Write-Host ("  unexpected injected key-downs: {0}" -f (($stray | ForEach-Object { ($_ -split "`t")[4] }) -join ', '))
 }
 Write-Host ""
 
@@ -174,9 +203,9 @@ Write-Host " Q4 - Mouse injected flag"
 Write-Host "============================================================"
 Write-Host "The hook logger will run. AutoHotkey performs clicks:"
 Write-Host "  Click, Click (Right), Send {Click}"
-Write-Host "Then perform a REAL mouse click for reference."
+if ($Real) { Write-Host "Then perform a REAL mouse click for reference." }
 Write-Host ""
-$hookProc = Start-Hook 120
+$hookProc = Start-Hook 120 "q4"
 
 $clicks = @('Click', 'Click "Right"', 'Send "{Click}"')
 foreach ($c in $clicks) {
@@ -192,8 +221,7 @@ Sleep 300
 }
 
 Write-Host ""
-Write-Host "Now perform a REAL mouse click for reference, then press Enter here."
-Read-Host "Enter to stop logger" | Out-Null
+Wait-RealInput "perform a REAL mouse click"
 
 $q4Log = Stop-Hook $hookProc
 Write-Host ""
@@ -237,7 +265,7 @@ Write-Host "  baseline text: [$baseText]"
 
 # --- installed (hook) ---
 Write-Host "Q5 installed: starting hook logger + Notepad, sending sequence..."
-$hookProc = Start-Hook 60
+$hookProc = Start-Hook 60 "q5"
 $instProc = Start-FreshNotepad
 Run-Ahk $seqScript 4
 Start-Sleep -Seconds 2
