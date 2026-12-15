@@ -119,7 +119,7 @@ var helpSections = []helpSection{
     --logs     list the available run logs instead of the jobs
     -t         table: state, id, dir, target, vars; one row per job
   status       job counts and the state of the scheduled task
-  info         runs per job, runner, recent logs, latest runs
+  info         runs per job, runner, recent runs
 
 `,
 		detailed: []string{"logs", "runs", "info"},

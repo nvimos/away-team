@@ -60,7 +60,7 @@ func TestInfoPrintRows(t *testing.T) {
 		return "12"
 	}, infoNow)
 	var out bytes.Buffer
-	printInfoRows(&out, colorNone, "exit", false, rows)
+	printInfoRows(&out, colorNone, false, rows)
 	want := "  exit  id   start            age   dir  target  vars\n" +
 		"    12  aa   2026-12-14-1000  14h  proj  build   -\n" +
 		"     -  bbb  2026-12-14-1200  12h     -  -       -\n" +
@@ -69,9 +69,55 @@ func TestInfoPrintRows(t *testing.T) {
 		t.Errorf("rows:\n%s\nwant:\n%s", out.String(), want)
 	}
 	out.Reset()
-	printInfoRows(&out, colorNone, "exit", false, nil)
+	printInfoRows(&out, colorNone, false, nil)
 	if out.String() != "  -\n" {
 		t.Errorf("empty section = %q, want \"  -\\n\"", out.String())
+	}
+}
+
+// The merged "recent runs" table ends in right-aligned bytes then path.
+func TestInfoPrintRowsWithLog(t *testing.T) {
+	t.Parallel()
+	groups := []runlogs.JobLogs{{JobID: "aa", Files: []runlogs.File{
+		{Name: "20261214T100000.000Z.log", Path: "/x/a.log", Size: 506},
+		{Name: "20261214T110000.000Z.log", Path: "/x/b.log", Size: 1450 * 1024},
+	}}}
+	rows := latestRows(groups, nil, func(runlogs.File) string { return "0" }, infoNow)
+	var out bytes.Buffer
+	printInfoRows(&out, colorNone, true, rows)
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if !strings.HasPrefix(lines[0], "  exit  id  start") || !strings.Contains(lines[0], "vars  bytes  path") {
+		t.Errorf("header should end vars  bytes  path:\n%s", out.String())
+	}
+	if !strings.Contains(lines[1], "   506  /x/a.log") || !strings.Contains(lines[2], "1450k  /x/b.log") {
+		t.Errorf("bytes should be right-aligned before the path:\n%s", out.String())
+	}
+}
+
+// infoBytes: plain bytes below 1024 KiB, else whole KiB with k.
+func TestInfoBytes(t *testing.T) {
+	t.Parallel()
+	for size, want := range map[int64]string{0: "0", 506: "506", 218653: "218653",
+		1024*1024 - 1: "1048575", 1024 * 1024: "1024k", 1450*1024 + 500: "1450k"} {
+		if got := infoBytes(size); got != want {
+			t.Errorf("infoBytes(%d) = %q, want %q", size, got, want)
+		}
+	}
+}
+
+// parseSchtasksState maps the CSV status field to the runner task state.
+func TestParseSchtasksState(t *testing.T) {
+	t.Parallel()
+	for csv, want := range map[string]string{
+		"\"\\away-tick-u\",\"N/A\",\"Ready\"\r\n":    "enabled",
+		"\"\\away-tick-u\",\"N/A\",\"Disabled\"\r\n": "disabled",
+	} {
+		if got, ok := parseSchtasksState(csv); !ok || got != want {
+			t.Errorf("parseSchtasksState(%q) = %q,%v want %q", csv, got, ok, want)
+		}
+	}
+	if _, ok := parseSchtasksState("garbage"); ok {
+		t.Error("garbage should not parse")
 	}
 }
 
