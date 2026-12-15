@@ -182,7 +182,7 @@ func readFileRetry(path string) ([]byte, error) {
 	}
 	return os.ReadFile(path)
 }
-func (s *Store) bakPath() string  { return s.jobsPath() + ".bak" }
+func (s *Store) bakPath() string { return s.jobsPath() + ".bak" }
 func (s *Store) lockPathFor(name string) string {
 	return filepath.Join(s.Dir, name+".lock")
 }

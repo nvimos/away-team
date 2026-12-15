@@ -48,7 +48,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
-	"run":        true, "runs": true, "info": true,
+	"run": true, "runs": true, "info": true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true,
 }
