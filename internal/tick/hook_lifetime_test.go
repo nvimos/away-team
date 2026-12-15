@@ -91,3 +91,19 @@ func TestHookStopsWhenUIRunIsKilled(t *testing.T) {
 			p.starts.Load(), p.stops.Load(), p.stoppedAfter.Load())
 	}
 }
+
+func TestHookStopsWhenUIRunTimesOut(t *testing.T) {
+	t.Parallel()
+	p := runWithHook(t, true, func(p *hookProbe) RunFunc {
+		return func(context.Context, job.Job, io.Writer) (runner.RunResult, error) {
+			p.running.Store(true)
+			defer p.running.Store(false)
+			return res(1, "unknown", nil, runner.KilledByCap), nil
+		}
+	}, context.Background())
+	// A failed run is retried, so starts may exceed 1; each start must stop.
+	if p.starts.Load() < 1 || p.starts.Load() != p.stops.Load() || !p.stoppedAfter.Load() {
+		t.Fatalf("hook starts=%d stops=%d afterRun=%v on timeout, want starts>=1, equal stops, true",
+			p.starts.Load(), p.stops.Load(), p.stoppedAfter.Load())
+	}
+}

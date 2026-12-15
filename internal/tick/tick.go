@@ -652,7 +652,12 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		hookSrc, rawStop = opts.StartHook()
 		var once sync.Once
 		stopHook = func() { once.Do(rawStop) }
-		tracker = idle.NewTracker(hookSrc)
+		// Keep the loop tracker's activity-run grace state for this run.
+		if tracker != nil {
+			tracker = tracker.WithSource(hookSrc)
+		} else {
+			tracker = idle.NewTracker(hookSrc)
+		}
 	}
 	runCtx, cancelRun, causeCh, monDone := opts.startStopMonitor(ctx, tracker)
 
