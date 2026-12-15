@@ -59,6 +59,7 @@ var completionFlags = map[string][]string{
 	"stop":       {},
 	"terminate":  {},
 	"run":        {"--wait"},
+	"runs":       {},
 }
 
 // listStates are the filter words `away list` accepts (section 3; the
@@ -370,6 +371,8 @@ func runComplete(cfg Config, out, errw io.Writer, argv []string) int {
 			cands = append(cands, listStates...)
 		case "cancel", "resume", "stop", "run", "remove":
 			cands = append(cands, jobIDs(cfg)...)
+		case "runs":
+			cands = append(cands, ".")
 		case "logs":
 			cands = append(cands, ".")
 			cands = append(cands, jobIDs(cfg)...)

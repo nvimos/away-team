@@ -47,7 +47,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
-	"run":        true,
+	"run":        true, "runs": true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true,
 }
@@ -57,7 +57,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "resume", "prune", "list", "status", "logs",
+	"add", "resume", "prune", "list", "status", "logs", "runs",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -212,6 +212,8 @@ func Main(cfg Config) int {
 		return runRemove(cfg, out, errw, rest)
 	case "logs":
 		return runLogs(cfg, out, errw, rest)
+	case "runs":
+		return runRuns(cfg, out, errw, rest)
 	case "enable":
 		return runEnable(cfg, out, errw, rest)
 	case "disable":
