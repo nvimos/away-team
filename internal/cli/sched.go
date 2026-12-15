@@ -42,13 +42,16 @@ func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	// Honour the configured restart interval (idle config knob) when
-	// registering the scheduled task.
-	if ts, ok := s.(*sched.Task); ok {
-		dir, _ := stateDir(cfg)
-		if cf, _ := awayconfig.Load(dir); cf != nil && cf.Task.RestartEveryMinutes > 0 {
-			ts.RepeatInterval = time.Duration(cf.Task.RestartEveryMinutes) * time.Minute
-		}
+	// registering the scheduled task, and print the same interval.
+	every := awayconfig.DefaultRestartEveryMinutes
+	dir, _ := stateDir(cfg)
+	if cf, _ := awayconfig.Load(dir); cf != nil && cf.Task.RestartEveryMinutes > 0 {
+		every = cf.Task.RestartEveryMinutes
 	}
+	if ts, ok := s.(*sched.Task); ok {
+		ts.RepeatInterval = time.Duration(every) * time.Minute
+	}
+	registeredMsg := fmt.Sprintf("scheduled task registered (logon + every %dm): tick-all starts with the task", every)
 	if err := s.Enable(); err != nil {
 		if !sched.IsAccessDenied(err) {
 			fmt.Fprintf(errw, "away enable: %v\n", err)
@@ -69,11 +72,11 @@ func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
 			fmt.Fprintln(errw, "if you declined the elevation prompt (or it timed out), re-run `away enable` from an administrator terminal")
 			return ExitRejected
 		}
-		fmt.Fprintln(out, "scheduled task registered via the elevated process (logon + every 15m): tick-all starts with the task")
+		fmt.Fprintf(out, "scheduled task registered via the elevated process (logon + every %dm): tick-all starts with the task\n", every)
 		fmt.Fprintln(out, WakeReminder)
 		return ExitOK
 	}
-	fmt.Fprintln(out, "scheduled task registered (logon + every 15m): tick-all starts with the task")
+	fmt.Fprintln(out, registeredMsg)
 	fmt.Fprintln(out, WakeReminder)
 	return ExitOK
 }
@@ -207,9 +210,16 @@ type stubScheduler struct {
 	elevateErr    error
 	elevateCalled *bool
 	exe           string // RegisteredExe
+	actionExe     string // ActionExe (raw action path)
+	lastResult    int
+	hasLastResult bool
 }
 
 func (s stubScheduler) RegisteredExe() string { return s.exe }
+func (s stubScheduler) ActionExe() string     { return s.actionExe }
+func (s stubScheduler) LastTaskResult() (int, bool) {
+	return s.lastResult, s.hasLastResult
+}
 
 func (s stubScheduler) Enable() error { return s.enableErr }
 func (s stubScheduler) Disable() error {

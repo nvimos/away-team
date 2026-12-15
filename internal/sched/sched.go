@@ -41,6 +41,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,7 +81,10 @@ type Task struct {
 	Timeout        time.Duration // nil-range: DefaultTimeout
 	RepeatInterval time.Duration // periodic repeat of the second trigger; 0 = DefaultRepeatInterval
 
-	registeredExe string // read back by Status
+	registeredExe string // read back by Status (away path, legacy unwrapped)
+	actionExe     string // raw action Execute path from the last Status call
+	lastResult    int    // LastTaskResult from the last Status call
+	hasLastResult bool
 }
 
 // taskName is the canonical spec section 8 name (F6).
@@ -222,6 +226,14 @@ func realPath(p string) string {
 // when unknown. job.TaskStatus is frozen, so it is not a field there.
 func (t *Task) RegisteredExe() string { return t.registeredExe }
 
+// ActionExe is the raw Execute path the task action names (before legacy
+// launcher unwrapping); empty when unknown. Used to flag a missing exe.
+func (t *Task) ActionExe() string { return t.actionExe }
+
+// LastTaskResult returns the task's LastTaskResult and whether Status
+// read one. A nonzero value means the last run failed.
+func (t *Task) LastTaskResult() (int, bool) { return t.lastResult, t.hasLastResult }
+
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
 // when the task does not exist yet). PS 5.1 exits 1 on a missing task
 // even with -ErrorAction SilentlyContinue, so the lookup is wrapped in
@@ -253,6 +265,9 @@ func (t *Task) Disable() error {
 // whether wake-to-run is set.
 func (t *Task) Status() (job.TaskStatus, error) {
 	t.registeredExe = ""
+	t.actionExe = ""
+	t.lastResult = 0
+	t.hasLastResult = false
 	name, err := t.resolveName(context.Background())
 	if err != nil {
 		if errors.Is(err, errNotRegistered) {
@@ -278,6 +293,7 @@ $info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction Silen
 if ($info) {
   Write-Output "LAST=$($info.LastRunTime.ToString('o'))"
   Write-Output "NEXT=$($info.NextRunTime.ToString('o'))"
+  Write-Output "RESULT=$($info.LastTaskResult)"
 }
 `
 	out, err := t.run(context.Background(), script)
@@ -296,7 +312,13 @@ if ($info) {
 		if v, ok := strings.CutPrefix(line, "ARGS="); ok {
 			args = v
 		}
+		if v, ok := strings.CutPrefix(line, "RESULT="); ok {
+			if n, perr := strconv.Atoi(strings.TrimSpace(v)); perr == nil {
+				t.lastResult, t.hasLastResult = n, true
+			}
+		}
 	}
+	t.actionExe = exe
 	t.registeredExe = resolveRegisteredExe(exe, args)
 	return parseStatus(out)
 }

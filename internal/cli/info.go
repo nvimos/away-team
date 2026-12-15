@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -172,22 +173,48 @@ func printInfoRows(out io.Writer, level colorLevel, showLog bool, rows []infoRow
 // and its repeat interval from the config (read-only).
 func printInfoRunner(out io.Writer, cfg Config, dir string) {
 	task := "unknown"
-	quick, quickOK := "", false
+	actionExe := ""
+	lastResult, hasLastResult := 0, false
+	quickOK := false
 	if cfg.Scheduler == nil {
-		quick, quickOK = quickTaskState()
+		q := quickTaskProbe()
+		if q.ok {
+			quickOK = true
+			task = q.state
+			actionExe = q.exe
+			if q.name != "" && q.state != "not registered (run: away enable)" {
+				lastResult, hasLastResult = quickLastResult(q.name)
+			}
+		}
 	}
-	if quickOK {
-		task = quick
-	} else if s, err := scheduler(cfg); err != nil {
-		task = err.Error()
-	} else if ts, err := s.Status(); err != nil {
-		task = err.Error()
-	} else if !ts.Exists {
-		task = "not registered (run: away enable)"
-	} else if ts.Enabled {
-		task = "enabled"
-	} else {
-		task = "disabled"
+	if !quickOK {
+		if s, err := scheduler(cfg); err != nil {
+			task = err.Error()
+		} else if ts, err := s.Status(); err != nil {
+			task = err.Error()
+		} else if !ts.Exists {
+			task = "not registered (run: away enable)"
+		} else {
+			if ts.Enabled {
+				task = "enabled"
+			} else {
+				task = "disabled"
+			}
+			if a, ok := s.(interface{ ActionExe() string }); ok {
+				actionExe = a.ActionExe()
+			}
+			if lr, ok := s.(interface{ LastTaskResult() (int, bool) }); ok {
+				lastResult, hasLastResult = lr.LastTaskResult()
+			}
+		}
+	}
+	if actionExe != "" {
+		if _, err := os.Stat(actionExe); err != nil {
+			fmt.Fprintf(out, "   warning  task action exe does not exist: %s (run: away enable)\n", filepath.ToSlash(actionExe))
+		}
+	}
+	if hasLastResult && lastResult != 0 {
+		fmt.Fprintf(out, "last result  %d (0x%08X)\n", lastResult, uint32(lastResult))
 	}
 	idleOnly, hang, every := true, false, awayconfig.DefaultRestartEveryMinutes
 	if cf, err := awayconfig.Load(dir); err == nil && cf != nil {

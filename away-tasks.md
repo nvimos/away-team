@@ -504,8 +504,12 @@ deletes or rewrites other boxes.
 - [ ] away scenario sim: dead run auto-detected, job marked failed (ac: 0/5). TASK-364 (backlog: To Do).
   Done when: backlog TASK-364 is Done, tested and committed.
 
-- [ ] away: heal a scheduled task that still runs the removed launcher (ac: 0/4). TASK-365 (backlog: To Do).
+- [x] away: heal a scheduled task that still runs the removed launcher (ac: 4/4). TASK-365 (backlog: Done).
   Done when: backlog TASK-365 is Done, tested and committed.
+  Done: install re-registers via enable and refreshes a task whose info warns
+  about missing/other action exe; info reads action exe from task XML and
+  flags a missing exe, shows nonzero LastTaskResult (XML/CSV + Status seam);
+  enable loads config interval for registration and prints it.
 
 - [ ] away scenario sim: scheduled task runs a missing exe (ac: 0/3). TASK-366 (backlog: To Do).
   Done when: backlog TASK-366 is Done, tested and committed.

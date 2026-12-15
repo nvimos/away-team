@@ -62,6 +62,9 @@ install: build
 	  cp away$(GOEXE) "$(BINARY)"; \
 	fi; \
 	re_enable; trap - EXIT INT TERM; \
+	if ./away$(GOEXE) info 2>/dev/null | grep -Eq 'task action exe does not exist|task runs another away'; then \
+	  if ./away$(GOEXE) enable >/dev/null 2>&1; then echo ">> refreshed scheduled task action"; fi; \
+	fi; \
 	echo ">> installed $(BINARY)"
 
 test:
