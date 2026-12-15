@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -512,12 +513,15 @@ func scanLogIndex(argv []string) ([]string, logIndex) {
 }
 
 func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
-	const usage = "away logs <id> [-N] | away logs . [-N] | away logs -l [<id>|.] | away logs --prune --keep N"
+	const usage = "away logs <id> [-N] [-v] [-r] | away logs . [-N] [-v] [-r] | away logs -l [<id>|.] [-v] [-r] | away logs --prune --keep N"
 	argv, idx := scanLogIndex(argv)
 	res := parseSub("logs", withHelp(args.Spec{
-		Shorts:    map[byte]args.Arity{'l': args.NoArg},
-		ShortLong: map[byte]string{'l': "list"},
-		Longs:     map[string]args.Arity{"prune": args.NoArg, "keep": args.RequiredArg, "list": args.NoArg},
+		Shorts:    map[byte]args.Arity{'l': args.NoArg, 'v': args.NoArg, 'r': args.NoArg},
+		ShortLong: map[byte]string{'l': "list", 'v': "verbose", 'r': "reverse"},
+		Longs: map[string]args.Arity{
+			"prune": args.NoArg, "keep": args.RequiredArg,
+			"list": args.NoArg, "verbose": args.NoArg, "reverse": args.NoArg,
+		},
 	}), argv, usage, errw)
 	if res == nil {
 		return ExitUsage
@@ -555,8 +559,20 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		keep = int(v)
 	}
 	list := res.Bool("list")
+	verbose := res.Bool("verbose")
+	reverse := res.Bool("reverse")
 	if list && prune {
 		fmt.Fprintln(errw, "away logs: -l cannot be combined with --prune")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if verbose && prune {
+		fmt.Fprintln(errw, "away logs: -v cannot be combined with --prune")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if reverse && prune {
+		fmt.Fprintln(errw, "away logs: -r cannot be combined with --prune")
 		fmt.Fprintln(errw, "usage: "+usage)
 		return ExitUsage
 	}
@@ -567,6 +583,21 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	}
 	if list && idx.present {
 		fmt.Fprintln(errw, "away logs: -N cannot be combined with -l (the listing shows every file)")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if idx.present && verbose {
+		fmt.Fprintln(errw, "away logs: -N cannot be combined with -v (verbose streams every log)")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if idx.present && reverse {
+		fmt.Fprintln(errw, "away logs: -N cannot be combined with -r (one selected log has no order)")
+		fmt.Fprintln(errw, "usage: "+usage)
+		return ExitUsage
+	}
+	if reverse && !list && !verbose {
+		fmt.Fprintln(errw, "away logs: -r requires -l or -v")
 		fmt.Fprintln(errw, "usage: "+usage)
 		return ExitUsage
 	}
@@ -593,21 +624,27 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	}
+	logsPath := filepath.Join(dir, "logs")
 	if list {
 		if len(res.Args) > 1 {
 			fmt.Fprintln(errw, "usage: "+usage)
 			return ExitUsage
 		}
-		if len(res.Args) == 0 {
-			groups, lerr := runlogs.List(dir)
-			if lerr != nil {
-				fmt.Fprintf(errw, "away logs: %v\n", lerr)
+		var groups []runlogs.JobLogs
+		var labels map[string]job.Job
+		switch {
+		case len(res.Args) == 0:
+			groups, err = runlogs.List(dir)
+			if err != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", err)
 				return ExitRejected
 			}
-			printRunLogGroups(out, groups)
-			return ExitOK
-		}
-		if res.Args[0] == "." {
+			labels, err = loadJobMap(cfg)
+			if err != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", err)
+				return ExitRejected
+			}
+		case res.Args[0] == ".":
 			// `-l .` is the grouped listing restricted to the
 			// current folder's jobs, byte-for-byte
 			// `list --logs .`: jobs without files are omitted
@@ -617,36 +654,47 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintf(errw, "away logs: %v\n", jerr)
 				return ExitRejected
 			}
-			groups, lerr := runlogs.List(dir)
+			all, lerr := runlogs.List(dir)
 			if lerr != nil {
 				fmt.Fprintf(errw, "away logs: %v\n", lerr)
 				return ExitRejected
 			}
-			printRunLogGroups(out, filterRunLogGroups(groups, jobs))
+			groups = filterRunLogGroups(all, jobs)
+			labels = jobsByID(jobs)
+		default:
+			st, serr := openStore(cfg)
+			if serr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", serr)
+				return ExitRejected
+			}
+			j, ferr := findJob(st, res.Args[0])
+			if ferr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", ferr)
+				return ExitRejected
+			}
+			files, lerr := runlogs.ListJob(dir, j.ID)
+			if lerr != nil {
+				fmt.Fprintf(errw, "away logs: %v\n", lerr)
+				return ExitRejected
+			}
+			if len(files) == 0 {
+				printNoLog(cfg, out, j)
+				fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsPath))
+				return ExitOK
+			}
+			groups = []runlogs.JobLogs{{JobID: j.ID, Files: files}}
+			labels = jobsByID([]job.Job{j})
+		}
+		if verbose {
+			if len(groups) == 0 {
+				fmt.Fprintln(out, "no run logs found")
+			} else if code := streamRunLogGroups(out, errw, groups, reverse); code != ExitOK {
+				return code
+			}
+			fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsPath))
 			return ExitOK
 		}
-		st, serr := openStore(cfg)
-		if serr != nil {
-			fmt.Fprintf(errw, "away logs: %v\n", serr)
-			return ExitRejected
-		}
-		j, ferr := findJob(st, res.Args[0])
-		if ferr != nil {
-			fmt.Fprintf(errw, "away logs: %v\n", ferr)
-			return ExitRejected
-		}
-		files, lerr := runlogs.ListJob(dir, j.ID)
-		if lerr != nil {
-			fmt.Fprintf(errw, "away logs: %v\n", lerr)
-			return ExitRejected
-		}
-		if len(files) == 0 {
-			printNoLog(cfg, out, j)
-			return ExitOK
-		}
-		for _, f := range files {
-			fmt.Fprintf(out, "%s  %d\n", f.Name, f.Size)
-		}
+		printRunLogGroups(out, errw, groups, labels, logsPath, reverse)
 		return ExitOK
 	}
 	if len(res.Args) != 1 {
@@ -674,12 +722,21 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 				fmt.Fprintln(errw, "usage: "+usage)
 				return ExitUsage
 			}
-			groups, lerr := runlogs.List(dir)
+			all, lerr := runlogs.List(dir)
 			if lerr != nil {
 				fmt.Fprintf(errw, "away logs: %v\n", lerr)
 				return ExitRejected
 			}
-			printRunLogGroups(out, filterRunLogGroups(groups, folderJobs))
+			groups := filterRunLogGroups(all, folderJobs)
+			if verbose {
+				if len(groups) == 0 {
+					fmt.Fprintln(out, "no run logs found")
+				} else if code := streamRunLogGroups(out, errw, groups, reverse); code != ExitOK {
+					return code
+				}
+				return ExitOK
+			}
+			printRunLogGroups(out, errw, groups, jobsByID(folderJobs), logsPath, false)
 			fmt.Fprintf(errw, "away logs: %d jobs in this folder; name one to read a log\n", len(folderJobs))
 			return ExitOK
 		}
@@ -737,6 +794,12 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 		}
 		return ExitOK
 	}
+	if verbose {
+		if code := streamRunLogGroups(out, errw, []runlogs.JobLogs{{JobID: j.ID, Files: files}}, reverse); code != ExitOK {
+			return code
+		}
+		return ExitOK
+	}
 	eff := 0
 	if idx.present {
 		eff = idx.back
@@ -778,21 +841,135 @@ func runLogs(cfg Config, out, errw io.Writer, argv []string) int {
 	return ExitOK
 }
 
-// printRunLogGroups prints the grouped listing shared by
-// `away logs -l` (no id) and `away list --logs`: one bare job-id
-// header per job (ids sorted by runlogs.List), each file line
-// indented two spaces as "<filename>  <bytes>". No groups at all
-// says so.
-func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs) {
+// logListStamp renders a retained log filename's UTC start stamp as
+// YYYY-MM-DD-HHMM for the listing, never the raw filename. Keys are
+// the same 14-byte stamp prefix for files in the same minute; those
+// files each keep their own line in raw recency order.
+func logListStamp(name string) string {
+	if len(name) >= 13 && name[8] == 'T' {
+		return name[0:4] + "-" + name[4:6] + "-" + name[6:8] + "-" + name[9:11] + name[11:13]
+	}
+	return strings.TrimSuffix(name, ".log")
+}
+
+// logStreamEntry is one matched log file paired with its job id.
+type logStreamEntry struct {
+	jobID string
+	file  runlogs.File
+}
+
+// logFileNameKey splits a run-log filename into its stamp and numeric
+// collision suffix (0 for the unsuffixed name), matching runlogs'
+// ordering so verbose streams sort oldest-first like the listing.
+func logFileNameKey(name string) (string, int) {
+	base := strings.TrimSuffix(name, ".log")
+	if i := strings.LastIndexByte(base, '-'); i >= 0 {
+		if n, err := strconv.Atoi(base[i+1:]); err == nil {
+			return base[:i], n
+		}
+	}
+	return base, 0
+}
+
+// streamRunLogGroups streams every matched retained log file to out in
+// oldest-to-newest order (newest last), or newest-to-oldest with
+// reverse. Across jobs, files are globally chronological, ties broken
+// by job id; each file is streamed in the existing raw log format.
+func streamRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, reverse bool) int {
+	var entries []logStreamEntry
+	for _, g := range groups {
+		for _, f := range g.Files {
+			entries = append(entries, logStreamEntry{jobID: g.JobID, file: f})
+		}
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		si, ni := logFileNameKey(entries[i].file.Name)
+		sj, nj := logFileNameKey(entries[j].file.Name)
+		if si != sj {
+			return si < sj
+		}
+		if ni != nj {
+			return ni < nj
+		}
+		if entries[i].jobID != entries[j].jobID {
+			return entries[i].jobID < entries[j].jobID
+		}
+		return entries[i].file.Name < entries[j].file.Name
+	})
+	if reverse {
+		for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
+			entries[i], entries[j] = entries[j], entries[i]
+		}
+	}
+	for _, e := range entries {
+		f, err := os.Open(e.file.Path)
+		if os.IsNotExist(err) {
+			fmt.Fprintf(out, "run log pruned or missing: logs/%s/%s\n", e.jobID, e.file.Name)
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", err)
+			return ExitRejected
+		}
+		_, serr := streamLogFile(out, f)
+		_ = f.Close()
+		if serr != nil {
+			fmt.Fprintf(errw, "away logs: %v\n", serr)
+			return ExitRejected
+		}
+	}
+	return ExitOK
+}
+
+// printRunLogGroups prints the shared log listing for `away logs -l`
+// and `away list --logs`: one line per retained file,
+// "<id>  <timestamp>  <bytes>  <dir-basename>  <target>", where the
+// timestamp is the filename's UTC start shown as YYYY-MM-DD-HHMM,
+// with each job's files in runlogs order (newest first), no header
+// line. Reverse flips the whole flat line order. The id, timestamp
+// and dir basename take the job directory's D41 colour;
+// removed/unknown jobs fall back to the job ID as the colour key and
+// print "-" for dir basename and target. The logs root goes to stderr
+// at the end, keeping stdout data-only; no groups at all says "no run
+// logs found" on stdout.
+func printRunLogGroups(out, errw io.Writer, groups []runlogs.JobLogs, jobs map[string]job.Job, logsDir string, reverse bool) {
+	level := listColorLevel(out)
 	if len(groups) == 0 {
 		fmt.Fprintln(out, "no run logs found")
-		return
-	}
-	for _, g := range groups {
-		fmt.Fprintln(out, g.JobID)
-		for _, f := range g.Files {
-			fmt.Fprintf(out, "  %s  %d\n", f.Name, f.Size)
+	} else {
+		var lines []string
+		for _, g := range groups {
+			dirKey := g.JobID
+			dirBase, target := "-", "-"
+			if j, ok := jobs[g.JobID]; ok {
+				if j.Dir != "" {
+					dirKey = j.Dir
+				}
+				if b := filepath.Base(filepath.Clean(j.Dir)); b != "" && b != "." && b != string(filepath.Separator) {
+					dirBase = b
+				}
+				if j.Target != "" {
+					target = j.Target
+				}
+			}
+			id := colorizeDir(level, dirKey, g.JobID)
+			base := colorizeDir(level, dirKey, dirBase)
+			for _, f := range g.Files {
+				lines = append(lines, fmt.Sprintf("%s  %s  %d  %s  %s",
+					id, colorizeDir(level, dirKey, logListStamp(f.Name)), f.Size, base, target))
+			}
 		}
+		if reverse {
+			for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+				lines[i], lines[j] = lines[j], lines[i]
+			}
+		}
+		for _, line := range lines {
+			fmt.Fprintln(out, line)
+		}
+	}
+	if logsDir != "" {
+		fmt.Fprintf(errw, "logs dir: %s\n", pathutil.ToReport(logsDir))
 	}
 }
 

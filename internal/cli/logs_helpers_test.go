@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"away/internal/job"
+	"away/internal/pathutil"
 	"away/internal/store"
 )
 
@@ -69,9 +70,9 @@ func addStateJob(t *testing.T, state, dir string, st job.State, target string) j
 	return j
 }
 
-// wantLogGroups renders the pinned grouped bytes for the given
-// job-id -> "<filename>  <bytes>" lines: ids sorted, bare header,
-// two-space indent, no blank separators.
+// wantLogGroups renders the pinned log-listing bytes for the given
+// job-id -> "<filename>  <bytes>  <dir-basename>  <target>" lines:
+// one line per file with the id first, ids sorted, no header line.
 func wantLogGroups(groups map[string][]string) string {
 	ids := make([]string, 0, len(groups))
 	for id := range groups {
@@ -80,10 +81,14 @@ func wantLogGroups(groups map[string][]string) string {
 	sort.Strings(ids)
 	var b strings.Builder
 	for _, id := range ids {
-		b.WriteString(id + "\n")
 		for _, line := range groups[id] {
-			b.WriteString("  " + line + "\n")
+			b.WriteString(id + "  " + line + "\n")
 		}
 	}
 	return b.String()
+}
+
+// logsDirLine is the stderr logs-root line both log listings print.
+func logsDirLine(state string) string {
+	return "logs dir: " + pathutil.ToReport(filepath.Join(state, "logs")) + "\n"
 }

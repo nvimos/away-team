@@ -5,6 +5,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -82,26 +83,26 @@ func TestLogsDotSeveralJobs(t *testing.T) {
 	chdir(t, dirA)
 
 	want := wantLogGroups(map[string][]string{
-		jA1.ID: {"20261213T000001.000Z.log  1"},
-		jA2.ID: {"20261213T000001.000Z.log  2"},
+		jA1.ID: {"2026-12-13-0000  1  " + filepath.Base(dirA) + "  all"},
+		jA2.ID: {"2026-12-13-0000  2  " + filepath.Base(dirA) + "  other"},
 	})
 	code, listOut, listErr := logsCall(t, state, "list", "--logs", ".")
-	if code != ExitOK || listOut != want || listErr != "" {
-		t.Fatalf("list --logs .: code %d out %q err %q, want %q", code, listOut, listErr, want)
+	if code != ExitOK || listOut != want || listErr != logsDirLine(state) {
+		t.Fatalf("list --logs .: code %d out %q err %q, want %q err %q", code, listOut, listErr, want, logsDirLine(state))
 	}
 	code, out, errw := logsCall(t, state, "logs", ".")
-	if code != ExitOK || out != want || errw != "away logs: 2 jobs in this folder; name one to read a log\n" {
-		t.Fatalf("logs .: code %d out %q err %q, want %q plus the 2-job hint", code, out, errw, want)
+	if code != ExitOK || out != want || errw != logsDirLine(state)+"away logs: 2 jobs in this folder; name one to read a log\n" {
+		t.Fatalf("logs .: code %d out %q err %q, want %q plus logs dir and the 2-job hint", code, out, errw, want)
 	}
 	if strings.Contains(out, jB.ID) || strings.Contains(out, "orphan0") {
 		t.Fatalf("logs . must stay in folder A:\n%s", out)
 	}
 	code, out, errw = logsCall(t, state, "logs", "-l", ".")
-	if code != ExitOK || out != want || errw != "" {
-		t.Fatalf("logs -l .: code %d out %q err %q, want %q and empty stderr", code, out, errw, want)
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("logs -l .: code %d out %q err %q, want %q and logs dir on stderr", code, out, errw, want)
 	}
 	wantUsageErr := "away logs: several jobs in this folder; name one to read a log\n" +
-		"usage: away logs <id> [-N] | away logs . [-N] | away logs -l [<id>|.] | away logs --prune --keep N\n"
+		"usage: away logs <id> [-N] [-v] [-r] | away logs . [-N] [-v] [-r] | away logs -l [<id>|.] [-v] [-r] | away logs --prune --keep N\n"
 	code, out, errw = logsCall(t, state, "logs", ".", "-1")
 	if code != ExitUsage || out != "" || errw != wantUsageErr {
 		t.Fatalf("logs . -1: code %d out %q err %q, want 2, no stdout, %q", code, out, errw, wantUsageErr)
@@ -121,19 +122,19 @@ func TestLogsListDotEqualsListLogsDot(t *testing.T) {
 	writeRunLog(t, state, jB.ID, "20261213T000001.000Z.log", "yy")
 	chdir(t, dirA)
 
-	want := wantLogGroups(map[string][]string{jA1.ID: {"20261213T000001.000Z.log  1"}})
+	want := wantLogGroups(map[string][]string{jA1.ID: {"2026-12-13-0000  1  " + filepath.Base(dirA) + "  all"}})
 	for _, args := range [][]string{{"logs", "-l", "."}, {"logs", ".", "-l"}, {"list", "--logs", "."}} {
 		code, out, errw := logsCall(t, state, args...)
-		if code != ExitOK || out != want || errw != "" || strings.Contains(out, jA2.ID) {
-			t.Fatalf("%v: code %d out %q err %q, want %q without the fileless job", args, code, out, errw, want)
+		if code != ExitOK || out != want || errw != logsDirLine(state) || strings.Contains(out, jA2.ID) {
+			t.Fatalf("%v: code %d out %q err %q, want %q err %q without the fileless job", args, code, out, errw, want, logsDirLine(state))
 		}
 	}
 	// Empty case: a folder with no jobs at all lists nothing.
 	chdir(t, t.TempDir())
 	for _, args := range [][]string{{"logs", "-l", "."}, {"list", "--logs", "."}} {
 		code, out, errw := logsCall(t, state, args...)
-		if code != ExitOK || out != "no run logs found\n" || errw != "" {
-			t.Fatalf("%v empty: code %d out %q err %q", args, code, out, errw)
+		if code != ExitOK || out != "no run logs found\n" || errw != logsDirLine(state) {
+			t.Fatalf("%v empty: code %d out %q err %q, want logs dir %q", args, code, out, errw, logsDirLine(state))
 		}
 	}
 }
@@ -183,9 +184,11 @@ func TestLogsDotEmptyFolder(t *testing.T) {
 		t.Fatalf("logs <id>: code %d out %q err %q", code, out, errw)
 	}
 	code, out, errw = logsCall(t, state, "logs", "-l")
-	want := wantLogGroups(map[string][]string{jB.ID: {"20261213T000007.000Z.log  " + fmt.Sprint(len(selectionBody(7)))}})
-	if code != ExitOK || out != want || errw != "" {
-		t.Fatalf("logs -l: code %d out %q err %q, want %q", code, out, errw, want)
+	want := wantLogGroups(map[string][]string{jB.ID: {
+		"2026-12-13-0000  " + fmt.Sprint(len(selectionBody(7))) + "  " + filepath.Base(dirB) + "  all",
+	}})
+	if code != ExitOK || out != want || errw != logsDirLine(state) {
+		t.Fatalf("logs -l: code %d out %q err %q, want %q err %q", code, out, errw, want, logsDirLine(state))
 	}
 }
 
@@ -223,8 +226,8 @@ func TestLogsDotNoSubfolders(t *testing.T) {
 		t.Fatalf("logs . from parent: code %d out %q err %q", code, out, errw)
 	}
 	code, out, errw = logsCall(t, state, "logs", "-l", ".")
-	if code != ExitOK || out != "no run logs found\n" || errw != "" {
-		t.Fatalf("logs -l . from parent: code %d out %q err %q", code, out, errw)
+	if code != ExitOK || out != "no run logs found\n" || errw != logsDirLine(state) {
+		t.Fatalf("logs -l . from parent: code %d out %q err %q, want logs dir %q", code, out, errw, logsDirLine(state))
 	}
 }
 
