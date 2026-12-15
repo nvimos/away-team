@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -170,33 +171,62 @@ func TestDiscoverBothFail(t *testing.T) {
 	}
 }
 
-func TestCheckTargetByExitCodeOnly(t *testing.T) {
+// rulesDump is a `make -pqRr` dump with a "# Files" section.
+const rulesDump = `# Variables
+
+FOO = bar
+
+# Files
+
+# Not a target:
+ghost:
+#  Implicit rule search has not been done.
+
+all: build | order
+#  recipe to execute (from 'Makefile', line 2):
+	+touch marker
+	@echo hi
+
+sub:
+#  recipe to execute (from 'Makefile', line 5):
+	@$(MAKE) -s remaining script=x
+
+remaining:
+#  recipe to execute (from 'Makefile', line 7):
+	@echo "Remaining Work: $(script)"
+
+build:
+#  No recipe.
+
+# files hash-table stats:
+# Load=5/1024=0%
+`
+
+func TestCheckTargetReadsRuleDatabase(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
-		name    string
-		code    int
-		rerr    error
-		stderr  string
-		want    bool
-		wantErr bool
+		name, target, stdout string
+		rerr                 error
+		want, wantErr        bool
 	}{
-		{"exit0 exists even if stderr says missing", 0, nil, "No rule to make target 'x' (localized prose)", true, false},
-		{"exit2 missing even if stderr says up to date", 2, nil, "'x' is up to date.", false, false},
-		{"exit1 is an error, quoted", 1, nil, "boom", false, true},
-		{"spawn failure errors", -1, errors.New("no exec"), "", false, true},
+		{"recipe rule", "all", rulesDump, nil, true, false},
+		{"rule without recipe", "build", rulesDump, nil, true, false},
+		{"not a target", "ghost", rulesDump, nil, false, false},
+		{"unknown name", "nope", rulesDump, nil, false, false},
+		{"no database is an error", "all", "", nil, false, true},
+		{"spawn failure errors", "all", "", errors.New("no exec"), false, true},
 	}
 	for _, c := range cases {
 		fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
-			if !reflect.DeepEqual(args, []string{"-pn", "build"}) {
-				t.Errorf("args = %v, want [-pn build]", args)
+			want := []string{"-pqRr", probeTarget, "away_check=" + c.target}
+			if !reflect.DeepEqual(args, want) {
+				t.Errorf("args = %v, want %v", args, want)
 			}
-			return "", c.stderr, c.code, c.rerr
+			return c.stdout, "boom", 2, c.rerr
 		}}
-		got, err := CheckTargetWithRunner(context.Background(), t.TempDir(), "make", "build", fr)
+		got, err := CheckTargetWithRunner(context.Background(), t.TempDir(), "make", c.target, fr)
 		if got != c.want || (err != nil) != c.wantErr {
 			t.Errorf("%s: got (%v, %v), want (%v, err=%v)", c.name, got, err, c.want, c.wantErr)
-		}
-		if c.wantErr && c.stderr != "" && err != nil && !strings.Contains(err.Error(), c.stderr) {
-			t.Errorf("%s: error should quote stderr: %v", c.name, err)
 		}
 	}
 	for _, bad := range []string{"", "-x", "a b"} {
@@ -577,23 +607,61 @@ thumbs:
 func TestShowsStatusLine(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name, out string
-		want      bool
+		name, target string
+		want         bool
 	}{
-		{"recipe line", "echo \"remaining work = yes [count=3]\"\n", true},
-		{"recursive make line shown", "make -s chk\necho \"Remaining Work = no\"\n", true},
-		{"none", "echo hi\n", false},
+		{"recursive make reaches the status line", "sub", true},
+		{"direct line", "remaining", true},
+		{"no line", "all", false},
+		{"unknown target", "nope", false},
 	}
 	for _, tc := range cases {
 		fr := &fakeRunner{handler: func(args ...string) (string, string, int, error) {
-			if args[0] != "-n" || args[1] != "work" || args[2] != "x=1" {
-				t.Errorf("args = %v, want -n work x=1", args)
+			if args[0] != "-pqRr" || args[1] != probeTarget || args[2] != "x=1" {
+				t.Errorf("args = %v, want -pqRr %s x=1", args, probeTarget)
 			}
-			return tc.out, "", 2, nil
+			return rulesDump, "", 2, nil
 		}}
-		got, err := ShowsStatusLine(context.Background(), t.TempDir(), "make", "work", []string{"x=1"}, fr)
+		got, err := ShowsStatusLine(context.Background(), t.TempDir(), "make", tc.target, []string{"x=1"}, fr)
 		if err != nil || got != tc.want {
 			t.Fatalf("%s: got %v err %v, want %v", tc.name, got, err, tc.want)
+		}
+	}
+}
+
+// A `+` recipe line and a $(MAKE) line run even under make -n and -q;
+// the add-time checks must not run them (real make, skipped without it).
+func TestAddChecksDoNotRunPlusRecipes(t *testing.T) {
+	makeExe, err := exec.LookPath("make")
+	if err != nil {
+		t.Skipf("no make on PATH: %v", err)
+	}
+	dir := t.TempDir()
+	writeMakefile(t, dir, strings.Join([]string{
+		"all:",
+		"\t+echo plus > marker_plus",
+		"\t@echo remaining work: yes",
+		"sub:",
+		"\t@$(MAKE) -s remaining script=x > marker_sub",
+		"remaining:",
+		"\t@echo remaining work: $(script)",
+		"",
+	}, "\n"))
+	ctx := context.Background()
+	if ok, err := CheckTarget(ctx, dir, makeExe, "all"); err != nil || !ok {
+		t.Fatalf("CheckTarget all = %v, %v, want true", ok, err)
+	}
+	if ok, err := CheckTarget(ctx, dir, makeExe, "missing"); err != nil || ok {
+		t.Fatalf("CheckTarget missing = %v, %v, want false", ok, err)
+	}
+	for _, target := range []string{"all", "sub"} {
+		if ok, err := ShowsStatusLine(ctx, dir, makeExe, target, nil, nil); err != nil || !ok {
+			t.Fatalf("ShowsStatusLine %s = %v, %v, want true", target, ok, err)
+		}
+	}
+	for _, m := range []string{"marker_plus", "marker_sub"} {
+		if _, err := os.Stat(filepath.Join(dir, m)); !os.IsNotExist(err) {
+			t.Errorf("%s exists: an add-time check ran a recipe (stat err %v)", m, err)
 		}
 	}
 }
