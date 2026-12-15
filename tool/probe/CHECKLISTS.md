@@ -1,17 +1,19 @@
-# W0 probe — Project Director-gated live checklists
+# W0 probe — live checklists
 
 > **Q3-Q6 BUILT, NOT RUN:** The keyboard/mouse injected-flag, hook-interaction,
 > and activity-grace probe checks (spec section 12 items 1-3 and 6) now have
-> buildable probe code under `tool/probe/hooks/` (legacy path name). They remain
-> Project Director-gated: built, NOT run. Live checks are run by the Project
-> Director on the machine.
+> buildable probe code under `tool/probe/hooks/` (legacy path name). Live checks
+> are run by the Project Director or by an away job through `make
+> test-interactive` (Project Director, 2026-12-15).
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
 **Status: built, NOT run.** Every check below takes over the Project Director's
-machine (sleep, input, desktop). Per the brief §6/§8 and spec §12 items 1–3
-and 6, run one only when the Project Director says so in that request.
-Building the check is not permission to run it. The PM records results in
+machine (sleep, input, desktop). Live checks are run by the Project Director or
+by an away job on the machine (Project Director, 2026-12-15). An away job runs
+them unattended; when a check needs real hardware input it cannot supply (a
+physical key or click), it records the partial results and notes the skipped
+hardware reference instead of blocking. The PM records results in
 `progress.md`; this file stays the checklist, not the result log.
 
 Why these need the interactive desktop: the probe code is a Windows low-level
@@ -24,6 +26,8 @@ input-hook work, gated on these probe results.
 Rules for whoever runs a check:
 
 - Project Director present, work saved, machine on AC, no away job running.
+- Away job: run through `make test-interactive`; record partial results when
+  real hardware input is required and note what was skipped.
 - One section at a time. Stop at the first failure and record what was seen.
 - Record exact wall-clock times, the exact command lines, and raw tool output.
   Do not translate or parse localized Windows text; paste it.

@@ -14,6 +14,18 @@ tool() { # tool <bin> <npm-package> args...
   if command -v "$bin" >/dev/null 2>&1; then "$bin" "$@"; else npx -y "$pkg" "$@"; fi
 }
 
+# box_has <regex>: true when a checkbox item (its lines up to the next
+# unindented line) mentions the regex. Header/prose mentions outside a box
+# do not count.
+box_has() {
+  awk -v re="$1" '
+    /^- \[[ xX]\]/ { inbox = 1 }
+    !/^- \[[ xX]\]/ && /^[^ \t]/ { inbox = 0 }
+    inbox && $0 ~ re { found = 1; exit }
+    END { exit found ? 0 : 1 }
+  ' "$tasks_abs"
+}
+
 heading_done=
 add() { # add <line> <done-when> <label>
   if [ -z "$heading_done" ] && ! grep -q '^## Synced by away-sync' "$tasks_abs"; then
@@ -39,7 +51,7 @@ tool backlog backlog.md task list -l project:away --exclude-status Done --plain 
       print id "\t" status "\t" title
     }' |
   while IFS='	' read -r id status title; do
-    grep -q -E "$id([^0-9]|\$)" "$tasks_abs" && continue
+    box_has "(^|[^0-9A-Za-z])$id([^0-9]|\$)" && continue
     add "$title. $id (backlog: $status)." "backlog $id is Done, tested and committed." "$id"
   done
 
@@ -48,7 +60,7 @@ tool openspec @fission-ai/openspec list 2>/dev/null |
   awk '$1 ~ /^away-/ && $2 ~ /^[0-9]+\/[0-9]+$/ && $3 == "tasks" {
          split($2, n, "/"); if (n[1] + 0 < n[2] + 0) print $1 "\t" $2 }' |
   while IFS='	' read -r name progress; do
-    grep -q -F "openspec: $name" "$tasks_abs" && continue
+    box_has "openspec: $name" && continue
     add "Finish the open tasks of the change (openspec: $name, $progress)." \
       "every box in openspec/changes/$name/tasks.md is ticked, tested and committed." "$name"
   done

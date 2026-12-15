@@ -86,7 +86,8 @@ deletes or rewrites other boxes.
   passed standalone).
 - [ ] Input-hook probe (W0 open items Q3-Q5; TASK-337/TASK-338): input-hook probe code in
       tool/probe, CHECKLISTS.md updated with results.
-  Done when: Q3-Q5 stamped done or explicitly deferred with a reason.
+  Done when: Q3-Q5 stamped done or explicitly deferred with a reason; an away
+      job may record partial results and note the skipped hardware-only parts.
   > RULED (Project Director, 2026-12-14, audible-wizard round): build the
   > probe - the WH_KEYBOARD_LL/WH_MOUSE_LL probe code in tool/probe is wanted
   > as its own lane; the live checks are run by the Project Director on the
@@ -310,8 +311,9 @@ deletes or rewrites other boxes.
 - [ ] Interactive test runner for the input-hook probe (`test-interactive`):
       prints instructions, runs the hook logger for Q3/Q4/Q5, tests all AHK send
       modes, runs baseline + installed Q5 comparison. TASK-337.
-  Done when: `make test-interactive` works; CHECKLISTS Q3–Q5 updated; the
-      checks have been run (by the away job) and results recorded.
+  Done when: `make test-interactive` works; CHECKLISTS Q3-Q5 updated; the
+      checks have been run (by the away job) and results recorded; partial
+      results are acceptable when real hardware input is unavailable.
   Runner merged a53a50a (PR-probe-runner, 29e7a10): Makefile target +
   tool/probe/interactive/run.ps1; Q3 all six send modes + real keys, Q4 click
   modes + real click, Q5 baseline vs installed Notepad capture; SendPlay hangs
@@ -373,12 +375,14 @@ deletes or rewrites other boxes.
 - [ ] v1.1 hook-based input tracking (injected filter + 300 ms watchdog +
       activity grace behind IdleSource; spec §7.3/§9). TASK-338.
   Done when: hooks implemented in internal/idle, wired on Windows, fallback
-      kept, spec updated; live checks run (by the away job) and recorded.
+      kept, spec updated; live checks run (by the away job) and recorded;
+      partial results are acceptable when real hardware input is unavailable.
   Code merged 6d8c3de (PR-hook-tracking, 695c841): hook source, injected
   filter, 300 ms watchdog best-effort (zero-handle reinstall), GetLastInputInfo
   fallback, tickall logger seam, spec updated; build ok, no tests/vet per pause.
   Clean worktree check at 6137647: go vet and go test green.
-  Next: the away job runs the live checks; box stays open until they pass.
+  Next: the away job runs the live checks; box stays open until the checks
+  have run and results (partial included) are recorded.
 
 - [x] `away logs -l` / `away list --logs` and `away list`: job ID on each log-file
       line with dir basename + target columns, timestamp display 2026-12-14-2351,

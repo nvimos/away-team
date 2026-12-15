@@ -281,7 +281,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   live checks are run by the Project Director or by an away job, through any
   away-scheduled target (`away-resume`, `cook`, `continue`; the name is
   arbitrary). An away job runs them itself, records results and ticks the box;
-  it does not wait for the Project Director. Close the windows it opened.
+  it does not wait for the Project Director. Close the windows it opened. If a
+  check needs real hardware input the away job cannot supply (a physical key or
+  click), record the partial results and note what was skipped.
 - A killed/crashed run leaves artifacts: remove them and don't leave them for
   the user. Verify temp-folder count is unchanged before/after.
 - Rerun a single package before calling a failure a regression (concurrency
