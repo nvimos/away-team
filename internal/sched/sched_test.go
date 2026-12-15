@@ -30,25 +30,12 @@ func newTestTask(f *fakePS) *Task {
 	return &Task{ExePath: `C:\tools\away.exe`, PS: f}
 }
 
-// fakeLauncher writes a stand-in hidden launcher where Enable expects
-// one and returns its path. The real launcher is a built binary that
-// Enable cannot generate (TASK-341); all it requires is that the file
-// exists beside the registered away binary.
-func fakeLauncher(t *testing.T) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), launcherName)
-	if err := os.WriteFile(p, nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 // newEnableTask builds a task whose Enable file checks pass: the
-// synthetic away path (C:\tools\away.exe) is not under temp, and the
-// launcher override points at a file that exists.
+// synthetic away path (C:\tools\away.exe) is not under temp. The away
+// binary is the only file Enable needs (TASK-342).
 func newEnableTask(t *testing.T, f *fakePS) *Task {
 	t.Helper()
-	return &Task{ExePath: `C:\tools\away.exe`, LauncherPath: fakeLauncher(t), PS: f}
+	return &Task{ExePath: `C:\tools\away.exe`, PS: f}
 }
 
 func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
@@ -73,29 +60,22 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 		"-WakeToRun",
 		"-MultipleInstances IgnoreNew",
 		"-Hidden",
-		// Hidden launch (TASK-341): the action runs the compiled
-		// launcher with the away path as its first argument. No
-		// script file is written and away never runs directly.
+		// Direct action (TASK-342): the task runs the registered
+		// away binary with argument tick-all. No launcher binary or
+		// script file is involved.
 		"$exe = 'C:\\tools\\away.exe'",
-		"$launcher = " + quotePS(task.LauncherPath),
-		"New-ScheduledTaskAction -Execute $launcher",
-		`-Argument ('"' + $exe + '" tick-all')`,
+		"New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'",
 		"Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("register script lacks %q:\n%s", want, reg)
 		}
 	}
-	// The registered exe must not be the console-flashing direct
-	// action (TASK-341): away survives only as the launcher's
-	// argument, read back by Status.
-	if strings.Contains(reg, "-Execute 'C:\\tools\\away.exe'") {
-		t.Errorf("register script must not start away directly (visible console):\n%s", reg)
-	}
-	// No scripting host anywhere: the TASK-339 VBScript wrapper is gone.
-	for _, bad := range []string{".vbs", "wscript", "WScript", "Set-Content", "CreateObject"} {
+	// The launcher (TASK-341) is gone: no launcher variable or binary
+	// name in the register script, and no scripting host (TASK-339).
+	for _, bad := range []string{"$launcher", "away-tick-hidden", ".vbs", "wscript", "WScript", "Set-Content", "CreateObject"} {
 		if strings.Contains(reg, bad) {
-			t.Errorf("register script still references scripting host %q:\n%s", bad, reg)
+			t.Errorf("register script references %q:\n%s", bad, reg)
 		}
 	}
 	// Verified PS 5.1 cmdlet names only (D34): the XML/CIM property
@@ -258,7 +238,7 @@ func TestStatusParsesReadBack(t *testing.T) {
 	if !strings.Contains(q, "Settings.MultipleInstances)") {
 		t.Errorf("status script lacks Settings.MultipleInstances readback:\n%s", q)
 	}
-	// TASK-341: ARGS= must be read back too — it carries the hidden
+	// ARGS= must be read back too: it carries a legacy TASK-341 launcher
 	// action's arguments whose first token is the away path that
 	// resolveRegisteredExe unwraps.
 	if !strings.Contains(q, `Write-Output "ARGS=`) {
@@ -299,11 +279,11 @@ func TestDisableWithoutTaskErrors(t *testing.T) {
 func TestRegisterScriptSetsWakeToRun(t *testing.T) {
 	// F5: the register script sets WakeToRun explicitly (true at
 	// creation, or the carried-over user value on re-register).
-	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), true, 15)
+	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
 	if !strings.Contains(on, "-WakeToRun -MultipleInstances") {
 		t.Errorf("register script (wake=true) lacks bare -WakeToRun:\n%s", on)
 	}
-	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), false, 15)
+	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false, 15)
 	if !strings.Contains(off, "-WakeToRun:$false") {
 		t.Errorf("register script (wake=false) lacks -WakeToRun:$false:\n%s", off)
 	}
@@ -313,33 +293,22 @@ func TestRegisterScriptSetsWakeToRun(t *testing.T) {
 	}
 }
 
-// TestRegisterScriptHiddenLaunch pins TASK-341 shape: the launcher is
-// derived beside the registered exe and the task action runs it with the
-// away path as its first argument, quoted for spaces. Presence/shape
-// only, no layout.
-func TestRegisterScriptHiddenLaunch(t *testing.T) {
-	if got := launcherPath(`C:\tools\some dir\away.exe`); got != `C:\tools\some dir\away-tick-hidden.exe` {
-		t.Fatalf("launcherPath = %q", got)
-	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\some dir\away.exe`, launcherPath(`C:\tools\some dir\away.exe`), true, 15)
+// TestRegisterScriptDirectAction pins the TASK-342 action shape: the task
+// runs the registered away binary directly with argument tick-all, even
+// when the path contains spaces. Presence/shape only, no layout.
+func TestRegisterScriptDirectAction(t *testing.T) {
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\some dir\away.exe`, true, 15)
 	for _, want := range []string{
 		"$exe = 'C:\\tools\\some dir\\away.exe'",
-		"$launcher = 'C:\\tools\\some dir\\away-tick-hidden.exe'",
-		"New-ScheduledTaskAction -Execute $launcher",
-		`-Argument ('"' + $exe + '" tick-all')`,
+		"New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'",
+		"Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("register script lacks %q:\n%s", want, reg)
 		}
 	}
-	// The action's executable must be the launcher, never the
-	// console-subsystem away exe directly (that is the visible console).
-	if strings.Contains(reg, "-Execute 'C:") {
-		t.Errorf("register script must not start the away exe directly:\n%s", reg)
-	}
-	// The launch is a compiled binary action: no script file is
-	// written and no scripting host runs (TASK-341).
-	for _, bad := range []string{".vbs", "wscript", "WScript", "Set-Content"} {
+	// No second launcher binary and no scripting host.
+	for _, bad := range []string{"$launcher", "away-tick-hidden", ".vbs", "wscript", "WScript", "Set-Content"} {
 		if strings.Contains(reg, bad) {
 			t.Errorf("register script references %q:\n%s", bad, reg)
 		}
@@ -353,11 +322,11 @@ func TestRepeatIntervalScript(t *testing.T) {
 	if m := (&Task{RepeatInterval: 30 * time.Minute}).repeatMinutes(); m != 30 {
 		t.Fatalf("custom repeatMinutes = %d, want 30", m)
 	}
-	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), true, 30)
+	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 30)
 	if !strings.Contains(s, "-RepetitionInterval (New-TimeSpan -Minutes 30)") {
 		t.Fatalf("register script lacks 30-minute repeat:\n%s", s)
 	}
-	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), true, 0); !strings.Contains(d, "-Minutes 15)") {
+	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 0); !strings.Contains(d, "-Minutes 15)") {
 		t.Fatalf("zero minutes did not default to 15:\n%s", d)
 	}
 }
@@ -394,7 +363,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, launcherPath(`C:\tools\away.exe`), true, 15)
+	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {

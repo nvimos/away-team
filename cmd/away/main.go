@@ -19,6 +19,10 @@ import (
 var version = "v1.0.0-dev"
 
 func main() {
+	// The Windows build is a GUI-subsystem binary (TASK-342). Attach to the
+	// parent console only when standard handles are missing; tick-all and
+	// redirected/piped runs stay windowless and keep their handles.
+	cli.EnsureStdio(os.Args[1:])
 	ctx, cancel := context.WithCancel(context.Background())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
@@ -27,6 +31,9 @@ func main() {
 	go func() {
 		select {
 		case <-sig:
+			interrupted.Store(true)
+			cancel()
+		case <-cli.ConsoleInterrupt():
 			interrupted.Store(true)
 			cancel()
 		case <-done:

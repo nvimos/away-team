@@ -1,8 +1,6 @@
 .archive/
 doc-wip/
 # Build artifacts of `make build`: away is committed historically, but
-# the hidden launcher binary (TASK-341) stays out of git so a rebuild
-# never dirties the tree (make install needs a clean tree).
-/away-tick-hidden
-/away-tick-hidden.exe
+# the built away.exe (one GUI-subsystem binary, TASK-342) stays out of
+# git so a rebuild never dirties the tree (make install needs a clean tree).
 /away.exe
