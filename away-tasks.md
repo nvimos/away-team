@@ -435,3 +435,21 @@ deletes or rewrites other boxes.
   Done when: every box in openspec/changes/away-test-suite/tasks.md is ticked, tested and committed.
   Ticked 2026-12-15; E2 race remains environment-blocked (noted in tasks.md).
 
+- [ ] away list -v --id <id>: show only that job (ac: 0/4). TASK-347 (backlog: To Do).
+  Done when: backlog TASK-347 is Done, tested and committed.
+
+- [ ] away listings: colour only the id (ac: 0/4). TASK-348 (backlog: To Do).
+  Done when: backlog TASK-348 is Done, tested and committed.
+
+- [ ] away jobs: alias of away list (ac: 0/4). TASK-349 (backlog: To Do).
+  Done when: backlog TASK-349 is Done, tested and committed.
+
+- [ ] away reschedule <id> --vars: change the job vars (ac: 0/4). TASK-350 (backlog: To Do).
+  Done when: backlog TASK-350 is Done, tested and committed.
+
+- [ ] away targets: list compatible make targets as its own command (ac: 0/5). TASK-351 (backlog: To Do).
+  Done when: backlog TASK-351 is Done, tested and committed.
+
+- [ ] away config: verb may come after the key; bare key means get (ac: 0/4). TASK-352 (backlog: To Do).
+  Done when: backlog TASK-352 is Done, tested and committed.
+
