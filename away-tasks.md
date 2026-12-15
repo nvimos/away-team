@@ -477,3 +477,6 @@ deletes or rewrites other boxes.
 - [ ] make away-refresh: resync away-tasks.md from proposals (openspec away-tasks-refresh) (ac: 0/2). TASK-363 (backlog: To Do).
   Done when: backlog TASK-363 is Done, tested and committed.
 
+- [ ] away scenario sim: dead run auto-detected, job marked failed (ac: 0/5). TASK-364 (backlog: To Do).
+  Done when: backlog TASK-364 is Done, tested and committed.
+
