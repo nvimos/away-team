@@ -50,7 +50,7 @@ var subcommands = map[string]bool{
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
 	"run": true, "runs": true, "info": true,
 	"completion": true, "__complete": true, "contract": true,
-	"config": true,
+	"config": true, "targets": true,
 }
 
 // subcommandOrder is the spec section 3 declaration order (it matches
@@ -58,7 +58,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "runs", "info",
+	"add", "targets", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "runs", "info",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -187,6 +187,8 @@ func Main(cfg Config) int {
 	switch cmd {
 	case "add":
 		return runAdd(ctx, cfg, out, errw, rest)
+	case "targets":
+		return runTargets(cfg, out, errw, rest)
 	case "list", "jobs":
 		return runList(cfg, out, errw, rest)
 	case "status":

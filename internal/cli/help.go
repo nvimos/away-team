@@ -63,9 +63,11 @@ var helpSections = []helpSection{
 	{
 		name: "schedule", title: "Scheduling jobs", from: helpBasic,
 		basic: `  away add <target> [VAR=value ...]   run it when the machine is idle
+  away targets                        list make targets this folder can add
 `,
 		cmds: `  away add <target> [VAR=value ...]     schedule a make target in this folder
                --timeout <N(h|m|s)>   per-run cap (default 45m; 0 = no cap)
+  away targets                          list make targets this folder can add
                --checker <target>     fallback target that prints the status line
                --ui                   UI job; also enables the input hook while it runs
   away resume <id>|.                  make a stopped job active again
@@ -86,6 +88,8 @@ var helpSections = []helpSection{
                run log); with no line from either, the job stays scheduled
     --ui       mark the job as one that needs the desktop; also enables the
                input hook while the job runs
+  targets  lists the schedulable make targets of the current folder,
+           one per line, including rules from included makefiles
   resume   takes a job in any state back to active
   reschedule  replaces the job's make variables; --vars is required
            ('VAR=value ...' in one quoted argument, '' clears them);

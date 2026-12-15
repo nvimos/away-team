@@ -457,8 +457,11 @@ deletes or rewrites other boxes.
   spec/help/completion updated; tests cover list -t, next run via slow test,
   bad syntax leaves job unchanged, unknown id, collision.
 
-- [ ] away targets: list compatible make targets as its own command (ac: 0/5). TASK-351 (backlog: To Do).
+- [x] away targets: list compatible make targets as its own command (ac: 5/5). TASK-351 (backlog: Done).
   Done when: backlog TASK-351 is Done, tested and committed.
+  Done: new `away targets` prints CompatibleTargets of the current folder
+  sorted one per line, includes followed; no Makefile exits 1, extra args 2;
+  bare away remains info; spec/help/completion updated; tests added.
 
 - [ ] away config: verb may come after the key; bare key means get (ac: 0/4). TASK-352 (backlog: To Do).
   Done when: backlog TASK-352 is Done, tested and committed.

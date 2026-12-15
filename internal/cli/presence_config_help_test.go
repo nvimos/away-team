@@ -34,7 +34,7 @@ func TestPresenceFlagsInHelp(t *testing.T) {
 		t.Fatalf("-hhh: exit %d stderr %q", code, errw)
 	}
 	combined := out
-	for _, cmd := range []string{"logs", "remove", "completion", "config", "add", "prune", "list", "run", "cancel"} {
+	for _, cmd := range []string{"logs", "remove", "completion", "config", "add", "prune", "list", "run", "cancel", "targets", "reschedule"} {
 		c, o, _ := logsCall(t, state, cmd, "--help")
 		if c == ExitOK {
 			combined += "\n" + o

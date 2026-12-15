@@ -202,6 +202,13 @@ start a new supervisor. Taking an id is a usage error (exit 2);
 use stop <id> for one job. Each process still alive after the
 30-second wait gets a "still running: <pid>" line on stderr.
 `,
+	"targets": `away targets
+
+Lists the make targets away add accepts in the current folder, one per
+line in sorted order. Rules from included makefiles (include, -include,
+sinclude) are included; pattern rules, dot targets, variables and
+non-rule lines are not. No Makefile in the folder is an error (exit 1).
+`,
 	"reschedule": `away reschedule <id> --vars '<k=v ...>'
 
 Replaces the stored make variables of one job (exact id or unique prefix).
