@@ -488,8 +488,11 @@ deletes or rewrites other boxes.
   KilledBy, Err), status-line parse into RunResult, run-log sink; separate
   per-target scripts incl. checker; exhaustion fails clearly; tests added.
 
-- [ ] away scenario sim: done, stall, checker fallback scenarios (ac: 0/3). TASK-359 (backlog: To Do).
+- [x] away scenario sim: done, stall, checker fallback scenarios (ac: 3/3). TASK-359 (backlog: Done).
   Done when: backlog TASK-359 is Done, tested and committed.
+  Done: scenarios_test.go covers 52->51->0 done, three identical outputs
+  stalled/no-progress, checker answer done, neither answer stays active +
+  no-status-line log; each scenario under 1 s.
 
 - [ ] away scenario sim: re-add, cancel/resume, remove between ticks (ac: 0/3). TASK-360 (backlog: To Do).
   Done when: backlog TASK-360 is Done, tested and committed.
