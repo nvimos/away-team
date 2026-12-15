@@ -11,6 +11,7 @@ package store
 import (
 	"os"
 	"syscall"
+	"time"
 )
 
 func tryLockPlat(f *os.File) (bool, error) {
@@ -41,3 +42,6 @@ func pidAlive(pid int, _ int64) bool {
 }
 
 func selfCreatedTicks() int64 { return 0 }
+
+// ProcessStartTime is unavailable off Windows.
+func processStartTime(int) (time.Time, bool) { return time.Time{}, false }

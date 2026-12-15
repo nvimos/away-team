@@ -139,6 +139,9 @@ func (s *Store) aliveFn(pid int, created int64) bool {
 // crash (removable with --running).
 func (s *Store) PIDAlive(pid int, created int64) bool { return s.aliveFn(pid, created) }
 
+// ProcessStartTime returns the process start time for pid when available.
+func ProcessStartTime(pid int) (time.Time, bool) { return processStartTime(pid) }
+
 func (s *Store) pid() int {
 	if s.PID != 0 {
 		return s.PID

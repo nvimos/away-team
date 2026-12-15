@@ -9,6 +9,7 @@ package store
 import (
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -105,6 +106,32 @@ func moveFileEx(oldPath, newPath string) error {
 // non-zero) is the same process incarnation. Access-denied means the
 // process exists (conservative: alive). Any doubt errs alive, except
 // a definite creation-time mismatch (pid reuse) which reads dead.
+// ProcessStartTime returns when pid started, when it can be read.
+func processStartTime(pid int) (time.Time, bool) {
+	if pid <= 0 {
+		return time.Time{}, false
+	}
+	h, _, _ := procOpenProcess.Call(uintptr(processQueryLimited), 0, uintptr(uint32(pid)))
+	if h == 0 {
+		return time.Time{}, false
+	}
+	defer func() { _, _, _ = procCloseHandle.Call(h) }()
+	var c, e, k, u fileTime
+	r, _, _ := procGetProcessTimes.Call(h,
+		uintptr(unsafe.Pointer(&c)), uintptr(unsafe.Pointer(&e)),
+		uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+	if r == 0 {
+		return time.Time{}, false
+	}
+	t := ticks(c)
+	if t <= 0 {
+		return time.Time{}, false
+	}
+	sec := t/10000000 - 11644473600
+	ns := (t % 10000000) * 100
+	return time.Unix(sec, ns).UTC(), true
+}
+
 func pidAlive(pid int, created int64) bool {
 	if pid <= 0 {
 		return false

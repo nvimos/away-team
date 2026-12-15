@@ -184,7 +184,13 @@ type Step struct {
 	Exit     int
 	KilledBy string
 	Err      error
+	// Die simulates the run process dying mid-recipe: partial output is
+	// flushed, the crash marker is left with a dead pid, and no footer
+	// is written.
+	Die bool
 }
+
+type simKilled struct{}
 
 // Script installs a per-target scripted fake make: one Step per call,
 // consumed in order. A call after the last step fails the scenario.
@@ -355,8 +361,18 @@ var idRe = regexp.MustCompile(`^[0-9a-z]+$`)
 func isID(s string) bool { return idRe.MatchString(s) }
 
 // Tick runs one tick.Run supervisor session over the scenario store.
+// A Step{Die: true} simulates the run process dying and is recovered
+// here (the store marker stays behind for the next tick/list to detect).
 func (s *Sim) Tick() {
 	s.T.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(simKilled); ok {
+				return
+			}
+			panic(r)
+		}
+	}()
 	st := &store.Store{Dir: s.State}
 	opts := tick.Options{
 		Store:       st,
@@ -394,6 +410,9 @@ func (s *Sim) tickRun(ctx context.Context, j job.Job, sink io.Writer) (runner.Ru
 		step := steps[0]
 		s.scripts[j.Target] = steps[1:]
 		s.mu.Unlock()
+		if step.Die {
+			return s.dieMidRun(j, step, sink)
+		}
 		return s.runStep(j.Target, step, sink)
 	}
 	fn := s.runner
@@ -403,6 +422,39 @@ func (s *Sim) tickRun(ctx context.Context, j job.Job, sink io.Writer) (runner.Ru
 	}
 	return fn(ctx, j, sink)
 }
+
+// dieMidRun writes partial output, leaves the crash marker with a dead
+// pid (the in-process sim cannot kill the test process) and unwinds
+// tick.Run via panic, which Tick recovers as the simulated death.
+func (s *Sim) dieMidRun(j job.Job, step Step, sink io.Writer) (runner.RunResult, error) {
+	for _, line := range step.Lines {
+		if sink != nil {
+			_, _ = io.WriteString(sink, line+"\n")
+		}
+	}
+	if f, ok := sink.(interface{ Flush() }); ok && f != nil {
+		f.Flush()
+	}
+	if c, ok := sink.(interface{ CloseUnfinished() error }); ok && c != nil {
+		_ = c.CloseUnfinished()
+	}
+	now := s.Clock.Now()
+	_ = (&store.Store{Dir: s.State}).Update(func(cur []job.Job) ([]job.Job, error) {
+		for i := range cur {
+			if cur[i].ID == j.ID {
+				t := now
+				cur[i].RunningSince = &t
+				cur[i].RunPID = deadSimPID
+			}
+		}
+		return cur, nil
+	})
+	panic(simKilled{})
+}
+
+// deadSimPID is a pid that no live process will hold (the reaper tests
+// the recorded pid liveness).
+const deadSimPID = 2147483647
 
 // runStep turns one scripted fake make call into a runner.RunResult,
 // parsing the status line from its output lines and writing them to the

@@ -541,10 +541,12 @@ func seedListSplit(t *testing.T) (*store.Store, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := &store.Store{Dir: dir}
-	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	// A live pid with a marker at/after the process start: TASK-364's
+	// dead-run detection must keep this job in the running group.
+	now := time.Now().UTC()
 	jR, _, err := st.Add(job.Job{
 		Dir: filepath.Join(dir, "run"), Target: "all",
-		State: job.StateActive, RunningSince: &now, RunPID: 4242,
+		State: job.StateActive, RunningSince: &now, RunPID: os.Getpid(),
 	})
 	if err != nil {
 		t.Fatal(err)

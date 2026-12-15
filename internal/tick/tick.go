@@ -71,6 +71,7 @@ import (
 	"sync"
 	"time"
 
+	"away/internal/deadrun"
 	"away/internal/idle"
 	"away/internal/job"
 	"away/internal/power"
@@ -370,6 +371,9 @@ func Run(ctx context.Context, opts Options) error {
 	opts.logf("tick_start", "", startKV...)
 	defer opts.logf("tick_end", "")
 
+	if _, derr := deadrun.Detect(opts.Store, opts.now(), opts.logf); derr != nil {
+		return fmt.Errorf("tick: dead-run detection: %w", derr)
+	}
 	reapCrashMarkers(opts)
 
 	if opts.Infra == nil {
@@ -1223,7 +1227,7 @@ func persistStartMarker(opts Options, id string, now time.Time) (job.Job, bool, 
 		}
 		t := now
 		cur.RunningSince = &t
-		cur.RunPID = 0
+		cur.RunPID = os.Getpid()
 		store.ApplyState(cur, now)
 		proceed = true
 		return true

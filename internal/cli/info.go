@@ -38,6 +38,7 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 		fmt.Fprintf(errw, "away info: unexpected argument %q\nusage: %s\n", res.Args[0], infoUsage)
 		return ExitUsage
 	}
+	detectDeadRuns(cfg)
 	dir, err := stateDir(cfg)
 	if err != nil {
 		fmt.Fprintf(errw, "away info: %v\n", err)

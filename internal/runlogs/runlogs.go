@@ -291,6 +291,71 @@ func sameDirPrefix(p, root string) bool {
 	return sep == filepath.Separator || sep == '/'
 }
 
+// HasFooter reports whether the log file's last non-empty line is a
+// footer JSON comment line (the same final-line rule the logs command
+// uses: body text cannot forge a footer).
+func HasFooter(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	if len(lines) == 0 {
+		return false
+	}
+	last := strings.TrimRight(lines[len(lines)-1], "\r")
+	return strings.HasPrefix(last, "# {") && strings.HasSuffix(last, "}")
+}
+
+// AppendDiedFooter writes a footer recording a run that died without one
+// (stale crash marker detection, TASK-364). It is a no-op when the file
+// already ends with a footer. The footer is the standard outcome JSON so
+// logs listing/footer detection keeps working.
+func AppendDiedFooter(stateDir, rel string, when time.Time, reason string) error {
+	path, err := Resolve(stateDir, rel)
+	if err != nil {
+		return err
+	}
+	if HasFooter(path) {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	o := Outcome{
+		End:       when.UTC().Format("20060102T150405.000Z"),
+		Exit:      -1,
+		Remaining: "unknown",
+		Error:     "run died: " + reason,
+	}
+	fj, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	data = append(data, []byte("--- end ---\n# ")...)
+	data = append(data, fj...)
+	data = append(data, '\n')
+	return os.WriteFile(path, data, 0o644)
+}
+
+// CloseUnfinished flushes and closes the handle without writing a footer
+// (scenario simulation of a run process dying mid-recipe). The log stays
+// footerless so dead-run detection can close it later.
+func (w *Writer) CloseUnfinished() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finished {
+		return nil
+	}
+	w.flushPendingLocked()
+	w.finished = true
+	return w.f.Close()
+}
+
 // Rel returns the log path relative to the state dir (the last_run_log
 // value).
 func (w *Writer) Rel() string { return w.rel }

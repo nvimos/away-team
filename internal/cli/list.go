@@ -222,6 +222,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 			}
 		}
 	}
+	detectDeadRuns(cfg)
 	if res.Bool("logs") {
 		// Text listing only: --json and -v are usage errors here.
 		if jsonOut {

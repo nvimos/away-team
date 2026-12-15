@@ -522,8 +522,15 @@ deletes or rewrites other boxes.
   already-listed, idempotent; make help target added and lists it; temp-dir
   run verified twice.
 
-- [ ] away scenario sim: dead run auto-detected, job marked failed (ac: 0/5). TASK-364 (backlog: To Do).
+- [x] away scenario sim: dead run auto-detected, job marked failed (ac: 5/5). TASK-364 (backlog: Done).
   Done when: backlog TASK-364 is Done, tested and committed.
+  Done: internal/deadrun detects dead run markers (recorded pid gone or reused
+  by process start time, or no pid + footerless last_run_log) in tick and in
+  `away list`/`info`; marks failed (`run died: ...`), clears marker, logs
+  `run_died`, appends died footer via runlogs.AppendDiedFooter; persistStartMarker
+  records the away process pid; Step{Die:true} simulates mid-recipe death;
+  scenario 9 tests crash->next tick failed + footer, list failed without tick,
+  reused pid; spec updated.
 
 - [x] away: heal a scheduled task that still runs the removed launcher (ac: 4/4). TASK-365 (backlog: Done).
   Done when: backlog TASK-365 is Done, tested and committed.
