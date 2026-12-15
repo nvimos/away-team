@@ -8,7 +8,22 @@
 
 **Author:** DeepSeek V4.1 Flash Free (`opencode/deepseek-v4.1-flash-free`)
 
-**Status: built, NOT run.** Every check below takes over the Project Director's
+**Q3-Q5 status: DONE (Project Director, 2026-12-15),** live run
+`make research-probe real=1`, all checks pass:
+
+- Calibration measured the layout's key codes (d=0x47, e=0x4b, f=0x45).
+  No layout is assumed.
+- Q3: SendInput, SendEvent, Send, Send {Raw} and SendText (VK_PACKET 0xe7) are
+  all `injected=true flags=0x10`. SendPlay sends nothing (blocked on Windows).
+  Real keys are `injected=false flags=0x0`.
+- Q4: AHK Click, Click Right and Send {Click} are `injected=true flags=0x1`.
+  Real clicks are `injected=false flags=0x0`.
+- Q5: the hook and the input box both got abc123{Enter} complete and in
+  order. The text is the same with and without the hook.
+- Lower-IL injection (0x02) was not exercised: no lower-integrity injector
+  was run.
+
+**Other checks: built, NOT run.** Every check below takes over the Project Director's
 machine (sleep, input, desktop). Live checks are run by the Project Director or
 by an away job on the machine (Project Director, 2026-12-15). An away job runs
 them unattended; when a check needs real hardware input it cannot supply (a

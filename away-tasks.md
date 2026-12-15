@@ -84,7 +84,7 @@ deletes or rewrites other boxes.
   holding lock; 30s stale reap. TestRunBackgroundConcurrentExactlyOne
   + claim unit tests; full go test ./... green (harness tripwire flake
   passed standalone).
-- [ ] Input-hook probe (W0 open items Q3-Q5; TASK-337/TASK-338): input-hook probe code in
+- [x] Input-hook probe (W0 open items Q3-Q5; TASK-337/TASK-338): input-hook probe code in
       tool/probe, CHECKLISTS.md updated with results.
   Done when: Q3-Q5 stamped done or explicitly deferred with a reason; an away
       job may record partial results and note the skipped hardware-only parts.
@@ -308,7 +308,7 @@ deletes or rewrites other boxes.
   help rewritten with keys/defaults/values/commands; main -hhh aligned per
   help-layout.md; presence tests; build ok; no tests/vet per pause.
 
-- [ ] Interactive test runner for the input-hook probe (`research-probe`):
+- [x] Interactive test runner for the input-hook probe (`research-probe`):
       prints instructions, runs the hook logger for Q3/Q4/Q5, tests all AHK send
       modes, runs baseline + installed Q5 comparison. TASK-337.
   Done when: `make research-probe` works; CHECKLISTS Q3-Q5 updated; the
