@@ -42,7 +42,8 @@ type Job struct {
 	Target   string            `json:"target"`
 	Vars     map[string]string `json:"vars"` // normalized spelling, sorted by name at serialization
 	UI       bool              `json:"ui"`
-	MaxRun   dur.Duration      `json:"max_run"` // 0 means no cap
+	Checker  string            `json:"checker,omitempty"` // status-line fallback target (TASK-355); not part of the id
+	MaxRun   dur.Duration      `json:"max_run"`           // 0 means no cap
 	State    State             `json:"state"`
 	LastRun  *time.Time        `json:"last_run,omitempty"` // last completed or killed run (UTC)
 	Finished *time.Time        `json:"finished,omitempty"` // entered a terminal state (UTC); prune age anchor

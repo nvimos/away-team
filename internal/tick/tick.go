@@ -643,6 +643,9 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		sink = rl
 	}
 	res, rerr := run(runCtx, j, sink)
+	if rerr == nil {
+		res = withChecker(runCtx, run, j, sink, res, opts.logf)
+	}
 	if cancelRun != nil {
 		cancelRun()
 	}
