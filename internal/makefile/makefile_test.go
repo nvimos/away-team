@@ -206,6 +206,43 @@ func TestCheckTargetByExitCodeOnly(t *testing.T) {
 	}
 }
 
+// TestCheckTargetsBatchesAndSplits: an all-valid batch needs one make
+// invocation; a mixed batch splits until each target gets the same
+// classification as CheckTarget (missing dropped, order preserved).
+func TestCheckTargetsBatchesAndSplits(t *testing.T) {
+	exists := map[string]bool{"a": true, "b": false, "c": true}
+	handler := func(args ...string) (string, string, int, error) {
+		for _, t := range args[1:] {
+			if !exists[t] {
+				return "", "No rule to make target '" + t + "'", 2, nil
+			}
+		}
+		return "", "", 0, nil
+	}
+	fr := &fakeRunner{handler: handler}
+	got := CheckTargetsWithRunner(context.Background(), t.TempDir(), "make", []string{"a", "c"}, fr)
+	if !reflect.DeepEqual(got, []string{"a", "c"}) {
+		t.Fatalf("all-valid batch = %v, want [a c]", got)
+	}
+	if len(fr.calls) != 1 || !reflect.DeepEqual(fr.calls[0], []string{"-pn", "a", "c"}) {
+		t.Fatalf("all-valid calls = %v, want one [-pn a c]", fr.calls)
+	}
+	fr = &fakeRunner{handler: handler}
+	got = CheckTargetsWithRunner(context.Background(), t.TempDir(), "make", []string{"a", "b", "c"}, fr)
+	if !reflect.DeepEqual(got, []string{"a", "c"}) {
+		t.Fatalf("mixed batch = %v, want [a c]", got)
+	}
+	if len(fr.calls) < 2 {
+		t.Fatalf("mixed batch calls = %v, want split checks", fr.calls)
+	}
+	// Invalid names are skipped without a make call.
+	fr = &fakeRunner{handler: handler}
+	got = CheckTargetsWithRunner(context.Background(), t.TempDir(), "make", []string{"-bad", "a b", "a"}, fr)
+	if !reflect.DeepEqual(got, []string{"a"}) || len(fr.calls) != 1 {
+		t.Fatalf("invalid names: got %v calls %v", got, fr.calls)
+	}
+}
+
 func TestScanFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeMakefile(t, dir, strings.Join([]string{

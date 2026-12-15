@@ -78,13 +78,7 @@ func runBare(cfg Config, out, errw io.Writer) int {
 	if cfg.MakeRunner == nil {
 		makeExe = toolpaths.Lookup("make", cfg.toolConfig, nil)
 	}
-	verified := make([]string, 0, len(targets))
-	for _, t := range targets {
-		if ok, err := makefile.CheckTargetWithRunner(ctx, wd, makeExe, t, cfg.MakeRunner); err == nil && ok {
-			verified = append(verified, t)
-		}
-	}
-	targets = verified
+	targets = makefile.CheckTargetsWithRunner(ctx, wd, makeExe, targets, cfg.MakeRunner)
 	if len(targets) == 0 {
 		fmt.Fprintln(out, bareBrief)
 		printScheduledHere(cfg, wd, out)

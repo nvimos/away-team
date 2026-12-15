@@ -68,6 +68,48 @@ func TestBareListsCompatibleTargets(t *testing.T) {
 	}
 }
 
+// batchMakeRunner accepts any subset of its target set in one call and
+// counts make invocations so the bare listing stays at one make parse.
+type batchMakeRunner struct {
+	calls int
+	ok    map[string]bool
+}
+
+func (r *batchMakeRunner) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	r.calls++
+	for _, a := range args {
+		if a == "-pn" {
+			continue
+		}
+		if !r.ok[a] {
+			return "", "", 2, nil
+		}
+	}
+	return "", "", 0, nil
+}
+
+func TestBareVerifiesAllTargetsInOneMakeCall(t *testing.T) {
+	dir := t.TempDir()
+	mk := "build:\n\t@:\ntest: build\n\t@:\ndeploy:\n\t@:\n"
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(mk), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chdir(t, dir)
+	r := &batchMakeRunner{ok: map[string]bool{"build": true, "test": true, "deploy": true}}
+	code, out, errw := runMain(Config{MakeRunner: r})
+	if code != ExitOK {
+		t.Fatalf("exit = %d (stderr %s)", code, errw.String())
+	}
+	if r.calls != 1 {
+		t.Fatalf("make calls = %d, want 1 for 3 valid targets", r.calls)
+	}
+	for _, want := range []string{"away add build", "away add test", "away add deploy"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestBareBriefHelpWithoutTargets(t *testing.T) {
 	// Empty dir: no Makefile at all.
 	chdir(t, t.TempDir())
