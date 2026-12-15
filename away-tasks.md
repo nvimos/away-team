@@ -379,11 +379,13 @@ deletes or rewrites other boxes.
   Live checks remain Project Director-run; box stays open until they pass.
 
 - [ ] `away logs -l` / `away list --logs` and `away list`: job ID on each log-file
-      line with dir basename + target columns, consistent dir/ID/log colours, logs
-      dir printed to stderr. TASK-345.
-  Done when: file lines are `<id> <filename> <bytes> <dir-basename> <target>` (no
-      header/category); ID/file/dir same colour; logs root dir on stderr; spec/tests
-      updated. Merge then `make install`.
+      line with dir basename + target columns, timestamp display 2026-12-14-2351,
+      `-v` all-log content dump, `-r` reverse order, consistent dir/ID/log colours,
+      logs dir printed to stderr. TASK-345.
+  Done when: file lines are `<id> <timestamp> <bytes> <dir-basename> <target>` (no
+      header/category); `-v` dumps all matched logs oldest->newest, `-r` reverses;
+      ID/file/dir same colour; logs root dir on stderr; spec/tests updated.
+      Merge then `make install`.
 
 ## After core stable: Q1 2027 (m-3)
 
