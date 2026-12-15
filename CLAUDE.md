@@ -24,9 +24,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 ## Log/list output conventions (Project Director, 2026-12-15)
 
 - Run tables (Project Director, 2026-12-15, supersedes the old line form):
-  - `away runs`: `exit  id  start  age  target  dir`.
-  - `away logs -l`: `id  start  age  bytes  target  dir`.
+  - `away runs`: `exit  id  start  age  dir  target`.
+  - `away logs -l`: `id  start  age  bytes  dir  target`.
   - `away info` tables use the same order, plus `vars` (and `path` for logs, home as `~`).
+  - Only id and target are coloured, both with the job directory's palette colour.
   - One header row naming the columns; `-r` reverses data rows only.
   - Columns aligned to the widest value; exit, age and bytes right-aligned; dir
     right-aligned.
