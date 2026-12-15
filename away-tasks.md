@@ -494,8 +494,12 @@ deletes or rewrites other boxes.
 - [ ] away idle: fast hook callback (openspec away-hook-callback-fast) (ac: 0/2). TASK-362 (backlog: To Do).
   Done when: backlog TASK-362 is Done, tested and committed.
 
-- [ ] make away-refresh: resync away-tasks.md from proposals (openspec away-tasks-refresh) (ac: 0/2). TASK-363 (backlog: To Do).
+- [x] make away-refresh: resync away-tasks.md from proposals (openspec away-tasks-refresh) (ac: 2/2). TASK-363 (backlog: Done).
   Done when: backlog TASK-363 is Done, tested and committed.
+  Done: tool/away-refresh.sh + Makefile away-refresh (proposals/tasks overridable)
+  appends approved unimplemented proposals, skips implemented/not-approved/
+  already-listed, idempotent; make help target added and lists it; temp-dir
+  run verified twice.
 
 - [ ] away scenario sim: dead run auto-detected, job marked failed (ac: 0/5). TASK-364 (backlog: To Do).
   Done when: backlog TASK-364 is Done, tested and committed.

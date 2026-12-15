@@ -23,6 +23,10 @@ endif
 HASH     := $(shell git rev-parse --short HEAD 2>/dev/null)
 VERSION  ?= v1.0.0-dev$(if $(HASH),-g$(HASH),)
 
+.PHONY: help
+help: ## list the make targets with their descriptions
+	@awk 'BEGIN { FS = ":.*## " } /^[A-Za-z0-9_.-]+:.*## / { printf "  %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
 .PHONY: build install test test-slow vet clean
 build: vet
 	@go build -ldflags "-X main.version=$(VERSION) $(GUI_LDFLAGS)" -o away$(GOEXE) ./cmd/away
@@ -120,6 +124,16 @@ away-sync: SHELL := sh
 away-sync: .SHELLFLAGS := -c
 away-sync: ## add open active-milestone tasks and openspec changes to away-tasks.md
 	@sh tool/away-sync.sh '$(meta)' away-tasks.md
+
+# openspec changes directory scanned by away-refresh (override on the command line)
+proposals ?= $(meta)/openspec/changes
+tasks ?= away-tasks.md
+
+.PHONY: away-refresh
+away-refresh: SHELL := sh
+away-refresh: .SHELLFLAGS := -c
+away-refresh: ## append approved unimplemented proposals to away-tasks.md
+	@sh tool/away-refresh.sh '$(proposals)' '$(tasks)'
 
 .PHONY: away-resume away-remaining
 # dry=1 (or wet unset) prints what would run — the agent command and the
