@@ -482,8 +482,11 @@ deletes or rewrites other boxes.
   MakeRunner/SeedRunner seams, tick.Run step, fake clock/idle/power, expect
   helpers, captured log events); two harness tests under 1 s, no process.
 
-- [ ] away scenario sim: scripted fake make per target (ac: 0/2). TASK-358 (backlog: To Do).
+- [x] away scenario sim: scripted fake make per target (ac: 2/2). TASK-358 (backlog: Done).
   Done when: backlog TASK-358 is Done, tested and committed.
+  Done: Sim.Script(target, Step...) per-call fake make answers (Lines, Exit,
+  KilledBy, Err), status-line parse into RunResult, run-log sink; separate
+  per-target scripts incl. checker; exhaustion fails clearly; tests added.
 
 - [ ] away scenario sim: done, stall, checker fallback scenarios (ac: 0/3). TASK-359 (backlog: To Do).
   Done when: backlog TASK-359 is Done, tested and committed.

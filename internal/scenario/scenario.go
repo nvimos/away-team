@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -161,8 +162,29 @@ type Sim struct {
 	makePath string
 	runner   func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error)
 
-	mu   sync.Mutex
-	runs map[string]int // job target -> invocations
+	mu      sync.Mutex
+	runs    map[string]int    // job target -> invocations
+	scripts map[string][]Step // job target -> scripted fake make calls
+}
+
+// Step is one scripted fake make invocation for a target: the output
+// lines it prints, its exit code and failure/kill fields.
+type Step struct {
+	Lines    []string
+	Exit     int
+	KilledBy string
+	Err      error
+}
+
+// Script installs a per-target scripted fake make: one Step per call,
+// consumed in order. A call after the last step fails the scenario.
+func (s *Sim) Script(target string, steps ...Step) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scripts == nil {
+		s.scripts = map[string][]Step{}
+	}
+	s.scripts[target] = append([]Step(nil), steps...)
 }
 
 // baseTime is the fixed fake-clock start (a UTC winter afternoon).
@@ -323,15 +345,68 @@ func (s *Sim) Tick() {
 	}
 }
 
+var statusLineRe = regexp.MustCompile(`(?i)^\s*remaining work\s*=\s*(yes|no)\s*(?:,?\s*\[?\s*count\s*=\s*(\d+)\s*\]?)?\s*$`)
+
 func (s *Sim) tickRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
 	s.mu.Lock()
 	s.runs[j.Target]++
+	steps, scripted := s.scripts[j.Target]
+	if scripted {
+		if len(steps) == 0 {
+			s.mu.Unlock()
+			return runner.RunResult{}, fmt.Errorf("scenario: scripted fake make for target %q ran out of steps", j.Target)
+		}
+		step := steps[0]
+		s.scripts[j.Target] = steps[1:]
+		s.mu.Unlock()
+		return s.runStep(j.Target, step, sink)
+	}
 	fn := s.runner
 	s.mu.Unlock()
 	if fn == nil {
 		return runner.RunResult{ExitCode: 0, Remaining: "no"}, nil
 	}
 	return fn(ctx, j, sink)
+}
+
+// runStep turns one scripted fake make call into a runner.RunResult,
+// parsing the status line from its output lines and writing them to the
+// run-log sink, as the real runner would.
+func (s *Sim) runStep(target string, step Step, sink io.Writer) (runner.RunResult, error) {
+	for _, line := range step.Lines {
+		if sink != nil {
+			_, _ = io.WriteString(sink, line+"\n")
+		}
+	}
+	if step.Err != nil {
+		return runner.RunResult{}, step.Err
+	}
+	res := runner.RunResult{
+		ExitCode:  step.Exit,
+		Remaining: "unknown",
+		KilledBy:  step.KilledBy,
+		Killed:    step.KilledBy != "",
+	}
+	for _, line := range step.Lines {
+		if m := statusLineRe.FindStringSubmatch(strings.TrimRight(line, "\r")); m != nil {
+			res.Remaining = strings.ToLower(m[1])
+			if m[2] != "" {
+				if n, err := strconv.Atoi(m[2]); err == nil {
+					res.Count = &n
+				} else {
+					res.Count = nil
+				}
+			} else {
+				res.Count = nil
+			}
+		}
+	}
+	if len(step.Lines) > 10 {
+		res.Tail = append([]string(nil), step.Lines[len(step.Lines)-10:]...)
+	} else {
+		res.Tail = append([]string(nil), step.Lines...)
+	}
+	return res, nil
 }
 
 // seedRun answers add's remaining/checker seeding run with a fixed
