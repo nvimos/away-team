@@ -284,6 +284,14 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 		return fail(fmt.Sprintf("target %q has no rule in the Makefile", a.target), ExitRejected)
 	}
 
+	// Warn when the target has a wet/dry switch in its recipe (via
+	// Makefile knobs named wet or dry) but the job is added without
+	// either wet=1 or dry=0. A dry-gated target would otherwise be
+	// scheduled to do nothing every run.
+	if hasWetDryKnob(folder, a.target) && !wetDryEnabled(a.vars) {
+		fmt.Fprintf(errw, "warning: target %q has a wet/dry switch but was added without wet=1 or dry=0; it may run dry\n", a.target)
+	}
+
 	// Resume contract: one away-resume job per folder (away-agent-tasks
 	// proposal, PM decision). A second away-resume for the same
 	// normalized dir is refused while another is not in a terminal
@@ -350,12 +358,39 @@ func activeResume(st *store.Store, folder string) (job.Job, bool, error) {
 	return job.Job{}, false, nil
 }
 
+// hasWetDryKnob reports whether the target's own rule text references a
+// wet or dry variable (the conventional dry-run switch shared by the
+// resume contract targets).
+func hasWetDryKnob(folder, target string) bool {
+	for _, name := range makefile.TargetKnobs(folder, target) {
+		if strings.EqualFold(name, "wet") || strings.EqualFold(name, "dry") {
+			return true
+		}
+	}
+	return false
+}
+
+// wetDryEnabled reports whether the invocation explicitly turns the
+// target wet: wet=1 or dry=0 (exact make assignments).
+func wetDryEnabled(vars map[string]string) bool {
+	for k, v := range vars {
+		if k == "wet" && v == "1" {
+			return true
+		}
+		if k == "dry" && v == "0" {
+			return true
+		}
+	}
+	return false
+}
+
 // userVars returns a copy of the parsed VAR=value pairs with DRY (any
-// case) removed. Everything else is kept verbatim (D36).
+// case) removed, except dry=0 which is the explicit wet switch some
+// targets expect. Everything else is kept verbatim (D36).
 func userVars(vars map[string]string) map[string]string {
 	out := make(map[string]string, len(vars))
 	for k, v := range vars {
-		if makefile.IsDryName(k) {
+		if makefile.IsDryName(k) && v != "0" {
 			continue
 		}
 		out[k] = v
