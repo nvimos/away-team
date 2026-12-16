@@ -33,6 +33,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -494,6 +495,31 @@ func Signal(stateDir string, opts SignalOptions) (Result, error) {
 		res.StillRunning = append(res.StillRunning, le.Entry.PID)
 	}
 	return res, nil
+}
+
+// TickWorkers returns the live tick-all supervisor registrations for
+// stateDir that are currently running a job (JobID non-empty), ordered
+// by pid. It is read-only apart from dropping unparseable registry
+// files, and is used by status/info to report a supervisor finishing
+// after `away disable`.
+func TickWorkers(stateDir string) []Entry {
+	entries, err := loadEntries(stateDir)
+	if err != nil {
+		return nil
+	}
+	var out []Entry
+	for _, le := range entries {
+		e := le.Entry
+		if e.Command != "tick-all" || e.JobID == "" {
+			continue
+		}
+		switch classifyAlive(e.PID, e.Created) {
+		case Alive, AliveUnknown:
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out
 }
 
 func stillAlive(signaled []loadedEntry, classify func(int, int64) AliveState) []loadedEntry {

@@ -16,6 +16,8 @@ import (
 	"away/internal/job"
 	"away/internal/log"
 	"away/internal/sched"
+	"away/internal/terminate"
+	"away/internal/tick"
 )
 
 // WakeReminder is printed whenever the task's wake-to-run state matters:
@@ -73,15 +75,33 @@ func runEnable(cfg Config, out, errw io.Writer, argv []string) int {
 			return ExitRejected
 		}
 		fmt.Fprintf(out, "scheduled task registered via the elevated process (logon + every %dm): tick-all starts with the task\n", every)
+		clearDisableRequest(dir, errw)
 		fmt.Fprintln(out, WakeReminder)
 		return ExitOK
 	}
+	clearDisableRequest(dir, errw)
 	fmt.Fprintln(out, registeredMsg)
 	fmt.Fprintln(out, WakeReminder)
 	return ExitOK
 }
 
-// runDisable disables the scheduled task (reversible, never deletes).
+// clearDisableRequest removes the persistent disable stop request once
+// the task is enabled again (D60). A failure is a warning, not an enable
+// failure: the task is already registered.
+func clearDisableRequest(dir string, errw io.Writer) {
+	if dir == "" {
+		return
+	}
+	if err := tick.ClearDisable(dir); err != nil {
+		fmt.Fprintf(errw, "away enable: warning: cannot clear stop request: %v\n", err)
+	}
+}
+
+// runDisable disables the scheduled task (reversible, never deletes) and
+// writes the persistent stop request that makes live tick supervisors
+// finish the run in flight (if any) and exit without starting another
+// (D60). Manual `away run` processes and jobs are unaffected, and
+// disable does not wait for a run to finish.
 func runDisable(cfg Config, out, errw io.Writer, argv []string) int {
 	if code := noArgsCmd("disable", argv, "away disable", out, errw); code != -1 {
 		return code
@@ -92,6 +112,15 @@ func runDisable(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitRejected
 	}
 	if err := s.Disable(); err != nil {
+		fmt.Fprintf(errw, "away disable: %v\n", err)
+		return ExitRejected
+	}
+	dir, err := stateDir(cfg)
+	if err != nil {
+		fmt.Fprintf(errw, "away disable: %v\n", err)
+		return ExitRejected
+	}
+	if err := tick.RequestDisable(dir); err != nil {
 		fmt.Fprintf(errw, "away disable: %v\n", err)
 		return ExitRejected
 	}
@@ -114,6 +143,7 @@ func runStatusTask(cfg Config, out io.Writer) {
 	}
 	if !ts.Exists {
 		fmt.Fprintln(out, "task: not registered (run: away enable)")
+		printTickerStopping(out, cfg)
 		return
 	}
 	state := "disabled"
@@ -124,7 +154,10 @@ func runStatusTask(cfg Config, out io.Writer) {
 	if ts.LastRun != nil {
 		last = ts.LastRun.Local().Format("2006-01-02 15:04:05")
 	}
-	if ts.NextRun != nil {
+	if !ts.Enabled {
+		// A disabled task has no next run time (D60).
+		next = "-"
+	} else if ts.NextRun != nil {
 		next = ts.NextRun.Local().Format("2006-01-02 15:04:05")
 	}
 	wake := "no"
@@ -138,7 +171,36 @@ func runStatusTask(cfg Config, out io.Writer) {
 	if line := tickVersionLine(cfg); line != "" {
 		fmt.Fprintln(out, line)
 	}
+	printTickerStopping(out, cfg)
 	fmt.Fprintln(out, WakeReminder)
+}
+
+// tickerStoppingLines returns one line per live tick supervisor that is
+// still finishing its run after `away disable` (D60): the stop request
+// is present and the process is registered as running a job.
+func tickerStoppingLines(dir string) []string {
+	if dir == "" || !tick.DisableRequested(dir) {
+		return nil
+	}
+	var lines []string
+	for _, e := range terminate.TickWorkers(dir) {
+		if e.JobID == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("ticker: stopping after %s (pid %d)", e.JobID, e.PID))
+	}
+	return lines
+}
+
+// printTickerStopping prints the ticker finishing lines for status/info.
+func printTickerStopping(out io.Writer, cfg Config) {
+	dir, err := stateDir(cfg)
+	if err != nil {
+		return
+	}
+	for _, line := range tickerStoppingLines(dir) {
+		fmt.Fprintln(out, line)
+	}
 }
 
 // tickVersionLine names the away build the scheduled task last ran and

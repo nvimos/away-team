@@ -181,7 +181,7 @@ var helpSections = []helpSection{
 	{
 		name: "task", title: "Task Scheduler", from: helpMore,
 		cmds: `  away enable                     register and enable the scheduled task
-  away disable                    disable the scheduled task
+  away disable                    disable the task and stop tick supervisors
   away tick-all                   process the queue (called by the task)
   away config --list, -l          list config keys and values
   away config get <key>           print one config value
@@ -193,8 +193,13 @@ var helpSections = []helpSection{
 		full: `
   enable    the task starts at logon and every 15 minutes. Registering
             needs administrator rights, so Windows may ask. Wake-to-run
-            is set the first time and kept as you left it after that.
-  disable   the task stays registered; enable turns it on again
+            is set the first time and kept as you left it after that;
+            a disable stop request is cleared.
+  disable   the task stays registered; a target already running is not
+            interrupted (its supervisor records it, starts no further
+            run and exits), an idle or hang-around supervisor exits at
+            once, and manual away run is unaffected. enable turns it on
+            again. status and info show the ticker while it is finishing.
   tick-all  works through the queue, then exits
   config    tool locations and idle/task knobs in <state dir>/config.toml;
             bare dumps the effective config, get/set manage its keys

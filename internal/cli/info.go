@@ -242,6 +242,9 @@ func printInfoRunner(out io.Writer, cfg Config, dir string) {
 		interval += ", supervisor stays up (hang_around)"
 	}
 	fmt.Fprintf(out, "      task  %s\n", task)
+	for _, line := range tickerStoppingLines(dir) {
+		fmt.Fprintf(out, "    %s\n", line)
+	}
 	fmt.Fprintf(out, "   trigger  %s\n", mode)
 	fmt.Fprintf(out, "  interval  %s\n", interval)
 }

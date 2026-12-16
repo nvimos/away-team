@@ -312,11 +312,43 @@ func (o *Options) now() time.Time {
 	return time.Now().UTC()
 }
 
+// disablePoll is how often a hang-around supervisor checks the disable
+// stop request while waiting for its next re-check.
+const disablePoll = 100 * time.Millisecond
+
+// waitRestart waits d (the hang-around interval) while polling the
+// disable stop request. stopped is true when the request appeared.
+func (o *Options) waitRestart(ctx context.Context, d time.Duration) (stopped bool, err error) {
+	deadline := time.Now().Add(d)
+	for {
+		if o.disabled() {
+			return true, nil
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return false, nil
+		}
+		wait := disablePoll
+		if rem < wait {
+			wait = rem
+		}
+		if err := waitCtx(ctx, wait); err != nil {
+			return false, err
+		}
+	}
+}
+
 func (o *Options) idleAfter() time.Duration {
 	if o.IdleAfter > 0 {
 		return o.IdleAfter
 	}
 	return IdleAfter
+}
+
+// disabled reports the persistent disable stop request in the store
+// directory (spec sections 6.2 and 8, D60).
+func (o *Options) disabled() bool {
+	return o.Store != nil && DisableRequested(o.Store.Dir)
 }
 
 func (o *Options) logf(event, id string, kv ...job.KV) {
@@ -371,6 +403,12 @@ func Run(ctx context.Context, opts Options) error {
 	opts.logf("tick_start", "", startKV...)
 	defer opts.logf("tick_end", "")
 
+	// Disable stop request (D60): a supervisor starting while disabled
+	// exits at once, and every later check prevents new runs.
+	if opts.disabled() {
+		return nil
+	}
+
 	if _, derr := deadrun.Detect(opts.Store, opts.now(), opts.logf); derr != nil {
 		return fmt.Errorf("tick: dead-run detection: %w", derr)
 	}
@@ -392,6 +430,9 @@ func Run(ctx context.Context, opts Options) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if opts.disabled() {
+			return nil
 		}
 		jobs, err := opts.Store.Load()
 		if err != nil {
@@ -418,6 +459,9 @@ func Run(ctx context.Context, opts Options) error {
 				}
 				deadline := time.Now().Add(delay)
 				for len(pick) == 0 && time.Until(deadline) > 0 {
+					if opts.disabled() {
+						return nil
+					}
 					wait := poll
 					if rem := time.Until(deadline); wait > rem {
 						wait = rem
@@ -435,14 +479,22 @@ func Run(ctx context.Context, opts Options) error {
 			if len(pick) == 0 {
 				if opts.HangAround && opts.RestartEvery > 0 {
 					// Hang around: stay alive and re-check after the
-					// configured interval instead of exiting.
-					if err := waitCtx(ctx, opts.RestartEvery); err != nil {
+					// configured interval instead of exiting. Poll the
+					// disable request so an idle supervisor exits at once.
+					stopped, err := opts.waitRestart(ctx, opts.RestartEvery)
+					if err != nil {
 						return err
+					}
+					if stopped {
+						return nil
 					}
 					continue
 				}
 				return nil // queue empty: the supervisor exits (spec §6.2)
 			}
+		}
+		if opts.disabled() {
+			return nil
 		}
 		// UI lock (OPEN-9): one UI job at a time, and UI and non-UI
 		// jobs do not mix within one cycle.
@@ -471,6 +523,9 @@ func Run(ctx context.Context, opts Options) error {
 		for _, j := range pick {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if opts.disabled() {
+				return nil
 			}
 			stop, progress, rerr := runOne(ctx, opts, run, j, infra, streaks, tracker)
 			if rerr != nil {
@@ -621,6 +676,13 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			}
 		}
 		defer func() { _ = flk.Release() }()
+	}
+
+	// Disable stop request (D60): a supervised run checks once more just
+	// before the start marker. Manual `away run` (HoldsFolderLock) is
+	// deliberately unaffected by the disable request.
+	if !opts.HoldsFolderLock && opts.disabled() {
+		return false, false, nil
 	}
 
 	// Crash marker before the run (§6.2); cleared after. The marker
