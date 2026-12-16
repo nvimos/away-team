@@ -639,8 +639,13 @@ deletes or rewrites other boxes.
   differing output with a constant count, stored >=3 stalls, unknown/killed
   neutral, resume/re-add reset. Fast suite, focused slow suite and go vet
   green.
-- [ ] away: hold stay-awake state during runs (ac: 0/3). TASK-377 (backlog: To Do).
+- [x] away: hold stay-awake state during runs (ac: 3/3). TASK-377 (backlog: Done).
   Done when: backlog TASK-377 is Done, tested and committed.
+  Done 2026-12-16 (2b1bdcc): internal/power HoldStayAwake/ReleaseStayAwake set
+  ES_CONTINUOUS|ES_SYSTEM_REQUIRED and clear with ES_CONTINUOUS (no display);
+  runner.Run pins the OS thread and defers Release on normal exit, cap/cancel
+  kills and start failure; injectable seam, no real power call in default suite
+  (flag + runner tests); go vet and make test green.
 
 - [ ] away: capture PATH and resolved make at add (ac: 0/4). TASK-378 (backlog: To Do).
   Done when: backlog TASK-378 is Done, tested and committed.
