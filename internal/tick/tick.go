@@ -52,6 +52,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -599,6 +600,28 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		return false, false, nil
 	}
 
+	// Global UI lock (spec section 13 Q9, TASK-379): UI jobs serialize
+	// across processes and folders; non-UI jobs never take it. Lock
+	// order is always per-folder lock then ui lock. The supervisor skips
+	// a busy UI job this cycle with a log line; a manual `away run`
+	// refuses instead of overlapping another UI run.
+	if j.UI {
+		uiGuard := &store.Store{Dir: opts.Store.Dir, LockTimeout: time.Millisecond}
+		uilk, uerr := uiGuard.AcquireLock("ui")
+		if uerr != nil {
+			if errors.Is(uerr, store.ErrLockBusy) {
+				reason := uiBusyReason(opts.Store.Dir)
+				opts.logf("run_busy", j.ID, job.KV{Key: "reason", Value: reason})
+				if opts.HoldsFolderLock {
+					return false, false, fmt.Errorf("%s", reason)
+				}
+				return false, false, nil
+			}
+			return true, false, fmt.Errorf("ui lock: %w", uerr)
+		}
+		defer func() { _ = uilk.Release() }()
+	}
+
 	// Crash marker before the run (§6.2); cleared after. The marker
 	// write re-reads the current record inside jobs.lock (F7) and is
 	// the last gate before invoking the runner: if the job was
@@ -1009,6 +1032,17 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time) (j
 		// stall-neutral, same as a killed run.
 		return j2, false, ""
 	}
+}
+
+// uiBusyReason describes a held ui lock, naming its pid when readable.
+func uiBusyReason(stateDir string) string {
+	data, err := os.ReadFile(filepath.Join(stateDir, "ui.lock.pid"))
+	if err == nil {
+		if pid := strings.TrimSpace(string(data)); pid != "" {
+			return "another UI job is running (pid " + pid + ")"
+		}
+	}
+	return "another UI job is running"
 }
 
 // unreachable reports why j cannot run right now, or "" when it can (D12).
