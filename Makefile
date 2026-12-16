@@ -134,6 +134,8 @@ endif
 
 # planning repo with backlog/ and openspec/ (away-sync reads it)
 meta ?= ../nvimos-meta
+# active backlog milestone (away-remaining skips boxes in later milestones)
+active_milestone ?= m-0
 
 .PHONY: away-sync
 away-sync: SHELL := sh
@@ -166,11 +168,8 @@ away-resume: ## agent session: skip if unchanged, haiku simulation, plan, work (
 	fi
 	@$(MAKE) -s away-remaining
 
-away-remaining: ## unfinished tasks, as away reads them
-	@test -f away-tasks.md || exit 1; \
-	 n=$$(grep -c '^- \[ \]' away-tasks.md); \
-	 if [ "$$n" -gt 0 ]; then echo "remaining work = yes [count=$$n]"; \
-	 else echo "remaining work = no [count=0]"; fi
+away-remaining: ## unfinished actionable tasks, as away reads them (tasks=, meta=, active_milestone=)
+	@sh tool/away-remaining.sh '$(tasks)' '$(meta)' '$(active_milestone)'
 
 # alias so `away add away-resume` seeds its count (D37 scans for a
 # literal column-0 `remaining:` rule)
