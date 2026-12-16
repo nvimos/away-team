@@ -613,3 +613,6 @@ deletes or rewrites other boxes.
   lines (TASK-373); `timeout 1 sleep 5` exits 124; `sh -n` and `git diff
   --check` clean.
 
+- [ ] away: task in \nvimos-away-team\<username>\, not hidden (ac: 0/5). TASK-374 (backlog: In Progress).
+  Done when: backlog TASK-374 is Done, tested and committed.
+
