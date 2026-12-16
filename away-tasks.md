@@ -416,7 +416,7 @@ deletes or rewrites other boxes.
 
 ## After core stable: Q1 2027 (m-3)
 
-- [ ] Rewrite git history to remove committed binaries (TASK-344, Q1 2027):
+- [ ] Rewrite git history to remove committed binaries (TASK-344, Q1 2027): (blocked: question, Q1 2027)
       after the stable tag/version, drop historical `away.exe`/binaries from history;
       `*.exe` is already gitignored (2026-12-15). Coordinate clones/worktrees; no
       force-push without Project Director approval.
@@ -639,3 +639,39 @@ deletes or rewrites other boxes.
   differing output with a constant count, stored >=3 stalls, unknown/killed
   neutral, resume/re-add reset. Fast suite, focused slow suite and go vet
   green.
+- [ ] away: hold stay-awake state during runs (ac: 0/3). TASK-377 (backlog: To Do).
+  Done when: backlog TASK-377 is Done, tested and committed.
+
+- [ ] away: capture PATH and resolved make at add (ac: 0/4). TASK-378 (backlog: To Do).
+  Done when: backlog TASK-378 is Done, tested and committed.
+
+- [ ] away: take ui.lock for UI jobs across processes (ac: 0/3). TASK-379 (backlog: To Do).
+  Done when: backlog TASK-379 is Done, tested and committed.
+
+- [ ] away: shown_dir and junction/subst resolution for one folder identity (ac: 0/4). TASK-380 (backlog: To Do).
+  Done when: backlog TASK-380 is Done, tested and committed.
+
+- [ ] away: power and sleep warnings at add (ac: 0/4). TASK-381 (backlog: To Do).
+  Done when: backlog TASK-381 is Done, tested and committed.
+
+- [ ] away: settle the add-time snapshot tripwire (spec text or code) (ac: 0/4). TASK-382 (backlog: To Do).
+  Done when: backlog TASK-382 is Done, tested and committed.
+
+- [ ] away: away-remaining does not count blocked or deferred boxes (ac: 0/4). TASK-383 (backlog: To Do).
+  Done when: backlog TASK-383 is Done, tested and committed.
+
+- [ ] away: resume prompt stop rules and fixed report block (ac: 0/7). TASK-384 (backlog: To Do).
+  Done when: backlog TASK-384 is Done, tested and committed.
+
+- [ ] away: away-refresh takes only away-* proposals (ac: 0/3). TASK-385 (backlog: To Do).
+  Done when: backlog TASK-385 is Done, tested and committed.
+
+- [ ] away: record agent token use and cost per run (ac: 0/3). TASK-386 (backlog: To Do).
+  Done when: backlog TASK-386 is Done, tested and committed.
+
+- [ ] Finish the open tasks of the change (openspec: away-loop-guard, 0/4).
+  Done when: every box in openspec/changes/away-loop-guard/tasks.md is ticked, tested and committed.
+
+- [ ] Finish the open tasks of the change (openspec: away-spec-gaps, 1/8).
+  Done when: every box in openspec/changes/away-spec-gaps/tasks.md is ticked, tested and committed.
+

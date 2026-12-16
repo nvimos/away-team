@@ -54,7 +54,10 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   release 26; there are no users yet. After release 26, freeze only significant
   changes. Approved `internal/job` addition: `Checker` field (TASK-355).
 
-- Active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
+- Active milestone from 2026-12-16 (Project Director, D62): `release26` (m-0, due
+  2026-12-28). Approved: `away-spec-gaps`, `away-resume-kinds`, `away-loop-guard`.
+  `away core stable` (m-5) is complete; tag `v1.0.0` on `76cf6da`.
+- Former active milestone: `away core stable` (backlog milestone m-5, due 2026-12-31).
   Finish its open tasks first: test suite (TASK-335), input-hook probe runner and
   live checks (TASK-337/TASK-338), one GUI-subsystem `away.exe` (TASK-342).
 - Resume agents work the milestone tasks first and stop when they are complete.
@@ -63,6 +66,20 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
   later unless the Project Director explicitly approves.
 - `*.exe` is gitignored from 2026-12-15. Removing previously committed binaries from
   git history is TASK-344, to be done only after the stable tag (Q1 2027).
+
+## Makefile (Project Director, 2026-12-16)
+
+- The Makefile stays bash-based (`SHELL := bash`); this overrides the global pwsh rule.
+- `##@` section headers are not required.
+- Variables and parameters we define are lowercase; names from the environment or
+  set by something else stay uppercase (`SHELL`, `GOEXE`, `HOME`).
+- Keeping `make help` current:
+  - Every target has `## description` on its rule line; `help` lists only those.
+  - A target that should stay unlisted has `# no-help: <reason>` on the line above.
+  - A change that adds, renames or changes a target or its parameters updates the
+    description in the same commit; parameters are named there (`real=1`).
+  - No test enforces this (Project Director, 2026-12-16).
+  - Review: run `make help` and compare it with the diff before committing.
 
 ## Naming the user (Project Director, 2026-12-14)
 
