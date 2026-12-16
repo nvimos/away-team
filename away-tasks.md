@@ -647,8 +647,12 @@ deletes or rewrites other boxes.
   kills and start failure; injectable seam, no real power call in default suite
   (flag + runner tests); go vet and make test green.
 
-- [ ] away: capture PATH and resolved make at add (ac: 0/4). TASK-378 (backlog: To Do).
+- [x] away: capture PATH and resolved make at add (ac: 4/4). TASK-378 (backlog: Done).
   Done when: backlog TASK-378 is Done, tested and committed.
+  Done 2026-12-16 (c2bf4db): internal/envcap stores scrubbed env, native PATH and
+  resolved make in content-addressed sidecars under state/env; add sets EnvRef
+  (and re-add updates it); tick replay uses stored Env/MakeBin, reachability and
+  run-log header use the capture; go vet and make test green.
 
 - [ ] away: take ui.lock for UI jobs across processes (ac: 0/3). TASK-379 (backlog: To Do).
   Done when: backlog TASK-379 is Done, tested and committed.
