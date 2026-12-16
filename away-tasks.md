@@ -685,11 +685,16 @@ is not counted by `make away-remaining`.
   Makefile target uses it with tasks=/meta=/active_milestone=; temp away-tasks
   test pins counts; go vet and make test green.
 
-- [ ] away: resume prompt stop rules and fixed report block (ac: 0/7). TASK-384 (backlog: To Do).
+- [ ] away: resume prompt stop rules and fixed report block (ac: 0/7). TASK-384 (backlog: To Do). (blocked: question)
   Done when: backlog TASK-384 is Done, tested and committed.
+  QUESTION FOR PROJECT DIRECTOR: for AC #7, when the report block has the same open set, commits: none and next in {blocked, idle} for 2 runs, should away only warn or mark the job stalled?
 
-- [ ] away: away-refresh takes only away-* proposals (ac: 0/3). TASK-385 (backlog: To Do).
+- [x] away: away-refresh takes only away-* proposals (ac: 3/3). TASK-385 (backlog: Done).
   Done when: backlog TASK-385 is Done, tested and committed.
+  Done 2026-12-16: tool/away-refresh.sh loops only openspec/changes/away-*/
+  proposals and task_state detects existing ticked or open boxes; temp test
+  adds only away-new and ignores ops-foreign and already-listed proposals;
+  sh -n and make test green.
 
 - [ ] away: record agent token use and cost per run (ac: 0/3). TASK-386 (backlog: To Do).
   Done when: backlog TASK-386 is Done, tested and committed.
