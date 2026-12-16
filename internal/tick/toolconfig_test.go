@@ -35,7 +35,7 @@ func TestUnreachableMakeViaConfigTier(t *testing.T) {
 	j.Dir = dir
 
 	good := map[string][]string{"make": {binDir}}
-	if reason := unreachable(j, good); reason != "" {
+	if reason := unreachable(j, good, ""); reason != "" {
 		t.Fatalf("unreachable with config make = %q, want reachable", reason)
 	}
 }

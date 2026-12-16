@@ -24,7 +24,7 @@ func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.J
 	if run == nil {
 		tc := opts.ToolConfig
 		run = func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
-			return realRun(ctx, j, sink, tc)
+			return realRun(ctx, j, sink, tc, opts.Store.Dir)
 		}
 	}
 	reapCrashMarkers(opts)

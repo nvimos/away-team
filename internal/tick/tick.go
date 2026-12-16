@@ -56,6 +56,7 @@ import (
 	"time"
 
 	"away/internal/deadrun"
+	"away/internal/envcap"
 	"away/internal/idle"
 	"away/internal/job"
 	"away/internal/power"
@@ -104,12 +105,12 @@ type RunFunc func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunRes
 // job's normalized vars, its MaxRun cap and, when the caller opened one,
 // the run-log sink.
 func RealRun(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
-	return realRun(ctx, j, sink, nil)
+	return realRun(ctx, j, sink, nil, "")
 }
 
-// realRun is RealRun with the tier-1 tool lists threaded through to the
-// runner (TASK-333).
-func realRun(ctx context.Context, j job.Job, sink io.Writer, toolConfig map[string][]string) (runner.RunResult, error) {
+// realRun is RealRun with the tier-1 tool lists and the store's state
+// directory threaded through (TASK-333, TASK-378).
+func realRun(ctx context.Context, j job.Job, sink io.Writer, toolConfig map[string][]string, stateDir string) (runner.RunResult, error) {
 	ro := runner.Options{
 		Dir:        j.Dir,
 		Target:     j.Target,
@@ -117,6 +118,16 @@ func realRun(ctx context.Context, j job.Job, sink io.Writer, toolConfig map[stri
 		Cap:        j.MaxRun.Std(),
 		Sink:       sink,
 		ToolConfig: toolConfig,
+	}
+	// D5/D7: replay the environment and resolved make captured at add
+	// when the job references a capture sidecar.
+	if j.EnvRef != "" {
+		c, err := envcap.Load(stateDir, j.EnvRef)
+		if err != nil {
+			return runner.RunResult{ExitCode: -1, Remaining: "unknown"}, fmt.Errorf("runner: environment capture: %w", err)
+		}
+		ro.Env = c.Env
+		ro.MakeBin = c.Make
 	}
 	// Pre-kill flush hook (TASK-317): the run-log writer owned by
 	// runOne flushes its 4 KiB buffer before the tree kill on a stop
@@ -305,7 +316,7 @@ func Run(ctx context.Context, opts Options) error {
 	if run == nil {
 		tc := opts.ToolConfig
 		run = func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error) {
-			return realRun(ctx, j, sink, tc)
+			return realRun(ctx, j, sink, tc, opts.Store.Dir)
 		}
 	}
 	// The build that ticks is the scheduled task's installed binary,
@@ -486,7 +497,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	// outage (drive not yet mounted at logon) recovers on a later
 	// cycle. Still unreachable with the same reason: no persist, no
 	// repeated state_changed log, no progress.
-	if reason := unreachable(j, opts.ToolConfig); reason != "" {
+	if reason := unreachable(j, opts.ToolConfig, opts.Store.Dir); reason != "" {
 		// Merge into the CURRENT record inside jobs.lock (F7): a
 		// concurrent cancel is never clobbered by this snapshot.
 		cur, changed, err := persistBlockedTransition(opts, j.ID, reason, now)
@@ -811,11 +822,24 @@ func (o Options) lookupTool(tool string) string {
 func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, error) {
 	argv := []string{"make", j.Target}
 	argv = append(argv, runner.SortedVars(j.Vars)...)
-	// Resolved tool provenance actually used for this run (TASK-331),
-	// slash-separated like the other rendered paths. The job record
-	// carries no make path (EnvRef is an unpopulated sidecar
-	// reference, not a path), so both tools come from the same
-	// resolution the runner applies; a miss omits the field.
+	// Resolved tool provenance actually used for this run (TASK-331,
+	// TASK-378), slash-separated like the other rendered paths. When the
+	// job carries an environment capture sidecar, its resolved make and
+	// captured environment decide the provenance; otherwise the ambient
+	// resolution is used. A miss omits the field.
+	makeOut, shOut := opts.lookupTool("make"), opts.lookupTool("sh")
+	if j.EnvRef != "" {
+		if c, err := envcap.Load(opts.Store.Dir, j.EnvRef); err == nil {
+			if c.Make != "" {
+				makeOut = c.Make
+			} else if opts.ToolLookup == nil {
+				makeOut = toolpaths.Lookup("make", opts.ToolConfig, c.Env)
+			}
+			if opts.ToolLookup == nil {
+				shOut = toolpaths.Lookup("sh", opts.ToolConfig, c.Env)
+			}
+		}
+	}
 	h := runlogs.Header{
 		Job:    j.ID,
 		Target: j.Target,
@@ -824,8 +848,8 @@ func startRunLog(opts Options, j job.Job, start time.Time) (*runlogs.Writer, err
 		Argv:   argv,
 		PID:    os.Getpid(),
 		Away:   opts.Away,
-		Make:   filepath.ToSlash(opts.lookupTool("make")),
-		Sh:     filepath.ToSlash(opts.lookupTool("sh")),
+		Make:   filepath.ToSlash(makeOut),
+		Sh:     filepath.ToSlash(shOut),
 	}
 	w, _, err := runlogs.Start(opts.Store.Dir, h, runlogs.StartOpts{Now: func() time.Time { return start }})
 	return w, err
@@ -990,7 +1014,7 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time) (j
 // unreachable reports why j cannot run right now, or "" when it can (D12).
 // toolConfig is the tier-1 config list (TASK-333): a make found there
 // counts as reachable exactly like one on PATH.
-func unreachable(j job.Job, toolConfig map[string][]string) string {
+func unreachable(j job.Job, toolConfig map[string][]string, stateDir string) string {
 	if _, err := os.Stat(j.Dir); err != nil {
 		return "folder unreachable: " + err.Error()
 	}
@@ -1006,6 +1030,24 @@ func unreachable(j job.Job, toolConfig map[string][]string) string {
 		if !found {
 			return "no Makefile in folder"
 		}
+	}
+	// D5/D7: an add-time capture supplies the job's make and PATH; the
+	// ambient environment is no longer the reachability source.
+	if j.EnvRef != "" {
+		c, err := envcap.Load(stateDir, j.EnvRef)
+		if err != nil {
+			return "environment capture unreachable: " + err.Error()
+		}
+		if c.Make != "" {
+			if _, err := os.Stat(c.Make); err != nil {
+				return "make unreachable: " + err.Error()
+			}
+			return ""
+		}
+		if toolpaths.Lookup("make", toolConfig, c.Env) == "" {
+			return "make not on PATH or in a known location"
+		}
+		return ""
 	}
 	if toolpaths.Lookup("make", toolConfig, nil) == "" {
 		return "make not on PATH or in a known location"

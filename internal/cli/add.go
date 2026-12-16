@@ -29,6 +29,7 @@ import (
 
 	"away/internal/args"
 	"away/internal/dur"
+	"away/internal/envcap"
 	"away/internal/job"
 	"away/internal/makefile"
 	"away/internal/pathutil"
@@ -164,7 +165,8 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	// for a brand-new record Add already stored it verbatim.
 	seedDiffers := j.LastCount != nil &&
 		(stored.LastCount == nil || *stored.LastCount != *j.LastCount)
-	if stored.State != job.StateActive || seedDiffers || stored.StallTicks != 0 {
+	envDiffers := j.EnvRef != "" && stored.EnvRef != j.EnvRef
+	if stored.State != job.StateActive || seedDiffers || stored.StallTicks != 0 || envDiffers {
 		if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
 			for i := range cur {
 				if cur[i].ID != stored.ID {
@@ -188,6 +190,9 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 					cur[i].CapKills = 0
 				}
 				cur[i].StallTicks = 0 // D61: re-adding resets stall ticks
+				if j.EnvRef != "" {
+					cur[i].EnvRef = j.EnvRef // re-add captures the current environment
+				}
 				if j.LastCount != nil {
 					c := *j.LastCount
 					cur[i].LastCount = &c
@@ -370,6 +375,18 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	}
 
 	// --timeout already validated above.
+
+	// D5/D7: capture PATH, the resolved make path and the scrubbed
+	// environment in a shared sidecar under <state>/env; runs replay it.
+	stateDir := ""
+	if st != nil {
+		stateDir = st.Dir
+	}
+	ref, err := envcap.Save(stateDir, envcap.CaptureFrom(nil, makeExe))
+	if err != nil {
+		return fail(fmt.Sprintf("cannot store environment capture: %v", err), ExitRejected)
+	}
+	j.EnvRef = ref
 
 	return j, "", ExitOK
 }

@@ -8,6 +8,7 @@
 //	FAKE_FLOOD     print N filler lines after FAKE_LINES (bounded-capture test)
 //	FAKE_SHOWARGS  print "args <argv...>" to stdout
 //	FAKE_SHOWENV   print "MAKEFLAGS <value>" to stdout
+//	FAKE_SHOWPATH  print "PATH <value>" to stdout
 //	FAKE_SPAWN     start a child copy that sleeps 30s before exiting
 //	FAKE_SLEEP     seconds to sleep before exiting
 //	FAKE_EXIT      process exit code
@@ -34,6 +35,9 @@ func main() {
 	}
 	if os.Getenv("FAKE_SHOWENV") == "1" {
 		fmt.Printf("MAKEFLAGS %s\n", os.Getenv("MAKEFLAGS"))
+	}
+	if os.Getenv("FAKE_SHOWPATH") == "1" {
+		fmt.Printf("PATH %s\n", os.Getenv("PATH"))
 	}
 	// Rule-database probe (`make -pqRr <probe> away_check=<target>`, the
 	// add-time target check): a rule for <target> unless FAKE_EXIT=2.
