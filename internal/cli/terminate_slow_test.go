@@ -154,7 +154,7 @@ func runAwayCmd(t *testing.T, bin string, env []string, dir string, args ...stri
 	return code, out.String(), errb.String()
 }
 
-func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool) {
+func waitForSlow(t *testing.T, timeout time.Duration, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -233,7 +233,7 @@ func slowEntries(stateDir string) []slowEntry {
 
 func slowWaitRunning(t *testing.T, stateDir, id, folder string) {
 	t.Helper()
-	waitFor(t, 30*time.Second, "job "+id+" running with a registry entry", func() bool {
+	waitForSlow(t, 30*time.Second, "job "+id+" running with a registry entry", func() bool {
 		got := slowLoadJobOrNil(stateDir, id)
 		if got.RunningSince == nil {
 			return false
@@ -405,7 +405,7 @@ func TestSlowTerminateFromUnderSupervisorExcludesAncestors(t *testing.T) {
 	id := slowAddJob(t, bin, env, folder)
 	tick := startAway(t, bin, env, folder, "tick-all")
 	outPath := filepath.Join(folder, "anchor-out.txt")
-	waitFor(t, 45*time.Second, "descendant terminate output", func() bool {
+	waitForSlow(t, 45*time.Second, "descendant terminate output", func() bool {
 		data, err := os.ReadFile(outPath)
 		// Wait for both lines: the script writes "signaled: 0" first
 		// and appends "terminate-exit=0" on the next line, so a

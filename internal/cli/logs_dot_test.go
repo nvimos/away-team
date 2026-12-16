@@ -102,9 +102,9 @@ func TestLogsDotSeveralJobs(t *testing.T) {
 		t.Fatalf("logs -l .: code %d out %q err %q, want %q and logs dir on stderr", code, out, errw, want)
 	}
 	wantUsageErr := "away logs: several jobs in this folder; name one to read a log\n" +
-		"usage: away logs <id>          [-N] [-v] [-r]\n" +
-		"       away logs .             [-N] [-v] [-r]\n" +
-		"       away logs -l [<id>|.]        [-v] [-r]\n" +
+		"usage: away logs <id>         [-N]  [-v]  [-r]\n" +
+		"       away logs .            [-N]  [-v]  [-r]\n" +
+		"       away logs -l [<id>|.]        [-v]  [-r]\n" +
 		"       away logs --prune --keep N\n"
 	code, out, errw = logsCall(t, state, "logs", ".", "-1")
 	if code != ExitUsage || out != "" || errw != wantUsageErr {
