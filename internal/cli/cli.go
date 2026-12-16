@@ -31,6 +31,7 @@ import (
 	"away/internal/job"
 	"away/internal/log"
 	"away/internal/makefile"
+	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
 )
@@ -111,6 +112,12 @@ type Config struct {
 	// ToolConfig, when non-nil, supplies the tier-1 tool lists directly
 	// instead of loading <state dir>/config.toml (scenario tests).
 	ToolConfig map[string][]string
+	// Power overrides the power checker used for add-time battery
+	// warnings (tests). Nil uses the production checker.
+	Power job.PowerChecker
+	// Sleep overrides the add-time sleep/lid query (tests). Nil uses
+	// power.Sleep.
+	Sleep func() (power.SleepStatus, error)
 	// toolConfig is the tier-1 tool search lists loaded once per
 	// invocation (TASK-333); nil for direct/library calls.
 	toolConfig map[string][]string

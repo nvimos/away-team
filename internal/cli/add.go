@@ -33,6 +33,7 @@ import (
 	"away/internal/job"
 	"away/internal/makefile"
 	"away/internal/pathutil"
+	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
 	"away/internal/toolpaths"
@@ -376,6 +377,10 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 
 	// --timeout already validated above.
 
+	// Spec 4.3 step 4 / 7.2 (TASK-381): power and sleep warnings never
+	// reject the add. Query failures stay silent here.
+	warnAddPowerAndSleep(cfg, errw)
+
 	// D5/D7: capture PATH, the resolved make path and the scrubbed
 	// environment in a shared sidecar under <state>/env; runs replay it.
 	stateDir := ""
@@ -389,6 +394,30 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	j.EnvRef = ref
 
 	return j, "", ExitOK
+}
+
+// warnAddPowerAndSleep emits the add-time power and sleep warnings
+// (away-spec.md section 4.3 step 4 and 7.2). It never returns an error
+// and never rejects the add.
+func warnAddPowerAndSleep(cfg Config, errw io.Writer) {
+	pc := cfg.Power
+	if pc == nil {
+		pc = newPowerSource()
+	}
+	if ps, err := pc.Status(); err == nil && !ps.OnAC && !ps.Unknown {
+		if ps.Charging {
+			fmt.Fprintf(errw, "warning: power source is battery (charging, %d%%); a run may stop if unplugged and battery drops below %d%%\n", ps.Percent, power.BatteryStopPercent)
+		} else {
+			fmt.Fprintf(errw, "warning: power source is battery (%d%%); new runs need at least %d%% battery and stop below %d%%\n", ps.Percent, power.BatteryStartPercent, power.BatteryStopPercent)
+		}
+	}
+	sleepFn := cfg.Sleep
+	if sleepFn == nil {
+		sleepFn = power.Sleep
+	}
+	if ss, err := sleepFn(); err == nil && ss.SleepEnabled() {
+		fmt.Fprintf(errw, "warning: sleep is enabled (AC standby %ds, DC standby %ds); a running job may pause while asleep\n", ss.ACStandbySeconds, ss.DCStandbySeconds)
+	}
 }
 
 // statusDryRunner is the make runner for the `make -n` status-line check;
