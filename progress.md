@@ -371,11 +371,16 @@ Aligned with `initial-prompt.md` §10; the brief is the decision document.
 
 ## 8. Immediate next actions
 
-**Current (Project Director, 2026-12-15):** milestone `away core stable` (m-5, due
-2026-12-31). Done: TASK-337 (probe runner + live Q3-Q5 run), TASK-338, TASK-342
-(`94d6035`). Open: TASK-335 (test suite). `PR-blow-review` (worktree
-`../nvimos-away-team.ws/blow-review`) is owned by another session (Project Director,
-2026-12-15): do not rebase, merge or edit it. Trial merge with main `383bf00` is clean.
+**Current (2026-12-16 away job):** milestone `away core stable` (m-5, due
+2026-12-31) complete and verified on `76cf6da`: all milestone tasks ticked
+(TASK-335, TASK-337, TASK-338, TASK-342, TASK-343, TASK-345), `go vet ./...`
+clean, `go test ./... -count=1 -timeout 15s -p 2` green, full slow-tag suite
+green, temp folder count 40=40, `make build` produces
+`away v1.0.0-dev-g76cf6da`. Stable tag `v1.0.0` created locally on `76cf6da`
+(not pushed). Only open box: TASK-344 (Q1 2027 history rewrite; awaiting
+Project Director approval, nothing rewritten or pushed). `PR-blow-review`
+(worktree `../nvimos-away-team.ws/blow-review`) is owned by another session:
+do not rebase, merge or edit it.
 The list below is the original 2026-12-12 plan, kept as history.
 
 1. Owner answers §6 (D1, D8, OPEN-8, D11, D2) or says "go with the recommended".
