@@ -126,7 +126,7 @@ meta ?= ../nvimos-meta
 away-sync: SHELL := sh
 away-sync: .SHELLFLAGS := -c
 away-sync: ## add open active-milestone tasks and openspec changes to away-tasks.md
-	@sh tool/away-sync.sh '$(meta)' away-tasks.md
+	@timeout 300 sh tool/away-sync.sh '$(meta)' away-tasks.md
 
 # openspec changes directory scanned by away-refresh (override on the command line)
 proposals ?= $(meta)/openspec/changes

@@ -12,7 +12,7 @@ tasks_abs=$(cd "$(dirname "$tasks")" && pwd)/$(basename "$tasks")
 
 tool() { # tool <bin> <npm-package> args...
   bin=$1; pkg=$2; shift 2
-  if command -v "$bin" >/dev/null 2>&1; then "$bin" "$@"; else npx -y "$pkg" "$@"; fi
+  if command -v "$bin" >/dev/null 2>&1; then "$bin" "$@" </dev/null; else npx -y "$pkg" "$@" </dev/null; fi
 }
 
 # box_has <regex>: true when a checkbox item (its lines up to the next
@@ -66,15 +66,31 @@ task_active() { # task_active <TASK-id>
 }
 
 change_in_active_task() { # change_in_active_task <openspec-change-name>
-  for f in "$meta"/backlog/tasks/*.md; do
-    [ -f "$f" ] || continue
-    grep -q '^status: Done' "$f" && continue
-    grep -q '^  - project:away' "$f" || continue
-    is_active_milestone "$(milestone_of "$f")" || continue
-    grep -q -F "openspec/changes/$1" "$f" && return 0
-  done
-  return 1
+  printf '%s\n' "$active_refs" | awk -v n="$1" 'index($0, n) == 1 { f = 1; exit } END { exit f ? 0 : 1 }'
 }
+
+# One pass over all backlog tasks: every "openspec/changes/<ref>" token of a
+# non-Done project:away task whose milestone is active.
+active_refs=$(awk -v act="$active_ids" '
+  BEGIN { n = split(act, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") on[a[i]] = 1 }
+  function flush() {
+    if (file != "" && !done && away && ms != "" && (ms in on)) printf "%s", refs
+  }
+  FNR == 1 { flush(); file = FILENAME; done = 0; away = 0; ms = ""; refs = "" }
+  /^status: Done/ { done = 1 }
+  /^  - project:away/ { away = 1 }
+  /^milestone_id:/ && ms == "" {
+    v = $0; sub(/^milestone_id: */, "", v); gsub(/["\r]/, "", v); ms = v
+  }
+  {
+    s = $0
+    while ((i = index(s, "openspec/changes/")) > 0) {
+      s = substr(s, i + 17)
+      match(s, /^[A-Za-z0-9._-]*/)
+      refs = refs substr(s, 1, RLENGTH) "\n"
+    }
+  }
+  END { flush() }' "$meta"/backlog/tasks/*.md)
 
 heading_done=
 add() { # add <line> <done-when> <label>
