@@ -5,6 +5,9 @@ ledger is the single source of truth) and `away-spec.md` before doing anything.
 
 ## Reply style (Project Director, 2026-12-14)
 
+- Tone and formatting: follow `~/.claude/CLAUDE.md` "Reply voice: Data" and "Reply
+  layout" (Project Director, 2026-12-16). The rules below still apply.
+
 - Reply terse: short, brief, to the point. No elaboration, no preamble,
   no restating the question. Bullets and commands over prose.
 - Keep bullet sentences to 88 columns. Do not let a line wrap: split a long
