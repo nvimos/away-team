@@ -420,6 +420,12 @@ deletes or rewrites other boxes.
       after the stable tag/version, drop historical `away.exe`/binaries from history;
       `*.exe` is already gitignored (2026-12-15). Coordinate clones/worktrees; no
       force-push without Project Director approval.
+  > QUESTION FOR PROJECT DIRECTOR (2026-12-16): no stable tag exists yet
+  > (only `pre-join-*` tags), so the milestone goal "verify, tag a stable
+  > version" is not met and this task's prerequisite is not met. Should I
+  > create the stable tag (e.g. `v1.0.0`) now, and do you approve the Q1
+  > 2027 history rewrite and a later force-push? Nothing was rewritten
+  > and nothing was pushed.
 
 ## Synced by away-sync
 
