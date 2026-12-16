@@ -291,6 +291,41 @@ adds the real key/click reference steps to Q3/Q4.
 
 ---
 
+### Q3-Q5 away-job re-run (2026-12-16)
+
+Run by an away job on the interactive desktop with AutoHotkey v2 installed.
+Command: `make research-probe` (without `real=1`, so the hardware reference
+steps were skipped and reported as `skipped real-input reference`). Exit 0.
+
+```
+Calibration: sent [abcdef123], box got [abcdef123]
+  a=0x41 b=0x42 c=0x43 d=0x47 e=0x4b f=0x45 1=0x31 2=0x32 3=0x33
+Q3 input box text: [abdef]
+  SendInput (a)   vk=0x41  injected=true  flags=0x10
+  SendEvent (b)   vk=0x42  injected=true  flags=0x10
+  SendPlay (c)    vk=0x43  (none, expected: SendPlay is blocked on Windows)
+  Send (d)        vk=0x47  injected=true  flags=0x10
+  SendRaw (e)     vk=0x4b  injected=true  flags=0x10
+  SendText (f)    vk=0xe7  injected=true  flags=0x10
+Q4 results (mouse button-down lines):
+  captured 3 button-down events
+    WM_LBUTTONDOWN injected=true  flags=0x1
+    WM_RBUTTONDOWN injected=true  flags=0x1
+    WM_LBUTTONDOWN injected=true  flags=0x1
+Q5 comparison:
+  expected      : 0x41,0x42,0x43,0x31,0x32,0x33,0xd
+  hook saw      : 0x41,0x42,0x43,0x31,0x32,0x33,0xd
+  box baseline  : 0x41,0x42,0x43,0x31,0x32,0x33,0xd
+  box installed : 0x41,0x42,0x43,0x31,0x32,0x33,0xd
+  RESULT: PASS
+```
+
+Result: PASS (partial, same as the Project Director run). Skipped: real hardware
+key/click reference lines (no physical input available to the away job);
+lower-IL injection (no lower-integrity injector run). Temp folder and probe
+exes removed; no probe processes or windows left open; temp-folder count
+unchanged (272).
+
 ## Q6 live check: v1.1 production hook source (TASK-338, 2026-12-15)
 
 Run by an away job on the interactive desktop with AutoHotkey v2 installed.

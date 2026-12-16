@@ -98,6 +98,11 @@ deletes or rewrites other boxes.
   > decode_test.go) + CHECKLISTS Q3-Q6. go build/vet/test green. Live checks
   > (Q3-Q6) are run by an away job or the Project Director (Project Director,
   > 2026-12-15); the box stays open until results are recorded.
+  Done 2026-12-16: Q3-Q5 stamped DONE (Project Director run 2026-12-15, real=1)
+  and re-run by away job via `make research-probe` on 2026-12-16 (exit 0,
+  PASS; hardware reference skipped, partial results in CHECKLISTS.md);
+  Q6 partial live check recorded (hook source, injected key ignored, hardware
+  key skipped, grace pinned by unit tests).
 
 ## From approved proposals (synced 2026-12-13, per the CLAUDE.md rule)
 
