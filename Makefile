@@ -68,7 +68,7 @@ install: build
 	echo ">> installed $(BINARY)"
 
 test:
-	@go test ./... -timeout 15s
+	@go test ./... -timeout 15s -p 2
 
 # Extended suite: slow-tagged real-process/edge tests (opt-in).
 .PHONY: test-slow
