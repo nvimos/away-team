@@ -613,6 +613,11 @@ deletes or rewrites other boxes.
   lines (TASK-373); `timeout 1 sleep 5` exits 124; `sh -n` and `git diff
   --check` clean.
 
-- [ ] away: task in \nvimos-away-team\<username>\, not hidden (ac: 0/5). TASK-374 (backlog: In Progress).
+- [x] away: task in \nvimos-away-team\<username>\, not hidden (ac: 5/5). TASK-374 (backlog: Done).
   Done when: backlog TASK-374 is Done, tested and committed.
+  Done (964b2cd): task path `\nvimos-away-team\<username>\`, leaf `away-tick`, no
+  `-Hidden`; enable registers new path then deletes legacy root `\away-tick-<user>`
+  and `\away-tick`; status/disable/info/drift/TaskNames read new path first then
+  legacy; spec §2/§8/§9/§13 updated; generated-script tests + PowerShell parse
+  slow test green; full fast suite green.
 
