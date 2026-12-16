@@ -30,9 +30,29 @@ import (
 	"strings"
 	"time"
 
+	"away/internal/power"
 	"away/internal/terminate"
 	"away/internal/toolpaths"
 )
+
+// awakener holds the stay-awake state for one run (away-spec.md section 7.4,
+// D6). Production holds ES_CONTINUOUS|ES_SYSTEM_REQUIRED through
+// internal/power on the run's locked OS thread; tests inject a recorder via
+// Options.stayAwake so the default suite never makes a real power call.
+type awakener interface {
+	Hold() error
+	Release() error
+}
+
+type powerAwakener struct{}
+
+func (powerAwakener) Hold() error    { return power.HoldStayAwake() }
+func (powerAwakener) Release() error { return power.ReleaseStayAwake() }
+
+// defaultAwakener is the production stay-awake seam (TASK-377). The runner
+// tests replace it in TestMain with a no-op so no default test touches the
+// real power state.
+var defaultAwakener awakener = powerAwakener{}
 
 // KilledBy values, matching the job record's killed_by vocabulary
 // (away-spec.md §5). The runner only ever produces "cap" and "cancel";
@@ -87,6 +107,10 @@ type Options struct {
 	// through the sink) so output produced before the abort reaches
 	// the log. It must be safe for concurrent use with Sink writes.
 	PreKillFlush func()
+
+	// stayAwake overrides the stay-awake seam for tests (TASK-377); nil
+	// uses defaultAwakener.
+	stayAwake awakener
 }
 
 // RunResult reports the outcome of one run.
@@ -164,6 +188,24 @@ type killOutcome struct {
 
 // Run executes make in the job directory and returns the parsed outcome.
 func Run(ctx context.Context, opts Options) (RunResult, error) {
+	// Stay-awake (TASK-377, away-spec.md section 7.4, D6): hold
+	// ES_CONTINUOUS|ES_SYSTEM_REQUIRED for the whole run. SetThreadExecutionState
+	// is per-thread, so the goroutine is pinned to one OS thread and the
+	// deferred release runs before UnlockOSThread. Deferred release covers
+	// every exit path: normal completion, cap/cancel/abort kills, and a
+	// failed start.
+	aw := opts.stayAwake
+	if aw == nil {
+		aw = defaultAwakener
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if aw != nil {
+		if err := aw.Hold(); err == nil {
+			defer func() { _ = aw.Release() }()
+		}
+	}
+
 	bin := opts.MakeBin
 	if bin == "" {
 		// Default make: resolved against the environment the child

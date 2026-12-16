@@ -137,7 +137,15 @@ func pruneFakemakeCache(root string, keep int) {
 	}
 }
 
+// noopAwakener keeps the default test suite off the real power API
+// (TASK-377 AC #3); the stay-awake tests inject their own recorder.
+type noopAwakener struct{}
+
+func (noopAwakener) Hold() error    { return nil }
+func (noopAwakener) Release() error { return nil }
+
 func TestMain(m *testing.M) {
+	defaultAwakener = noopAwakener{}
 	code := m.Run()
 	os.Exit(code)
 }
