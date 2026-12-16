@@ -1,10 +1,12 @@
 // Package sched manages the Windows scheduled task that runs
 // `away tick-all` (away-spec.md section 8, decision D29):
 //
-//   - Task name `away-tick-<username>` (spec section 8, F6): one
-//     canonical per-user name, so enable never forks a second task
-//     beside a same-user plain `away-tick`. Disable/status still
-//     resolve a legacy plain task when the canonical one is absent.
+//   - Task `\nvimos-away-team\<username>\away-tick` (spec section 8,
+//     TASK-374): one visible per-user task in its own folder, not
+//     hidden. Disable/status still resolve a legacy root
+//     `\away-tick-<username>` or plain `\away-tick` when the new task
+//     is absent, and enable deletes those legacy tasks after
+//     registering the new one.
 //   - Task creation and updates go exclusively through the PowerShell
 //     ScheduledTasks cmdlets (`Register-ScheduledTask`, `Get-ScheduledTask`,
 //     `Enable-ScheduledTask`, `Disable-ScheduledTask`). No XML file is ever
@@ -22,7 +24,8 @@
 //     `New-ScheduledTaskSettingsSet` (verified PS 5.1 parameter names,
 //     D34): -AllowStartIfOnBatteries, -DontStopIfGoingOnBatteries,
 //     ExecutionTimeLimit PT0S, StartWhenAvailable, -MultipleInstances
-//     IgnoreNew, Hidden. (The XML/CIM names DisallowStartIfOnBatteries,
+//     IgnoreNew. No -Hidden: the task stays visible in Task Scheduler.
+//     (The XML/CIM names DisallowStartIfOnBatteries,
 //     StopIfGoingOnBatteries, MultipleInstancesPolicy are NOT cmdlet
 //     parameters.) WakeToRun is set explicitly at creation; on
 //     re-register Enable reads the existing task's WakeToRun and
@@ -51,10 +54,13 @@ import (
 // DefaultTimeout bounds each PowerShell invocation.
 const DefaultTimeout = 30 * time.Second
 
-// DefaultName is the task-name prefix; the canonical task name is
-// DefaultName + "-" + username (spec section 8). The plain prefix
-// alone is the legacy (pre-F6) name, resolved only as a fallback.
+// DefaultName is the task leaf name (spec section 8). The canonical
+// task lives in TaskPath() under this name; the root task names
+// `away-tick-<username>` (F6) and `away-tick` are legacy fallbacks.
 const DefaultName = "away-tick"
+
+// TaskFolder is the Task Scheduler root folder holding the away task.
+const TaskFolder = "nvimos-away-team"
 
 // RepeatInterval is the periodic repeat of the second trigger.
 const RepeatInterval = 15 * time.Minute
@@ -62,9 +68,9 @@ const RepeatInterval = 15 * time.Minute
 // ErrNotWindows is returned by the stub scheduler on non-Windows builds (D30).
 var ErrNotWindows = errors.New("sched: task scheduler integration is Windows-only")
 
-// errNotRegistered means no away-tick-<username> (or legacy plain)
-// task exists yet; Status reports Exists=false instead of failing.
-var errNotRegistered = errors.New("sched: task away-tick-<username> is not registered (run away enable)")
+// errNotRegistered means no canonical or legacy away-tick task exists
+// yet; Status reports Exists=false instead of failing.
+var errNotRegistered = errors.New("sched: task \\nvimos-away-team\\<username>\\away-tick is not registered (run away enable)")
 
 // PowerShell runs one PowerShell script and returns its stdout. The real
 // implementation shells out to powershell.exe with an explicit timeout;
@@ -75,7 +81,7 @@ type PowerShell interface {
 
 // Task implements job.Scheduler for one task name and executable path.
 type Task struct {
-	Name           string        // empty: canonical away-tick-<username>; explicit value overrides (tests)
+	Name           string        // empty: canonical away-tick; explicit value overrides (tests)
 	ExePath        string        // the binary tick-all launches; empty: os.Executable()
 	PS             PowerShell    // nil: the real PowerShell runner
 	Timeout        time.Duration // nil-range: DefaultTimeout
@@ -91,7 +97,6 @@ type Task struct {
 	hasLastResult   bool
 }
 
-// taskName is the canonical spec section 8 name (F6).
 // repeatMinutes returns the task's repeat interval in minutes, defaulting
 // to RepeatInterval when unset.
 func (t *Task) repeatMinutes() int {
@@ -102,12 +107,28 @@ func (t *Task) repeatMinutes() int {
 	return m
 }
 
+// TaskPath is the Task Scheduler folder for the current user's away task.
+func TaskPath() string { return taskPathFor(userName()) }
+
+func taskPathFor(user string) string {
+	return `\` + TaskFolder + `\` + user + `\`
+}
+
+// legacyTaskNames are the pre-TASK-374 root task names: the F6 per-user
+// name and the older plain name. Migration removes them after registering.
+func legacyTaskNames(user string) []string {
+	return []string{DefaultName + "-" + user, DefaultName}
+}
+
+// taskName is the leaf task name (DefaultName); explicit Name overrides (tests).
 func (t *Task) taskName() string {
 	if t.Name != "" {
 		return t.Name
 	}
-	return DefaultName + "-" + userName()
+	return DefaultName
 }
+
+func (t *Task) taskPath() string { return TaskPath() }
 
 // compile-time check against the frozen seam.
 var _ job.Scheduler = (*Task)(nil)
@@ -159,12 +180,10 @@ func quotePS(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// Enable registers (or re-registers with -Force) the away task under
-// the canonical spec section 8 name `away-tick-<username>` (F6). The
-// old D2 probe-and-fallback forked a second enabled task whenever a
-// same-user plain `away-tick` already existed; the canonical name
-// removes that whole class. (A pre-F6 plain task is left untouched:
-// it may belong to another Windows account sharing this binary.)
+// Enable registers (or re-registers with -Force) the away task at
+// `\nvimos-away-team\<username>\away-tick` (spec section 8, TASK-374),
+// then deletes legacy root tasks (`\away-tick-<username>` and
+// `\away-tick`) so a re-register migrates cleanly. No -Hidden.
 func (t *Task) Enable() error {
 	exe, err := t.exe()
 	if err != nil {
@@ -174,12 +193,14 @@ func (t *Task) Enable() error {
 		return fmt.Errorf("%w: %s; run the installed away (make install)", ErrTempExe, filepath.ToSlash(exe))
 	}
 	ctx := context.Background()
-	name := t.taskName()
+	name, path := t.taskName(), t.taskPath()
+	legacy := legacyTaskNames(userName())
 	// WakeToRun (F5/spec section 8): set at creation; on re-register,
 	// read the existing task's value and carry the user's tweak over
-	// instead of clobbering it with a fresh settings object.
+	// instead of clobbering it with a fresh settings object. A new-path
+	// task wins; a legacy task is read as the migration fallback.
 	wake := true // creation default (spec section 8 protective settings)
-	wakeOut, err := t.run(ctx, buildWakeReadScript(name))
+	wakeOut, err := t.run(ctx, buildWakeReadScript(name, path, legacy...))
 	if err != nil {
 		return fmt.Errorf("sched: read existing task settings: %w", err)
 	}
@@ -195,7 +216,7 @@ func (t *Task) Enable() error {
 			wake = false
 		}
 	}
-	script := buildRegisterScript(name, exe, wake, t.repeatMinutes())
+	script := buildRegisterScript(name, path, exe, wake, t.repeatMinutes(), legacy...)
 	if _, err := t.run(ctx, script); err != nil {
 		return fmt.Errorf("sched: register task %s: %w", name, err)
 	}
@@ -239,28 +260,35 @@ func (t *Task) ActionExe() string { return t.actionExe }
 func (t *Task) LastTaskResult() (int, bool) { return t.lastResult, t.hasLastResult }
 
 // buildWakeReadScript reads the existing task's WakeToRun (empty output
-// when the task does not exist yet). PS 5.1 exits 1 on a missing task
-// even with -ErrorAction SilentlyContinue, so the lookup is wrapped in
-// try/catch with -ErrorAction Stop: the catch is the "no task" case.
-func buildWakeReadScript(name string) string {
-	return `
+// when no task exists yet). The new path is checked first, then each
+// legacy root name. PS 5.1 exits 1 on a missing task even with
+// -ErrorAction SilentlyContinue, so each lookup is wrapped in try/catch
+// with -ErrorAction Stop: the catch is the "no task" case.
+func buildWakeReadScript(name, path string, legacy ...string) string {
+	var b strings.Builder
+	b.WriteString(`
 $ErrorActionPreference = 'Stop'
 $existing = $null
-try { $existing = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction Stop } catch {}
-if ($existing) { Write-Output $existing.Settings.WakeToRun }
+try { $existing = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -TaskPath ` + quotePS(path) + ` -ErrorAction Stop } catch {}
+`)
+	for _, lname := range legacy {
+		b.WriteString(`if (-not $existing) { try { $existing = Get-ScheduledTask -TaskName ` + quotePS(lname) + ` -TaskPath '\' -ErrorAction Stop } catch {} }` + "\n")
+	}
+	b.WriteString(`if ($existing) { Write-Output $existing.Settings.WakeToRun }
 exit 0
-`
+`)
+	return b.String()
 }
 
 // Disable disables the task (reversible; never deletes).
 func (t *Task) Disable() error {
-	name, err := t.resolveName(context.Background())
+	ref, err := t.resolveName(context.Background())
 	if err != nil {
 		return err
 	}
 	if _, err := t.run(context.Background(),
-		"$ErrorActionPreference='Stop'; Disable-ScheduledTask -TaskName "+quotePS(name)); err != nil {
-		return fmt.Errorf("sched: disable task %s: %w", name, err)
+		"$ErrorActionPreference='Stop'; Disable-ScheduledTask -TaskName "+quotePS(ref.Name)+" -TaskPath "+quotePS(ref.Path)); err != nil {
+		return fmt.Errorf("sched: disable task %s: %w", ref.Name, err)
 	}
 	return nil
 }
@@ -272,7 +300,7 @@ func (t *Task) Status() (job.TaskStatus, error) {
 	t.actionExe = ""
 	t.lastResult = 0
 	t.hasLastResult = false
-	name, err := t.resolveName(context.Background())
+	ref, err := t.resolveName(context.Background())
 	if err != nil {
 		if errors.Is(err, errNotRegistered) {
 			return job.TaskStatus{}, nil
@@ -286,7 +314,7 @@ func (t *Task) Status() (job.TaskStatus, error) {
 	// drift checks (TASK-367).
 	script := `
 $ErrorActionPreference = 'Stop'
-$task = Get-ScheduledTask -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
+$task = Get-ScheduledTask -TaskName ` + quotePS(ref.Name) + ` -TaskPath ` + quotePS(ref.Path) + ` -ErrorAction SilentlyContinue
 if (-not $task) { Write-Output 'EXISTS=no'; exit 0 }
 Write-Output 'EXISTS=yes'
 Write-Output "STATE=$($task.State)"
@@ -298,7 +326,7 @@ foreach ($tr in @($task.Triggers)) { if ($tr.Repetition -and $tr.Repetition.Inte
 Write-Output "INTERVAL=$iv"
 Write-Output "WAKE=$($task.Settings.WakeToRun)"
 Write-Output "IGNORENEW=$($task.Settings.MultipleInstances)"
-$info = Get-ScheduledTaskInfo -TaskName ` + quotePS(name) + ` -ErrorAction SilentlyContinue
+$info = Get-ScheduledTaskInfo -TaskName ` + quotePS(ref.Name) + ` -TaskPath ` + quotePS(ref.Path) + ` -ErrorAction SilentlyContinue
 if ($info) {
   Write-Output "LAST=$($info.LastRunTime.ToString('o'))"
   Write-Output "NEXT=$($info.NextRunTime.ToString('o'))"
@@ -307,7 +335,7 @@ if ($info) {
 `
 	out, err := t.run(context.Background(), script)
 	if err != nil {
-		return job.TaskStatus{}, fmt.Errorf("sched: query task %s: %w", name, err)
+		return job.TaskStatus{}, fmt.Errorf("sched: query task %s: %w", ref.Path+ref.Name, err)
 	}
 	var exe, args string
 	for _, line := range strings.Split(out, "\n") {
@@ -380,35 +408,79 @@ func parsePSInterval(s string) time.Duration {
 	return total
 }
 
-// resolveName finds the registered task for disable/status,
-// canonical-first (F6): `away-tick-<username>` wins when both it and
-// a legacy plain `away-tick` exist, so disable/status never act on
-// the stale plain task while the canonical one keeps running. The
-// plain name is only a fallback for pre-F6 tasks. Task-name compares
-// are case-insensitive (Windows task names are).
-func (t *Task) resolveName(ctx context.Context) (string, error) {
-	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
-		" -ErrorAction SilentlyContinue | ForEach-Object { $_.TaskName }")
-	if err != nil {
-		return "", fmt.Errorf("sched: probe existing tasks: %w", err)
+// taskRef identifies a registered task by its Task Scheduler folder path
+// and leaf name.
+type taskRef struct {
+	Name string
+	Path string
+}
+
+func normalizeTaskPath(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.ReplaceAll(p, "/", `\`)
+	if p == "" {
+		return `\`
 	}
-	var legacy string
+	if !strings.HasPrefix(p, `\`) {
+		p = `\` + p
+	}
+	if !strings.HasSuffix(p, `\`) {
+		p += `\`
+	}
+	return p
+}
+
+// parseTaskRefs reads the `TaskPath|TaskName` lines the task probe emits.
+// A bare task name (no pipe) is treated as a legacy root task.
+func parseTaskRefs(out string) []taskRef {
+	var refs []taskRef
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if strings.EqualFold(line, t.taskName()) {
-			return line, nil
-		}
-		if strings.EqualFold(line, DefaultName) {
-			legacy = line
+		if p, n, ok := strings.Cut(line, "|"); ok {
+			refs = append(refs, taskRef{Name: strings.TrimSpace(n), Path: normalizeTaskPath(p)})
+		} else {
+			refs = append(refs, taskRef{Name: line, Path: `\`})
 		}
 	}
-	if legacy != "" {
-		return legacy, nil
+	return refs
+}
+
+// resolveName finds the registered task for disable/status: the canonical
+// `\nvimos-away-team\<username>\away-tick` first, then a legacy root
+// `away-tick-<username>`, then a legacy plain root `away-tick`. Task-name
+// and path compares are case-insensitive (Windows task names are).
+func (t *Task) resolveName(ctx context.Context) (taskRef, error) {
+	out, err := t.run(ctx, "$ErrorActionPreference='Stop'; Get-ScheduledTask -TaskName "+quotePS("away-tick*")+
+		" -ErrorAction SilentlyContinue | ForEach-Object { Write-Output ($_.TaskPath + '|' + $_.TaskName) }")
+	if err != nil {
+		return taskRef{}, fmt.Errorf("sched: probe existing tasks: %w", err)
 	}
-	return "", errNotRegistered
+	refs := parseTaskRefs(out)
+	wantName, wantPath := t.taskName(), t.taskPath()
+	legacyUser := DefaultName + "-" + userName()
+	var legacyUserName, fallback *taskRef
+	for i := range refs {
+		r := &refs[i]
+		if strings.EqualFold(r.Name, wantName) && strings.EqualFold(r.Path, wantPath) {
+			return *r, nil
+		}
+		if strings.EqualFold(r.Name, legacyUser) && legacyUserName == nil {
+			legacyUserName = r
+		}
+		if (strings.EqualFold(r.Name, wantName) || strings.EqualFold(r.Name, DefaultName)) && fallback == nil {
+			fallback = r
+		}
+	}
+	if legacyUserName != nil {
+		return *legacyUserName, nil
+	}
+	if fallback != nil {
+		return *fallback, nil
+	}
+	return taskRef{}, errNotRegistered
 }
 
 // legacyLauncherName is the TASK-341 hidden launcher binary a still-
@@ -429,7 +501,7 @@ const legacyLauncherName = "away-tick-hidden.exe"
 // the parent-console attach in internal/cli. No script file or second
 // launcher binary is involved (the TASK-339 VBScript wrapper and the
 // TASK-341 GUI launcher are both gone).
-func buildRegisterScript(name, exe string, wake bool, minutes int) string {
+func buildRegisterScript(name, path, exe string, wake bool, minutes int, legacy ...string) string {
 	if minutes <= 0 {
 		minutes = int(RepeatInterval / time.Minute)
 	}
@@ -437,16 +509,25 @@ func buildRegisterScript(name, exe string, wake bool, minutes int) string {
 	if wake {
 		wakeArg = "-WakeToRun"
 	}
-	return `
+	script := `
 $ErrorActionPreference = 'Stop'
 $name = ` + quotePS(name) + `
+$path = ` + quotePS(path) + `
 $exe = ` + quotePS(exe) + `
 $t1 = New-ScheduledTaskTrigger -AtLogOn
 $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes ` + fmt.Sprintf("%d", minutes) + `)
-$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew -Hidden
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable ` + wakeArg + ` -MultipleInstances IgnoreNew
 $a = New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'
-Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
+Register-ScheduledTask -TaskName $name -TaskPath $path -Trigger $t1,$t2 -Settings $s -Action $a -Force | Out-Null
 `
+	// Migration (TASK-374): after the new-path task is registered, delete
+	// legacy root tasks. -TaskPath '\' keeps the plain legacy delete from
+	// touching the new folder task, which shares its leaf name. Missing
+	// legacy tasks are ignored so a fresh install succeeds.
+	for _, lname := range legacy {
+		script += "Unregister-ScheduledTask -TaskName " + quotePS(lname) + ` -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue` + "\n"
+	}
+	return script
 }
 
 // baseName is the last path element for either separator (status parses
@@ -592,8 +673,11 @@ func (t *Task) ElevateEnable() error {
 	return nil
 }
 
-// TaskNames lists the scheduled task names to look for, canonical
-// `away-tick-<username>` first, then the legacy plain `away-tick`.
+// TaskNames lists the scheduled task full names to look for: the
+// canonical `\nvimos-away-team\<username>\away-tick` first, then the
+// legacy root `away-tick-<username>` and plain `away-tick`.
 func TaskNames() []string {
-	return []string{DefaultName + "-" + userName(), DefaultName}
+	user := userName()
+	names := []string{taskPathFor(user) + DefaultName}
+	return append(names, legacyTaskNames(user)...)
 }

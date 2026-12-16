@@ -20,7 +20,7 @@ func TestStatusReadsDirectAction(t *testing.T) {
 		"ARGS=tick-all",
 		"WAKE=True",
 	}, "\r\n") + "\r\n"
-	f := &fakePS{outs: []string{"away-tick-alice\n", status}}
+	f := &fakePS{outs: []string{"\\nvimos-away-team\\alice\\|away-tick\n", status}}
 	task := newTestTask(f)
 	ts, err := task.Status()
 	if err != nil || !ts.Exists || !ts.Enabled {
@@ -43,7 +43,7 @@ func TestStatusUnwrapsLegacyLauncherAction(t *testing.T) {
 		`ARGS="C:\installed\away.exe" tick-all`,
 		"WAKE=True",
 	}, "\r\n") + "\r\n"
-	f := &fakePS{outs: []string{"away-tick-alice\n", status}}
+	f := &fakePS{outs: []string{"\\nvimos-away-team\\alice\\|away-tick\n", status}}
 	task := newTestTask(f)
 	ts, err := task.Status()
 	if err != nil || !ts.Exists || !ts.Enabled {

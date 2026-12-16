@@ -22,7 +22,10 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("powershell not on PATH")
 	}
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
+	reg := buildRegisterScript("away-tick", `\nvimos-away-team\alice\`, `C:\tools\away.exe`, true, 15, "away-tick-alice", "away-tick")
+	if strings.Contains(reg, "-Hidden") {
+		t.Errorf("register script must not use -Hidden (TASK-374):\n%s", reg)
+	}
 	dir := t.TempDir()
 	scriptPath := filepath.Join(dir, "register.ps1")
 	if err := os.WriteFile(scriptPath, []byte(reg), 0o644); err != nil {
@@ -49,7 +52,7 @@ func TestGeneratedScriptsParseWithVerifiedNames(t *testing.T) {
 	for _, line := range strings.Split(string(out), "\n") {
 		params[strings.TrimSpace(line)] = true
 	}
-	for _, want := range []string{"AllowStartIfOnBatteries", "DontStopIfGoingOnBatteries", "MultipleInstances", "StartWhenAvailable", "ExecutionTimeLimit", "Hidden", "WakeToRun"} {
+	for _, want := range []string{"AllowStartIfOnBatteries", "DontStopIfGoingOnBatteries", "MultipleInstances", "StartWhenAvailable", "ExecutionTimeLimit", "WakeToRun"} {
 		if !params[want] {
 			t.Errorf("verified parameter %q not present on this PowerShell (have %v)", want, params)
 		}

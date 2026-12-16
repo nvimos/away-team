@@ -56,17 +56,28 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 		"-StartWhenAvailable",
 		"-WakeToRun",
 		"-MultipleInstances IgnoreNew",
-		"-Hidden",
+		// TASK-374: visible task in its own folder, no -Hidden.
+		"$name = 'away-tick'",
+		"$path = '\\nvimos-away-team\\alice\\'",
+		"Register-ScheduledTask -TaskName $name -TaskPath $path -Trigger $t1,$t2 -Settings $s -Action $a -Force",
+		// Migration removes legacy root tasks after registering.
+		"Unregister-ScheduledTask -TaskName 'away-tick-alice' -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue",
+		"Unregister-ScheduledTask -TaskName 'away-tick' -TaskPath '\\' -Confirm:$false -ErrorAction SilentlyContinue",
 		// Direct action (TASK-342): the task runs the registered
 		// away binary with argument tick-all. No launcher binary or
 		// script file is involved.
 		"$exe = 'C:\\tools\\away.exe'",
 		"New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'",
-		"Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("register script lacks %q:\n%s", want, reg)
 		}
+	}
+	if strings.Contains(reg, "-Hidden") {
+		t.Errorf("register script must not hide the task (-Hidden):\n%s", reg)
+	}
+	if regIdx, unregIdx := strings.Index(reg, "Register-ScheduledTask"), strings.Index(reg, "Unregister-ScheduledTask"); unregIdx >= 0 && regIdx > unregIdx {
+		t.Errorf("legacy delete runs before the new task is registered:\n%s", reg)
 	}
 	// The launcher (TASK-341) is gone: no launcher variable or binary
 	// name in the register script, and no scripting host (TASK-339).
@@ -92,9 +103,9 @@ func TestEnableScriptUsesCmdletsOnly(t *testing.T) {
 	}
 }
 
-// TestEnableUsesCanonicalUsernameName pins F6: Enable always uses
-// the spec section 8 name `away-tick-<username>` — no D2 probe, no
-// plain-name fork, no duplicate task beside a same-user plain task.
+// TestEnableUsesCanonicalUsernameName pins TASK-374: Enable registers
+// `\nvimos-away-team\<username>\away-tick` and reads the existing task
+// at that path first, with legacy root names only as fallbacks.
 func TestEnableUsesCanonicalUsernameName(t *testing.T) {
 	f := &fakePS{outs: []string{""}}
 	task := newEnableTask(t, f)
@@ -106,14 +117,22 @@ func TestEnableUsesCanonicalUsernameName(t *testing.T) {
 		t.Fatalf("%d scripts, want 2 (wake-read + register), no name probe: %v", len(f.scripts), f.scripts)
 	}
 	wakeRead, reg := f.scripts[0], f.scripts[1]
-	if !strings.Contains(wakeRead, "'away-tick-alice'") || !strings.Contains(wakeRead, "Settings.WakeToRun") {
-		t.Errorf("wake-read script should target the canonical task:\n%s", wakeRead)
+	for _, want := range []string{
+		"'away-tick'", "'\\nvimos-away-team\\alice\\'", "Settings.WakeToRun",
+	} {
+		if !strings.Contains(wakeRead, want) {
+			t.Errorf("wake-read script lacks %q:\n%s", want, wakeRead)
+		}
 	}
-	if !strings.Contains(reg, "'away-tick-alice'") {
-		t.Errorf("register script should use away-tick-alice:\n%s", reg)
+	// The new path lookup comes before the legacy fallback lookups.
+	if newIdx, oldIdx := strings.Index(wakeRead, "-TaskPath '\\nvimos-away-team\\alice\\'"), strings.Index(wakeRead, "'away-tick-alice'"); oldIdx >= 0 && newIdx > oldIdx {
+		t.Errorf("wake-read should read the new path before legacy names:\n%s", wakeRead)
 	}
-	if strings.Contains(reg, "-TaskName 'away-tick'") || strings.Contains(reg, "$name = 'away-tick'\n") {
-		t.Errorf("register script must not use the plain legacy name:\n%s", reg)
+	if !strings.Contains(reg, "$name = 'away-tick'") || !strings.Contains(reg, "$path = '\\nvimos-away-team\\alice\\'") {
+		t.Errorf("register script should use the new path and leaf name:\n%s", reg)
+	}
+	if strings.Contains(reg, "$name = 'away-tick-alice'") {
+		t.Errorf("register script uses the legacy name as the new task name:\n%s", reg)
 	}
 }
 
@@ -157,14 +176,14 @@ func TestEnablePreservesUserWakeToRun(t *testing.T) {
 
 func TestDisableScript(t *testing.T) {
 	t.Setenv("USERNAME", "alice")
-	f := &fakePS{outs: []string{"away-tick-alice\n"}}
+	f := &fakePS{outs: []string{"\\nvimos-away-team\\alice\\|away-tick\n"}}
 	task := newTestTask(f)
 	if err := task.Disable(); err != nil {
 		t.Fatal(err)
 	}
 	// First script probes the name; second disables (never deletes).
 	dis := f.scripts[1]
-	if !strings.Contains(dis, "Disable-ScheduledTask -TaskName 'away-tick-alice'") {
+	if !strings.Contains(dis, "Disable-ScheduledTask -TaskName 'away-tick' -TaskPath '\\nvimos-away-team\\alice\\'") {
 		t.Errorf("disable script:\n%s", dis)
 	}
 	if strings.Contains(dis, "Unregister-ScheduledTask") {
@@ -172,18 +191,32 @@ func TestDisableScript(t *testing.T) {
 	}
 }
 
-// TestDisablePrefersCanonicalOverLegacyPlain pins F6 resolution
-// order: with both tasks present, disable acts on the canonical
-// `away-tick-<username>`, never the stale plain one.
+// TestDisablePrefersCanonicalOverLegacyPlain pins TASK-374 resolution
+// order: with both the new-path task and legacy root tasks present,
+// disable acts on the new path, never the stale ones.
 func TestDisablePrefersCanonicalOverLegacyPlain(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
+	f := &fakePS{outs: []string{"away-tick\naway-tick-alice\n\\nvimos-away-team\\alice\\|away-tick\n"}}
+	task := newTestTask(f)
+	if err := task.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick' -TaskPath '\\nvimos-away-team\\alice\\'") {
+		t.Errorf("disable must prefer the new path:\n%s", f.scripts[1])
+	}
+}
+
+// TestDisablePrefersLegacyUserOverLegacyPlain: with only legacy root
+// tasks present, the F6 per-user name wins over the plain one.
+func TestDisablePrefersLegacyUserOverLegacyPlain(t *testing.T) {
 	t.Setenv("USERNAME", "alice")
 	f := &fakePS{outs: []string{"away-tick\naway-tick-alice\n"}}
 	task := newTestTask(f)
 	if err := task.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick-alice'") {
-		t.Errorf("disable must prefer canonical name:\n%s", f.scripts[1])
+	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick-alice' -TaskPath '\\'") {
+		t.Errorf("disable must prefer legacy per-user name:\n%s", f.scripts[1])
 	}
 }
 
@@ -196,14 +229,28 @@ func TestDisableFallsBackToLegacyPlain(t *testing.T) {
 	if err := task.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick'") {
+	if !strings.Contains(f.scripts[1], "Disable-ScheduledTask -TaskName 'away-tick' -TaskPath '\\'") {
 		t.Errorf("disable should fall back to legacy plain task:\n%s", f.scripts[1])
+	}
+}
+
+func TestTaskNamesCanonicalPathFirst(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
+	got := TaskNames()
+	want := []string{`\nvimos-away-team\alice\away-tick`, "away-tick-alice", "away-tick"}
+	if len(got) != len(want) {
+		t.Fatalf("TaskNames = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("TaskNames[%d] = %q, want %q", i, got[i], want[i])
+		}
 	}
 }
 
 func TestStatusParsesReadBack(t *testing.T) {
 	t.Setenv("USERNAME", "alice")
-	f := &fakePS{outs: []string{"away-tick-alice\n", strings.Join([]string{
+	f := &fakePS{outs: []string{"\\nvimos-away-team\\alice\\|away-tick\n", strings.Join([]string{
 		"EXISTS=yes",
 		"STATE=Ready",
 		"WAKE=True",
@@ -232,6 +279,9 @@ func TestStatusParsesReadBack(t *testing.T) {
 	// Readback property is MultipleInstances (real PS 5.1 property),
 	// not the XML/CIM MultipleInstancesPolicy (D34).
 	q := f.scripts[1]
+	if !strings.Contains(q, "Get-ScheduledTask -TaskName 'away-tick' -TaskPath '\\nvimos-away-team\\alice\\'") {
+		t.Errorf("status script does not query the canonical task path:\n%s", q)
+	}
 	if !strings.Contains(q, "Settings.MultipleInstances)") {
 		t.Errorf("status script lacks Settings.MultipleInstances readback:\n%s", q)
 	}
@@ -274,18 +324,19 @@ func TestDisableWithoutTaskErrors(t *testing.T) {
 }
 
 func TestRegisterScriptSetsWakeToRun(t *testing.T) {
+	const path = `\nvimos-away-team\alice\`
 	// F5: the register script sets WakeToRun explicitly (true at
 	// creation, or the carried-over user value on re-register).
-	on := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 15)
+	on := buildRegisterScript("away-tick", path, `C:\tools\away.exe`, true, 15)
 	if !strings.Contains(on, "-WakeToRun -MultipleInstances") {
 		t.Errorf("register script (wake=true) lacks bare -WakeToRun:\n%s", on)
 	}
-	off := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, false, 15)
+	off := buildRegisterScript("away-tick", path, `C:\tools\away.exe`, false, 15)
 	if !strings.Contains(off, "-WakeToRun:$false") {
 		t.Errorf("register script (wake=false) lacks -WakeToRun:$false:\n%s", off)
 	}
 	// The wake-read script reads Settings.WakeToRun.
-	if s := buildWakeReadScript("away-tick-alice"); !strings.Contains(s, "Settings.WakeToRun") {
+	if s := buildWakeReadScript("away-tick", path, "away-tick-alice", "away-tick"); !strings.Contains(s, "Settings.WakeToRun") {
 		t.Errorf("wake-read script lacks Settings.WakeToRun:\n%s", s)
 	}
 }
@@ -294,11 +345,11 @@ func TestRegisterScriptSetsWakeToRun(t *testing.T) {
 // runs the registered away binary directly with argument tick-all, even
 // when the path contains spaces. Presence/shape only, no layout.
 func TestRegisterScriptDirectAction(t *testing.T) {
-	reg := buildRegisterScript("away-tick-alice", `C:\tools\some dir\away.exe`, true, 15)
+	reg := buildRegisterScript("away-tick", `\nvimos-away-team\alice\`, `C:\tools\some dir\away.exe`, true, 15)
 	for _, want := range []string{
 		"$exe = 'C:\\tools\\some dir\\away.exe'",
 		"New-ScheduledTaskAction -Execute $exe -Argument 'tick-all'",
-		"Register-ScheduledTask -TaskName $name -Trigger $t1,$t2 -Settings $s -Action $a -Force",
+		"Register-ScheduledTask -TaskName $name -TaskPath $path -Trigger $t1,$t2 -Settings $s -Action $a -Force",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("register script lacks %q:\n%s", want, reg)
@@ -319,11 +370,12 @@ func TestRepeatIntervalScript(t *testing.T) {
 	if m := (&Task{RepeatInterval: 30 * time.Minute}).repeatMinutes(); m != 30 {
 		t.Fatalf("custom repeatMinutes = %d, want 30", m)
 	}
-	s := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 30)
+	const path = `\nvimos-away-team\alice\`
+	s := buildRegisterScript("away-tick", path, `C:\tools\away.exe`, true, 30)
 	if !strings.Contains(s, "-RepetitionInterval (New-TimeSpan -Minutes 30)") {
 		t.Fatalf("register script lacks 30-minute repeat:\n%s", s)
 	}
-	if d := buildRegisterScript("away-tick-alice", `C:\tools\away.exe`, true, 0); !strings.Contains(d, "-Minutes 15)") {
+	if d := buildRegisterScript("away-tick", path, `C:\tools\away.exe`, true, 0); !strings.Contains(d, "-Minutes 15)") {
 		t.Fatalf("zero minutes did not default to 15:\n%s", d)
 	}
 }

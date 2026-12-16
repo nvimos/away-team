@@ -26,7 +26,7 @@ func TestEnableRefusesTempExe(t *testing.T) {
 
 func TestStatusReadsRegisteredExe(t *testing.T) {
 	t.Setenv("USERNAME", "alice")
-	f := &fakePS{outs: []string{"away-tick-alice\n", "EXISTS=yes\r\nSTATE=Ready\r\nEXE=\"C:\\old dir\\away.exe\"\r\nWAKE=True\r\n"}}
+	f := &fakePS{outs: []string{"\\nvimos-away-team\\alice\\|away-tick\n", "EXISTS=yes\r\nSTATE=Ready\r\nEXE=\"C:\\old dir\\away.exe\"\r\nWAKE=True\r\n"}}
 	task := newTestTask(f)
 	ts, err := task.Status()
 	if err != nil || !ts.Exists || !ts.Enabled || !ts.WakeToRun {

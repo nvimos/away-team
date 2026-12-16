@@ -133,6 +133,7 @@ func TestParseTaskXMLState(t *testing.T) {
 // quickTaskState maps schtasks results to a state or a fallback, with the
 // schtasks call replaced by a stub (alone: it swaps a package variable).
 func TestQuickTaskState(t *testing.T) {
+	t.Setenv("USERNAME", "alice")
 	type reply struct {
 		out  string
 		exit int
@@ -147,14 +148,17 @@ func TestQuickTaskState(t *testing.T) {
 		{"found", map[int]reply{0: {out: taskXMLEnabled}}, "enabled", true},
 		{"disabled", map[int]reply{0: {out: taskXMLDisabled}}, "disabled", true},
 		{"legacy name", map[int]reply{0: {exit: 1}, 1: {out: taskXMLDisabled}}, "disabled", true},
-		{"not found", map[int]reply{0: {exit: 1}, 1: {exit: 1}}, "not registered (run: away enable)", true},
+		{"legacy plain", map[int]reply{0: {exit: 1}, 1: {exit: 1}, 2: {out: taskXMLEnabled}}, "enabled", true},
+		{"not found", map[int]reply{0: {exit: 1}, 1: {exit: 1}, 2: {exit: 1}}, "not registered (run: away enable)", true},
 		{"other error", map[int]reply{0: {exit: 1, out: "ERROR: Access is denied."}}, "", false},
 		{"cannot run", map[int]reply{0: {err: errors.New("no schtasks")}}, "", false},
 		{"unparseable", map[int]reply{0: {out: "garbage"}}, "", false},
 	}
 	for _, c := range cases {
 		calls := 0
+		var names []string
 		schtasksQuery = func(name string) ([]byte, int, error) {
+			names = append(names, name)
 			r := c.replies[calls]
 			calls++
 			return []byte(r.out), r.exit, r.err
@@ -162,6 +166,9 @@ func TestQuickTaskState(t *testing.T) {
 		state, ok := quickTaskState()
 		if state != c.wantState || ok != c.wantOK {
 			t.Errorf("%s: got %q,%v want %q,%v", c.name, state, ok, c.wantState, c.wantOK)
+		}
+		if len(names) > 0 && names[0] != `\nvimos-away-team\alice\away-tick` {
+			t.Errorf("%s: first query name = %q, want the canonical full path", c.name, names[0])
 		}
 	}
 	schtasksQuery = realSchtasksQuery
