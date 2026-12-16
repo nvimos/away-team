@@ -18,7 +18,7 @@ func TestMakefileBuildsOneGUIBinary(t *testing.T) {
 	mk := string(data)
 	for _, want := range []string{
 		"-H=windowsgui",
-		"GUI_LDFLAGS",
+		"gui_ldflags",
 		"-o away$(GOEXE) ./cmd/away",
 	} {
 		if !strings.Contains(mk, want) {
