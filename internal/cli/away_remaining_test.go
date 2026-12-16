@@ -12,6 +12,7 @@ import (
 // away-remaining skips blocked boxes and boxes whose backlog milestone
 // due date is after the active milestone, using a temp away-tasks.md.
 func TestAwayRemainingSkipsBlockedAndLaterMilestones(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skipf("no sh on PATH: %v", err)
 	}

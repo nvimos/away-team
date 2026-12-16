@@ -26,15 +26,18 @@ task_state() {
     }
     function flush() {
       if (have && has_marker(buf)) {
-        if (ticked) { print "ticked"; seen = 1 }
-        else if (!seen) print "open"
+        present = 1
+        if (ticked) ticked_any = 1
       }
       have = 0; ticked = 0; buf = ""
     }
     /^- \[[ xX]\]/ { flush(); have = 1; ticked = ($0 ~ /^- \[[xX]\]/); buf = $0; next }
     /^[^ \t]/ { flush(); next }
     { if (have) buf = buf "\n" $0 }
-    END { flush() }
+    END {
+      flush()
+      if (present) print (ticked_any ? "ticked" : "open")
+    }
   ' "$tasks_abs"
 }
 
@@ -51,7 +54,8 @@ add() { # add <name> <proposal-path>
 }
 
 added=0
-for p in "$proposals"/*/proposal.md; do
+# Only away-* proposals belong to this repo's away-tasks.md (TASK-385).
+for p in "$proposals"/away-*/proposal.md; do
   [ -f "$p" ] || continue
   name=$(basename "$(dirname "$p")")
   status=$(awk '/^Status:/ { sub(/^Status:[ \t]*/, ""); print; exit }' "$p")
