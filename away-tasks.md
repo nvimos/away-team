@@ -696,15 +696,17 @@ is not counted by `make away-remaining`.
   adds only away-new and ignores ops-foreign and already-listed proposals;
   sh -n and make test green.
 
-- [ ] away: record agent token use and cost per run (ac: 0/3). TASK-386 (backlog: To Do).
+- [ ] away: record agent token use and cost per run (ac: 0/3). TASK-386 (backlog: To Do). (blocked: question)
   Done when: backlog TASK-386 is Done, tested and committed.
+  QUESTION FOR PROJECT DIRECTOR: for the per-run token/cost source, parse opencode run output/stats, or have the resume target print a totals line?
 
-- [ ] Finish the open tasks of the change (openspec: away-loop-guard, 0/4).
+- [ ] Finish the open tasks of the change (openspec: away-loop-guard, 0/4). (blocked: child tasks await Project Director)
   Done when: every box in openspec/changes/away-loop-guard/tasks.md is ticked, tested and committed.
 
-- [ ] Finish the open tasks of the change (openspec: away-spec-gaps, 1/8).
+- [ ] Finish the open tasks of the change (openspec: away-spec-gaps, 1/8). (blocked: child tasks await Project Director)
   Done when: every box in openspec/changes/away-spec-gaps/tasks.md is ticked, tested and committed.
 
-- [ ] away: separate the Project Director's tools from the agents' tools (ac: 0/4). TASK-387 (backlog: To Do).
+- [ ] away: separate the Project Director's tools from the agents' tools (ac: 0/4). TASK-387 (backlog: To Do). (blocked: question)
   Done when: backlog TASK-387 is Done, tested and committed.
+  QUESTION FOR PROJECT DIRECTOR: which agent-restriction option(s): named opencode agent, separate agent config file, per-job clone with git hooks, or separate Windows user (proposal recommends 1 or 2 plus 3)?
 
