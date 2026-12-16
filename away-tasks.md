@@ -581,3 +581,12 @@ deletes or rewrites other boxes.
   nonzero task result, `away list -v` annotates stored reason/last error codes;
   table-driven tests; spec §3 and info help updated.
 
+- [x] away tail: follow the latest run log (ac: 5/5). TASK-372 (backlog: Done).
+  Done when: backlog TASK-372 is Done, tested and committed.
+  Done: `away tail [<id>|.]` picks the newest retained log across jobs, one
+  job's newest log, or the current folder's single job log (several jobs exit
+  2 listing ids); prints path with `~` on stderr, streams stdout and follows
+  appended bytes until the footer line or Ctrl-C (exit 130); unknown id / no
+  log exits 1; spec §3, help levels, command help and completion updated;
+  tests use temp LOCALAPPDATA and a growing log file.
+

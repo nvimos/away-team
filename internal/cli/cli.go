@@ -50,7 +50,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "jobs": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "reschedule": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
-	"run": true, "runs": true, "info": true,
+	"run": true, "runs": true, "info": true, "tail": true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true, "targets": true,
 }
@@ -60,7 +60,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "targets", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "runs", "info",
+	"add", "targets", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "tail", "runs", "info",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -225,6 +225,8 @@ func Main(cfg Config) int {
 		return runRemove(cfg, out, errw, rest)
 	case "logs":
 		return runLogs(cfg, out, errw, rest)
+	case "tail":
+		return runTail(ctx, cfg, out, errw, rest)
 	case "runs":
 		return runRuns(cfg, out, errw, rest)
 	case "info":

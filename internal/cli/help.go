@@ -39,7 +39,6 @@ type helpSection struct {
 }
 
 const helpIntro = `away — run make targets while the machine is idle
-
 Usage:
   away                            overview (same as: away info)
   away <subcommand> [flags and arguments]
@@ -106,6 +105,7 @@ var helpSections = []helpSection{
 		basic: `  away list                           all jobs, grouped by state
   away jobs                           alias of list (same flags and output)
   away logs <id>|.                    the newest run log
+  away tail [<id>|.]                  follow the latest run log
   away runs [.]                       recent runs, newest at bottom
 `,
 		cmds: `  away list [.] [<state>]            all jobs, grouped by state
@@ -118,6 +118,7 @@ var helpSections = []helpSection{
   away status                       job counts and scheduled task state
   away logs <id>|.                  newest run log (details: away logs --help)
   away logs -l [<id>|.]             list retained log files
+  away tail [<id>|.]                follow the latest run log (details: away tail --help)
   away runs [.]                     recent runs with exit code (details: away runs --help)
   away info                         one-screen overview (details: away info --help)
 `,
@@ -140,7 +141,7 @@ var helpSections = []helpSection{
   info         runs per job, runner, recent runs
 
 `,
-		detailed: []string{"logs", "runs", "info"},
+		detailed: []string{"logs", "tail", "runs", "info"},
 	},
 	{
 		name: "control", title: "Controlling runs", from: helpBasic,

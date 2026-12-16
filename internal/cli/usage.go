@@ -128,6 +128,20 @@ With none it prints "no jobs in this folder" (exit 0).
                      usage error. Usage errors exit 2 and touch
                      nothing.
 `,
+	"tail": `away tail
+away tail <id>
+away tail .
+
+Follows the latest run log, like tail -f: prints the log path (home as ~)
+on stderr first, then streams the content to stdout. Without an argument it
+picks the newest retained run log across all jobs (removed jobs included);
+<id> picks that job's newest log (exact id or unique prefix); "." picks the
+newest log of the single job registered to the current folder and is a
+usage error (exit 2) listing the ids when that folder has several jobs.
+Stops when the run's footer is written (exit 0) or on Ctrl-C (exit 130).
+Unknown id, no job in the folder, or no log found: message on stderr,
+exit 1.
+`,
 	"config": `away config
 away config --list|-l
 away config get <key>
