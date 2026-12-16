@@ -654,8 +654,12 @@ deletes or rewrites other boxes.
   (and re-add updates it); tick replay uses stored Env/MakeBin, reachability and
   run-log header use the capture; go vet and make test green.
 
-- [ ] away: take ui.lock for UI jobs across processes (ac: 0/3). TASK-379 (backlog: To Do).
+- [x] away: take ui.lock for UI jobs across processes (ac: 3/3). TASK-379 (backlog: Done).
   Done when: backlog TASK-379 is Done, tested and committed.
+  Done 2026-12-16 (6a21e5f): tick.runOne takes the global ui lock for UI jobs
+  after the folder lock; supervisor skips busy UI jobs with run_busy and manual
+  `away run` refuses with the UI busy reason; two-process slow test proves no
+  overlap; go vet, focused slow test and make test green.
 
 - [ ] away: shown_dir and junction/subst resolution for one folder identity (ac: 0/4). TASK-380 (backlog: To Do).
   Done when: backlog TASK-380 is Done, tested and committed.
