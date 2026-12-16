@@ -630,3 +630,12 @@ deletes or rewrites other boxes.
   unaffected; status/info show disabled with no next run time and
   `ticker: stopping after <id> (pid)`; help and --help updated. Fast suite,
   focused slow suite and go vet green.
+
+- [x] away: stall a job after 3 stall ticks. TASK-376.
+  Done when: TASK-376 criteria pass, tested and committed (spec §6, D61).
+  Done 2026-12-16: 3 stall ticks mark the job stalled/no-progress; D38
+  output-hash detector removed (no Tail hashing, no in-memory streak);
+  cap-loop unchanged; resume and re-add reset stall ticks to 0; tests cover
+  differing output with a constant count, stored >=3 stalls, unknown/killed
+  neutral, resume/re-add reset. Fast suite, focused slow suite and go vet
+  green.
