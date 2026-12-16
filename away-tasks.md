@@ -661,14 +661,20 @@ deletes or rewrites other boxes.
   `away run` refuses with the UI busy reason; two-process slow test proves no
   overlap; go vet, focused slow test and make test green.
 
-- [ ] away: shown_dir and junction/subst resolution for one folder identity (ac: 0/4). TASK-380 (backlog: To Do).
+- [ ] away: shown_dir and junction/subst resolution for one folder identity (ac: 0/4). TASK-380 (backlog: To Do). (blocked: question)
   Done when: backlog TASK-380 is Done, tested and committed.
+  QUESTION FOR PROJECT DIRECTOR: internal/job is frozen and has no shown_dir field; approve adding ShownDir to job.Job (with an interface-change entry in progress.md) or name another storage for shown_dir?
 
-- [ ] away: power and sleep warnings at add (ac: 0/4). TASK-381 (backlog: To Do).
+- [x] away: power and sleep warnings at add (ac: 4/4). TASK-381 (backlog: Done).
   Done when: backlog TASK-381 is Done, tested and committed.
+  Done 2026-12-16 (61f31a6): add warns on stderr when the power source is
+  battery and when sleep is enabled on AC or DC (registry sleep/lid query in
+  internal/power, no localized powercfg text); warnings never reject; fake
+  power/sleep seam test covers text and exit 0; go vet and make test green.
 
-- [ ] away: settle the add-time snapshot tripwire (spec text or code) (ac: 0/4). TASK-382 (backlog: To Do).
+- [ ] away: settle the add-time snapshot tripwire (spec text or code) (ac: 0/4). TASK-382 (backlog: To Do). (blocked: question)
   Done when: backlog TASK-382 is Done, tested and committed.
+  QUESTION FOR PROJECT DIRECTOR: keep the add-time snapshot tripwire (with a make -n check) or drop it from the spec?
 
 - [ ] away: away-remaining does not count blocked or deferred boxes (ac: 0/4). TASK-383 (backlog: To Do).
   Done when: backlog TASK-383 is Done, tested and committed.
