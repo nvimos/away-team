@@ -680,3 +680,6 @@ deletes or rewrites other boxes.
 - [ ] Finish the open tasks of the change (openspec: away-spec-gaps, 1/8).
   Done when: every box in openspec/changes/away-spec-gaps/tasks.md is ticked, tested and committed.
 
+- [ ] away: separate the Project Director's tools from the agents' tools (ac: 0/4). TASK-387 (backlog: To Do).
+  Done when: backlog TASK-387 is Done, tested and committed.
+
