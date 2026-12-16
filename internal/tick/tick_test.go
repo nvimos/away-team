@@ -86,7 +86,6 @@ func TestApplyOutcomeTable(t *testing.T) {
 		job          func() job.Job
 		out          runner.RunResult
 		rerr         error
-		streak       *progressStreak // nil: fresh empty streak
 		wantState    job.State
 		wantStall    int
 		wantTimeouts int
@@ -137,33 +136,80 @@ func TestApplyOutcomeTable(t *testing.T) {
 			wantState: job.StateActive, wantStall: 1, wantCount: nil,
 		},
 		{
-			name: "third no-progress run stalls",
+			name: "third stall tick stalls (D61)",
 			job: func() job.Job {
 				j := base()
 				j.LastCount = intp(3)
 				j.StallTicks = 2
 				return j
 			},
-			// Two prior identical-output runs already in the streak
-			// (D38: the trip is the hash streak, not stall_ticks).
-			streak:    &progressStreak{count: 2, lastHash: hashTail(nil), lastCount: intp(3)},
 			out:       res(0, "yes", intp(3), ""),
 			wantState: job.StateStalled, wantStall: 3, wantCount: intp(3), wantReason: "no-progress",
 		},
 		{
-			name: "constant count with fresh output does not stall (D38)",
+			name: "third count-less stall tick stalls (D61)",
+			job: func() job.Job {
+				j := base()
+				j.StallTicks = 2
+				return j
+			},
+			out:       res(0, "yes", nil, ""),
+			wantState: job.StateStalled, wantStall: 3, wantReason: "no-progress",
+		},
+		{
+			name: "stored job at 3 stalls stalls on next tick added (D61)",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(3)
+				j.StallTicks = 3
+				return j
+			},
+			out:       res(0, "yes", intp(3), ""),
+			wantState: job.StateStalled, wantStall: 4, wantCount: intp(3), wantReason: "no-progress",
+		},
+		{
+			name: "stored job at 3 stalls stays active when count rises (D61)",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(3)
+				j.StallTicks = 3
+				return j
+			},
+			out:       res(0, "yes", intp(9), ""),
+			wantState: job.StateActive, wantStall: 3, wantCount: intp(9),
+		},
+		{
+			name: "stored job at 3 stalls resets when count falls (D61)",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(3)
+				j.StallTicks = 3
+				return j
+			},
+			out:       res(0, "yes", intp(2), ""),
+			wantState: job.StateActive, wantStall: 0, wantCount: intp(2),
+		},
+		{
+			name: "killed run leaves stall ticks unchanged (D61)",
 			job: func() job.Job {
 				j := base()
 				j.LastCount = intp(3)
 				j.StallTicks = 2
 				return j
 			},
-			// Same counts as "third no-progress run stalls" but the
-			// output differs from the streak's last run: count-only
-			// regression is not detection (D38).
-			streak:    &progressStreak{count: 2, lastHash: "different", lastCount: intp(3)},
-			out:       res(0, "yes", intp(3), ""),
-			wantState: job.StateActive, wantStall: 3, wantCount: intp(3),
+			out:       res(1, "unknown", nil, runner.KilledByCap),
+			wantState: job.StateActive, wantTimeouts: 1, wantStall: 2, wantCount: intp(3),
+		},
+		{
+			name: "unknown status leaves stall ticks unchanged (D61)",
+			job: func() job.Job {
+				j := base()
+				j.LastCount = intp(3)
+				j.StallTicks = 2
+				return j
+			},
+			out:       res(0, "unknown", nil, ""),
+			wantState: job.StateActive, wantStall: 2, wantCount: intp(3),
 		},
 		{
 			name:      "no -> done",
@@ -230,11 +276,7 @@ func TestApplyOutcomeTable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			j := tc.job()
 			end := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-			streak := tc.streak
-			if streak == nil {
-				streak = &progressStreak{}
-			}
-			j2, _, reason := applyOutcome(j, tc.out, tc.rerr, end, streak)
+			j2, _, reason := applyOutcome(j, tc.out, tc.rerr, end)
 			if j2.State != tc.wantState {
 				t.Fatalf("state = %s, want %s (reason %q)", j2.State, tc.wantState, reason)
 			}

@@ -27,19 +27,20 @@ func TestScenarioProgressToDone(t *testing.T) {
 	s.ExpectLog("state_changed", id)
 }
 
-// TASK-359 scenario 2: stall after three identical outputs.
+// TASK-359 scenario 2: stall after three stall ticks (D61; the first
+// run sets the count baseline, the next three equal counts tick).
 func TestScenarioStallIdenticalOutput(t *testing.T) {
 	t.Parallel()
 	s := New(t)
 	s.AddMakeTarget("build")
 	same := Step{Lines: []string{"still at 5", "remaining work = yes [count=5]"}, Exit: 0}
-	s.Script("build", same, same, same)
+	s.Script("build", same, same, same, same)
 	id := s.Add("build")
 	s.Tick()
 	s.ExpectState(id, job.StateStalled)
 	s.ExpectReason(id, "no-progress")
 	s.ExpectCount(id, Int(5))
-	s.ExpectRuns("build", 3)
+	s.ExpectRuns("build", 4)
 	s.ExpectLog("job_stalled", id)
 }
 

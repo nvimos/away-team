@@ -7,36 +7,22 @@
 // nothing left that changed), so Run never hangs indefinitely and
 // always honours ctx cancellation.
 //
-// Outcome classification (D1, D33, spec §6.1):
+// Outcome classification (D1, D33, D61, spec §6.1):
 //   - "remaining work = no"  -> done
 //   - nonzero exit (not killed) -> failed
 //   - "yes" with a count lower than last_count -> stall_ticks reset
 //   - "yes" with a higher count -> new baseline, stall-neutral (tasks added)
 //   - "yes" with the same count (or without a count) -> stall_ticks++;
-//     3 consecutive -> stalled
+//     3 stall ticks -> stalled with reason "no-progress"
 //   - killed runs are stall-neutral; a cap kill increments
 //     consecutive_timeouts, and 3 consecutive cap-kills with no completed
 //     run in between mark the job stalled with reason "cap-loop"
 //   - a missing/unparseable status line (Remaining == "unknown") is
 //     uninformative: last_count untouched, stall-neutral (D33)
 //
-// No-progress detector (D38): a dry-run target can exit 0, print
-// "remaining work = yes [count=N]" and change nothing forever. After
-// each completed "yes" run the supervisor hashes the run's captured
-// output (RunResult.Tail — see the limit note on progressStreak) and
-// tracks the consecutive identical-hash streak per job, in memory.
-// The job is stalled with reason "no-progress" when the streak reaches
-// NoProgressStreakLimit AND the job never reported "no" in those runs
-// AND the count never decreased across them. A count decrease resets
-// the streak even when the hash matches; a "no" run (or a nonzero
-// exit) resets it; a killed or unknown-status run is stall-neutral and
-// neither extends nor resets the streak (it neither proves nor
-// disproves progress). Count-only regression is not detection: a
-// legitimately blocked job can hold a count, so identical output is
-// required to trip. Noisy output defeats the hash (any difference
-// resets it) — acceptable for v1; the count check is the primary
-// signal for counted jobs, and the in-memory streak means a supervisor
-// crash only delays detection (it restarts from zero).
+// D61 supersedes D38's output-hash detector: run output is never
+// compared. A job stalls once its persisted stall_ticks reaches 3;
+// `away resume` and re-adding the job reset stall_ticks to 0.
 //   - an unreachable folder or make binary -> blocked (D12): recoverable,
 //     consumes no stall ticks, not failed, and re-checked every cycle
 //     (F4: blocked jobs are re-picked and run once reachable again)
@@ -60,8 +46,6 @@ package tick
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -87,16 +71,12 @@ import (
 const (
 	// IdleAfter is the input-idle threshold for the start gate (v1: 10m).
 	IdleAfter = 10 * time.Minute
-	// StallTicksToStalled is the number of consecutive no-progress runs
-	// (or cap-kills) after which a job is stalled.
+	// StallTicksToStalled is the number of stall ticks (or consecutive
+	// cap-kills) after which a job is stalled (D61).
 	StallTicksToStalled = 3
 	// InfraErrorsToFailed is the number of consecutive run-start
 	// failures after which a job is failed (spec §6.1).
 	InfraErrorsToFailed = 3
-	// NoProgressStreakLimit is the number of consecutive identical-output
-	// completed "yes" runs after which a job is stalled with reason
-	// "no-progress" (D38; same family as the D26 cap-loop constant).
-	NoProgressStreakLimit = 3
 	// CrashMargin is added to max_run when reaping crash markers.
 	CrashMargin = 5 * time.Minute
 	// DefaultSettleDelay is how long an empty queue is re-checked
@@ -119,65 +99,6 @@ const (
 // tri-state Remaining, which the lossy job.Runner adapter cannot express);
 // tests inject fakes.
 type RunFunc func(ctx context.Context, j job.Job, sink io.Writer) (runner.RunResult, error)
-
-// progressStreak is the D38 no-progress detector state for one job: the
-// hash of the last completed "yes" run's output and the streak length.
-//
-// The hash covers runner.RunResult.Tail only — the last 10 output lines.
-// The runner retains the last 64 KiB of combined output internally
-// (runner/capture.go) but the frozen RunResult exposes only the tail, so
-// identical earlier output is invisible here. Consequence: output that
-// differs anywhere in the retained tail resets the streak (noisy output
-// defeats the detector; acceptable for v1 — the count check is the
-// primary signal for counted jobs), and two runs differing only beyond
-// the tail hash equal. The state is in-memory per supervisor (like the
-// infra counter): a crash or restart resets every streak, which only
-// delays detection.
-type progressStreak struct {
-	count     int    // consecutive identical-hash "yes" runs
-	lastHash  string // sha256 over the Tail of the last "yes" run
-	lastCount *int   // parsed count of the last "yes" run (nil = none)
-	stalled   bool   // this supervisor stalled the job; cleared on resume
-}
-
-// hashTail hashes the run's retained output tail (D38). Tail carries the
-// status line, so an identical hash implies an identical printed count.
-func hashTail(tail []string) string {
-	h := sha256.New()
-	for _, l := range tail {
-		h.Write([]byte(l))
-		h.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// updateProgressStreak feeds one completed "yes" run into the streak and
-// reports whether the D38 trip condition now holds (streak reached the
-// limit, no "no" in the streak — a "no" resets, so the streak cannot
-// contain one — and no count decrease across the runs, which the
-// decrease reset below also guarantees). A count decrease resets the
-// streak even when the hash matches (the count is printed inside the
-// hashed output, so this guards count-bearing lines the tail dropped).
-func updateProgressStreak(s *progressStreak, res runner.RunResult) bool {
-	if s == nil {
-		return false
-	}
-	hash := hashTail(res.Tail)
-	decreased := res.Count != nil && s.lastCount != nil && *res.Count < *s.lastCount
-	if decreased || hash != s.lastHash {
-		s.count = 1
-	} else {
-		s.count++
-	}
-	s.lastHash = hash
-	if res.Count != nil {
-		c := *res.Count
-		s.lastCount = &c
-	} else {
-		s.lastCount = nil
-	}
-	return s.count >= NoProgressStreakLimit && !decreased
-}
 
 // RealRun is the production RunFunc: runner.Run in the job folder with the
 // job's normalized vars, its MaxRun cap and, when the caller opened one,
@@ -232,12 +153,6 @@ type Options struct {
 	// it when nil; a shared map may be passed to carry counts across
 	// Run calls (tests).
 	Infra map[string]int
-	// Progress tracks the D38 no-progress detector streak per job
-	// across cycles of this Run, in memory (see progressStreak). Run
-	// allocates it when nil; a shared map may be passed to carry
-	// streaks across Run calls (tests). A fresh supervisor restarts
-	// every streak from zero — detection is delayed, not lost.
-	Progress map[string]*progressStreak
 	// IdleAfter overrides the idle threshold; <= 0 means IdleAfter.
 	IdleAfter time.Duration
 	// SettleDelay overrides the empty-queue settle re-check;
@@ -418,10 +333,6 @@ func Run(ctx context.Context, opts Options) error {
 		opts.Infra = map[string]int{}
 	}
 	infra := opts.Infra
-	if opts.Progress == nil {
-		opts.Progress = map[string]*progressStreak{}
-	}
-	streaks := opts.Progress
 	// tried holds jobs that already got a turn in this Run without a
 	// material change (stall-neutral run, busy folder): they are not
 	// picked again, so one tick-all runs such a job once (TASK-354).
@@ -527,7 +438,7 @@ func Run(ctx context.Context, opts Options) error {
 			if opts.disabled() {
 				return nil
 			}
-			stop, progress, rerr := runOne(ctx, opts, run, j, infra, streaks, tracker)
+			stop, progress, rerr := runOne(ctx, opts, run, j, infra, tracker)
 			if rerr != nil {
 				opts.logf("tick_error", j.ID, job.KV{Key: "error", Value: rerr.Error()})
 				return rerr // fatal store-level error: stop condition (§6.2)
@@ -565,17 +476,9 @@ func Run(ctx context.Context, opts Options) error {
 // that the job's record materially changed (or an infra error was
 // counted) so the supervisor should run another cycle. err is a
 // fatal store-level failure. tracker, when non-nil, feeds the
-// stop-side activity monitor (stop.go). streaks is the shared D38
-// no-progress detector state (per supervisor, in memory).
-func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int, streaks map[string]*progressStreak, tracker *idle.Tracker) (stop bool, progress bool, err error) {
+// stop-side activity monitor (stop.go).
+func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map[string]int, tracker *idle.Tracker) (stop bool, progress bool, err error) {
 	now := opts.now()
-
-	// D38 resume reset: an owner resume (away resume) reactivates a
-	// job this supervisor stalled; its stale streak must not make the
-	// next trip cheaper than NoProgressStreakLimit fresh runs.
-	if s, ok := streaks[j.ID]; ok && s.stalled && j.State == job.StateActive {
-		delete(streaks, j.ID)
-	}
 
 	// Reachability (D12, F4): unreachable folder or make -> blocked,
 	// no stall tick. Blocked is NOT sticky: pickable includes blocked
@@ -805,14 +708,9 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		job.KV{Key: "killed_by", Value: res.KilledBy},
 		job.KV{Key: "remaining", Value: res.Remaining})
 
-	streak := streaks[j.ID]
-	if streak == nil {
-		streak = &progressStreak{}
-		streaks[j.ID] = streak
-	}
 	// "Aborted never fails" (TASK-317): with an abort cause the
 	// outcome is classified as the killed run it is, whatever the
-	// runner returned — ErrKillFailed on the abort path is not an
+	// runner returned - ErrKillFailed on the abort path is not an
 	// infra error and cannot stall/fail the job, and a nonzero exit
 	// (make died first) does not fail it either. Only clearing
 	// running_since is real work (run_pid is always written 0).
@@ -820,7 +718,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 	if abortCause != "" {
 		outcomeErr = nil
 	}
-	j2, _, ferr := applyOutcome(j, res, outcomeErr, end, streak)
+	j2, _, ferr := applyOutcome(j, res, outcomeErr, end)
 	if abortCause != "" {
 		delete(infra, j.ID)
 	} else if rerr == nil {
@@ -887,31 +785,11 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 		opts.logf("state_changed", j.ID, job.KV{Key: "from", Value: string(j.State)},
 			job.KV{Key: "to", Value: string(merged.State)}, job.KV{Key: "reason", Value: ferr})
 	}
-	// D38 loud stall record: hash prefix and count of the repeated
-	// output, so the owner can see what never changed. Covers both
-	// stall reasons; only no-progress carries a meaningful hash.
+	// Loud stall record: the reason that stalled the job.
 	if merged.State == job.StateStalled && j.State != job.StateStalled {
-		kv := []job.KV{{Key: "reason", Value: merged.Reason}}
-		if merged.Reason == "no-progress" {
-			kv = append(kv,
-				job.KV{Key: "hash", Value: shortHash(streak.lastHash)},
-				job.KV{Key: "streak", Value: fmt.Sprint(streak.count)})
-			if streak.lastCount != nil {
-				kv = append(kv, job.KV{Key: "count", Value: fmt.Sprint(*streak.lastCount)})
-			}
-		}
-		opts.logf("job_stalled", j.ID, kv...)
-		streak.stalled = true
+		opts.logf("job_stalled", j.ID, job.KV{Key: "reason", Value: merged.Reason})
 	}
 	return false, progress, nil
-}
-
-// shortHash truncates a hex hash for logs.
-func shortHash(h string) string {
-	if len(h) > 12 {
-		return h[:12]
-	}
-	return h
 }
 
 // lookupTool resolves tool for run-log header provenance: the
@@ -991,11 +869,9 @@ func outcomeChanged(a, b job.Job) bool {
 	return a.LastCount != nil && b.LastCount != nil && *a.LastCount != *b.LastCount
 }
 
-// applyOutcome classifies one run per D1/D33 and returns the updated job.
+// applyOutcome classifies one run per D1/D33/D61 and returns the updated job.
 // fatal marks a store-level refusal (the caller aborts the pass).
-// streak is the job's D38 no-progress detector state, updated here for
-// completed runs; nil disables the detector (never in production).
-func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, streak *progressStreak) (job.Job, bool, string) {
+func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time) (job.Job, bool, string) {
 	j2 := j
 	j2.LastRun = &end
 	j2.KilledBy = res.KilledBy
@@ -1049,13 +925,8 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 		return j2, false, ""
 	}
 
-	// Nonzero exit without a kill -> failed (spec §6.1). The run was
-	// not a clean "yes": the D38 streak resets (a resumed failed job
-	// starts detection from zero).
+	// Nonzero exit without a kill -> failed (spec §6.1).
 	if res.ExitCode != 0 {
-		if streak != nil {
-			*streak = progressStreak{}
-		}
 		j2.State = job.StateFailed
 		j2.Reason = fmt.Sprintf("exit code %d", res.ExitCode)
 		j2.LastError = fmt.Sprintf("make exited %d", res.ExitCode)
@@ -1071,15 +942,11 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 			j2.LastCount = &c
 		}
 		j2.ConsecutiveTimeouts = 0
-		// Work finished: the D38 streak resets (moot once done, but
-		// keeps the state honest for a resumed job).
-		if streak != nil {
-			*streak = progressStreak{}
-		}
 		store.ApplyState(&j2, end)
 		return j2, false, "remaining work = no"
 	case "yes":
 		j2.ConsecutiveTimeouts = 0
+		addedTick := false
 		if res.Count != nil {
 			c := *res.Count
 			if j2.LastCount == nil {
@@ -1090,24 +957,23 @@ func applyOutcome(j job.Job, res runner.RunResult, rerr error, end time.Time, st
 				j2.StallTicks = 0
 			} else if c > *j2.LastCount {
 				// Tasks were added (away-sync, a new blocker): new
-				// baseline, stall-neutral. Only a run that leaves the
-				// count unchanged moves toward stalled.
+				// baseline, stall-neutral. Only a run that adds a
+				// stall tick moves toward stalled.
 				j2.LastCount = &c
 			} else {
 				j2.LastCount = &c
 				j2.StallTicks++
+				addedTick = true
 			}
 		} else {
 			// Count-less line: the guard degrades (D1), it does not fail.
 			j2.StallTicks++
+			addedTick = true
 		}
-		// D38 trip: the identical-output streak reached the limit and
-		// (by construction of the resets above) no run in the streak
-		// reported "no" and the count never decreased across it.
-		// Count-only regression is not detection: without identical
-		// output the job is never flagged here (§6.1 stall_ticks is
-		// bookkeeping only; the D38 streak owns the stall).
-		if updateProgressStreak(streak, res) {
+		// D61: 3 stall ticks stall the job; output is never compared.
+		// A stored job already at 3 or more stalls on its next run
+		// that adds a tick.
+		if addedTick && j2.StallTicks >= StallTicksToStalled {
 			j2.State = job.StateStalled
 			j2.Reason = "no-progress"
 			store.ApplyState(&j2, end)

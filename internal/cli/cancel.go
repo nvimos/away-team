@@ -364,6 +364,7 @@ func resumeOne(st *store.Store, id string, out, errw io.Writer) int {
 				cur[i].KilledBy = ""
 				cur[i].RunningSince = nil
 				cur[i].RunPID = 0
+				cur[i].StallTicks = 0 // D61: resume resets stall ticks
 				store.ApplyState(&cur[i], time.Now().UTC())
 				return cur, nil
 			}

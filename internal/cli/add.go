@@ -164,7 +164,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	// for a brand-new record Add already stored it verbatim.
 	seedDiffers := j.LastCount != nil &&
 		(stored.LastCount == nil || *stored.LastCount != *j.LastCount)
-	if stored.State != job.StateActive || seedDiffers {
+	if stored.State != job.StateActive || seedDiffers || stored.StallTicks != 0 {
 		if err := st.Update(func(cur []job.Job) ([]job.Job, error) {
 			for i := range cur {
 				if cur[i].ID != stored.ID {
@@ -177,7 +177,6 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 					cur[i].KilledBy = ""
 					cur[i].RunningSince = nil
 					cur[i].RunPID = 0
-					cur[i].StallTicks = 0
 					cur[i].ConsecutiveTimeouts = 0
 					// Revive on re-add resets all six stop counters
 					// (TASK-317, D59).
@@ -188,6 +187,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 					cur[i].ActivityStops = 0
 					cur[i].CapKills = 0
 				}
+				cur[i].StallTicks = 0 // D61: re-adding resets stall ticks
 				if j.LastCount != nil {
 					c := *j.LastCount
 					cur[i].LastCount = &c

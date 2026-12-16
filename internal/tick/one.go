@@ -40,7 +40,7 @@ func RunOne(ctx context.Context, opts Options, id string) (ran bool, after job.J
 			ran = true
 			return run(ctx, j, sink)
 		}
-		if _, _, err := runOne(ctx, opts, counted, j, map[string]int{}, map[string]*progressStreak{}, nil); err != nil {
+		if _, _, err := runOne(ctx, opts, counted, j, map[string]int{}, nil); err != nil {
 			return ran, job.Job{}, err
 		}
 		break
