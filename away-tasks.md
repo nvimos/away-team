@@ -604,3 +604,12 @@ deletes or rewrites other boxes.
   log exits 1; spec §3, help levels, command help and completion updated;
   tests use temp LOCALAPPDATA and a growing log file.
 
+- [x] away-sync: one backlog pass instead of per-change scans (hang fix) (ac: 3/3). TASK-373 (backlog: Done).
+  Done when: backlog TASK-373 is Done, tested and committed.
+  Done 2026-12-16 (96b10be): one awk pass builds active openspec refs before
+  the openspec loop (lookup via awk prefix match); `</dev/null` on backlog and
+  openspec calls; Makefile away-sync wrapped in `timeout 300`. Verified on
+  temp copies against real nvimos-meta: old 24.1s, new 8.4s, identical added
+  lines (TASK-373); `timeout 1 sleep 5` exits 124; `sh -n` and `git diff
+  --check` clean.
+
