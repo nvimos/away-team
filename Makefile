@@ -118,7 +118,10 @@ model ?= opencode-go/deepseek-v4.1-flash
 effort ?= default
 # max wall-clock for one session (away add away-resume --timeout ...)
 max-runtime ?= 45m
-prompt = You are $(model). Budget at most $(max-runtime); effort $(effort). Wrap up before the limit. $$(cat away-prompt.md)
+# run id: names this run's simulation and plan files in doc-wip/away-runs/
+run_id := $(shell date -u +%Y%m%dT%H%M%SZ)
+sim = doc-wip/away-runs/$(run_id).sim.md
+prompt = You are $(model); effort $(effort). Run id: $(run_id). $$(cat away-prompt.md) ===== SIMULATION by another model ($(sim)) ===== $$(cat $(sim) 2>/dev/null || echo none)
 
 cmd_opencode = opencode run -m "$(model)" "$(prompt)"
 # cmd_vibe = vibe -p "$(prompt)" --trust
@@ -152,13 +155,14 @@ away-refresh: ## add approved proposals to tasks= (proposals=, meta=)
 # dry=1 (or wet unset) prints what would run — the agent command and the
 # prompt — without launching anything; away-remaining still reports. Only
 # wet=1 works the agent.
-away-resume: ## agent session (wet=1 agent= model= effort= max-runtime=)
+away-resume: ## agent session: skip if unchanged, haiku simulation, plan, work (wet=1 agent= model= effort=)
 	@if [ "$(wet)" = "1" ]; then $(MAKE) -s away-sync || true; fi
 	@if [ "$(wet)" != "1" ]; then \
 	  echo 'DRY (use wet=1 to run): $(cmd_$(agent))'; \
 	  echo "--- prompt ---"; cat away-prompt.md; \
 	else \
-	  ($(cmd_$(agent)) || true); \
+	  st=0; sh tool/away-simulate.sh '$(run_id)' || st=$$?; \
+	  if [ "$$st" != 10 ]; then ($(cmd_$(agent)) || true); fi; \
 	fi
 	@$(MAKE) -s away-remaining
 
