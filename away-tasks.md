@@ -15,7 +15,9 @@ input-hook probe runner/live checks (TASK-337/TASK-338), v1.1 hook tracking
 Who updates this file: the owner or the PM adds tasks; the resume agent is
 the only one who ticks a box off, after the task is tested and committed —
 the tick is what makes `away-remaining` report progress. The agent never
-deletes or rewrites other boxes.
+deletes or rewrites other boxes. A box marked `(blocked: <reason>)` on its
+first line, or whose backlog milestone is later than the active milestone,
+is not counted by `make away-remaining`.
 
 - [x] Implement prefix matching for commands and flags (openspec:
       nvimos-meta/openspec/changes/away-prefix-matching/proposal.md).
@@ -676,8 +678,12 @@ deletes or rewrites other boxes.
   Done when: backlog TASK-382 is Done, tested and committed.
   QUESTION FOR PROJECT DIRECTOR: keep the add-time snapshot tripwire (with a make -n check) or drop it from the spec?
 
-- [ ] away: away-remaining does not count blocked or deferred boxes (ac: 0/4). TASK-383 (backlog: To Do).
+- [x] away: away-remaining does not count blocked or deferred boxes (ac: 4/4). TASK-383 (backlog: Done).
   Done when: backlog TASK-383 is Done, tested and committed.
+  Done 2026-12-16: tool/away-remaining.sh skips `(blocked: ...)` boxes and
+  boxes whose backlog milestone due date is after the active milestone (m-0);
+  Makefile target uses it with tasks=/meta=/active_milestone=; temp away-tasks
+  test pins counts; go vet and make test green.
 
 - [ ] away: resume prompt stop rules and fixed report block (ac: 0/7). TASK-384 (backlog: To Do).
   Done when: backlog TASK-384 is Done, tested and committed.
