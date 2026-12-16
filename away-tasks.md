@@ -621,3 +621,12 @@ deletes or rewrites other boxes.
   legacy; spec §2/§8/§9/§13 updated; generated-script tests + PowerShell parse
   slow test green; full fast suite green.
 
+
+- [x] away: disable stops tickers, not running targets. TASK-375.
+  Done when: TASK-375 criteria pass, tested and committed (spec §6/§8, D60).
+  Done 2026-12-16: persistent `tick.disabled` stop request (disable writes,
+  enable clears); tick supervisors check it before a run, finish the run in
+  flight then exit, and poll it while idle/hang-around; manual `away run`
+  unaffected; status/info show disabled with no next run time and
+  `ticker: stopping after <id> (pid)`; help and --help updated. Fast suite,
+  focused slow suite and go vet green.
