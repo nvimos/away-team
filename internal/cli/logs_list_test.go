@@ -66,8 +66,8 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	forceListColor(t, colorTruecolor)
 	lineByID := map[string][]logLine{
 		jA.ID: {
-			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000002.000Z.log")},
 			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000001.000Z.log")},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000002.000Z.log")},
 		},
 		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: dirB, path: logPath(t, state, jB.ID, "20261213T000001.000Z.log")}},
 		"orphan0": {{id: "orphan0", stamp: "2026-12-13-0000", bytes: "4", base: "-", target: "-", key: "orphan0", path: logPath(t, state, "orphan0", "20261213T000001.000Z.log")}},
@@ -78,6 +78,10 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	for _, id := range ids {
 		lines = append(lines, lineByID[id]...)
 	}
+	// One listing across jobs, oldest start first; ties keep the job order.
+	sort.SliceStable(lines, func(i, j int) bool {
+		return filepath.Base(lines[i].path) < filepath.Base(lines[j].path)
+	})
 	// Only id is coloured; start, dir and target stay plain.
 	want := wantLogTable(colorTruecolor, lines)
 	for _, args := range [][]string{{"logs", "-l"}, {"list", "--logs"}} {
@@ -132,9 +136,9 @@ func TestLogsListTimestampFormatAndSameMinute(t *testing.T) {
 	writeRunLog(t, state, j.ID, "20261214T235101.642Z-2.log", "bb")
 	writeRunLog(t, state, j.ID, "20261214T235902.000Z.log", "ccc")
 	want := wantLogGroups(state, map[string][]string{j.ID: {
-		"2026-12-14-2359  3  proj  all",
-		"2026-12-14-2351  2  proj  all",
 		"2026-12-14-2351  1  proj  all",
+		"2026-12-14-2351  2  proj  all",
+		"2026-12-14-2359  3  proj  all",
 	}})
 	for _, args := range [][]string{{"logs", "-l", j.ID}, {"logs", "-l"}, {"list", "--logs"}} {
 		code, out, errw := logsCall(t, state, args...)
@@ -193,13 +197,13 @@ func TestLogsVerboseAndReverseOrder(t *testing.T) {
 	if code != ExitOK || out != body(2) || errw != "away logs: showing -1\n" {
 		t.Fatalf("logs -1: code %d out %q err %q", code, out, errw)
 	}
-	// Plain -l listing reversed: default newest-first, -r oldest-first.
+	// Plain -l listing reversed: default oldest-first, -r newest-first.
 	row := func(sec int) logLine {
 		return logLine{id: j.ID, stamp: "2026-12-13-0000", bytes: fmt.Sprint(len(body(sec))), base: "proj", target: "all", path: logPath(t, state, j.ID, fmt.Sprintf("20261213T00000%d.000Z.log", sec))}
 	}
 	// The header stays on top; -r reverses only the data rows.
-	plain := wantLogTable(colorNone, []logLine{row(3), row(2), row(1)})
-	reversed := wantLogTable(colorNone, []logLine{row(1), row(2), row(3)})
+	plain := wantLogTable(colorNone, []logLine{row(1), row(2), row(3)})
+	reversed := wantLogTable(colorNone, []logLine{row(3), row(2), row(1)})
 	for _, tc := range []struct {
 		args []string
 		want string

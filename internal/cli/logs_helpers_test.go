@@ -160,8 +160,9 @@ func wantLogGroups(state string, groups map[string][]string) string {
 		for i, line := range groups[id] {
 			f := strings.Split(line, "  ")
 			p := ""
-			if i < len(files) {
-				p = tildeDir(files[i].Path, home)
+			// ListJob is newest first; the listing is oldest first.
+			if k := len(files) - 1 - i; k >= 0 {
+				p = tildeDir(files[k].Path, home)
 			}
 			lines = append(lines, logLine{id: id, stamp: f[0], bytes: f[1], base: f[2], target: f[3], path: p})
 		}

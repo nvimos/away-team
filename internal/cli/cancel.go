@@ -971,6 +971,16 @@ func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs, jobs map[string]
 					value: strconv.FormatInt(f.Size, 10), base: m.base, target: m.target, dirKey: m.dirKey, path: tildeDir(f.Path, home)})
 			}
 		}
+		// One listing across jobs, oldest start first: the log file name
+		// is its UTC start stamp, to the millisecond.
+		sort.SliceStable(rows, func(i, j int) bool {
+			si, ni := logSortKey(rows[i].path)
+			sj, nj := logSortKey(rows[j].path)
+			if si != sj {
+				return si < sj
+			}
+			return ni < nj
+		})
 		lines := formatRunRows(level, "bytes", rows)
 		if reverse {
 			// The header row stays on top.
@@ -982,6 +992,16 @@ func printRunLogGroups(out io.Writer, groups []runlogs.JobLogs, jobs map[string]
 			fmt.Fprintln(out, line)
 		}
 	}
+}
+
+// logSortKey splits a log path into its UTC start stamp ("<stamp>Z") and
+// the collision number of a same-millisecond file ("<stamp>Z-2.log" is 2,
+// the plain file is 0), so files sort by start, then by creation.
+func logSortKey(p string) (string, int) {
+	name := strings.TrimSuffix(filepath.Base(p), ".log")
+	stamp, rest, _ := strings.Cut(name, "Z")
+	n, _ := strconv.Atoi(strings.TrimPrefix(rest, "-"))
+	return stamp, n
 }
 
 // streamLogFile streams one run log to out and appends the

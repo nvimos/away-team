@@ -88,7 +88,8 @@ With none it prints "no jobs in this folder" (exit 0).
                      by last_run_log. A -N before the id, several
                      -N, or -N with -l/-v/-r is a usage error
                      (exit 2).
-  -l, --list         list the retained log files, newest first, one
+  -l, --list         list the retained log files, oldest start first
+                     across all jobs (newest last), one
                      line per file as "<id>  <timestamp>  <age>  <bytes>
                      <dir-basename>  <target>  <path>", with the log
                      path last (home shown as ~). The timestamp is the
