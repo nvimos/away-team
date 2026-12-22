@@ -1,5 +1,6 @@
 .archive/
 doc-wip/
+.prompts/
 # Ignore build binaries (Project Director, 2026-12-15);
 # history rewrite to remove committed binaries is TASK-344.
 *.exe
