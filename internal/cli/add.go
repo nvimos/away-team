@@ -207,7 +207,7 @@ func runAdd(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			return ExitRejected
 		}
 	}
-	fmt.Fprintf(out, "accepted %s (%s)\n", pathutil.ToReport(stored.Dir), stored.Target)
+	fmt.Fprintf(out, "accepted %s (%s)\n", pathutil.ToReport(stored.Shown()), stored.Target)
 	fmt.Fprintln(out, stored.ID)
 	return ExitOK
 }
@@ -265,6 +265,10 @@ func admit(ctx context.Context, st *store.Store, cfg Config, a *addArgs, errw io
 	if nfolder, err := pathutil.Normalize(folder); err == nil {
 		folder = nfolder
 	}
+	// Links are resolved once, here: the job, its id, its lock and make's
+	// working directory use the real folder; messages show the user's path.
+	j.ShownDir = folder
+	folder = pathutil.Resolve(folder)
 	j.Dir = folder
 
 	// Long paths WARN, never reject (owner rule / spec section 4.3 step
@@ -493,7 +497,7 @@ func activeResume(st *store.Store, folder string) (job.Job, bool, error) {
 		return job.Job{}, false, err
 	}
 	for _, cur := range jobs {
-		if cur.Target == "away-resume" && pathutil.EqualFold(cur.Dir, folder) && !cur.State.Terminal() {
+		if cur.Target == "away-resume" && store.InDir(cur, folder) && !cur.State.Terminal() {
 			return cur, true, nil
 		}
 	}

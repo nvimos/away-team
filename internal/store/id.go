@@ -53,6 +53,20 @@ func foldDir(dir string) (string, error) {
 	return pathutil.Fold(n), nil
 }
 
+// InDir reports whether j's folder is dir, also when the two came by
+// different links. A record with ShownDir already holds the real folder; an
+// older one is resolved here.
+func InDir(j job.Job, dir string) bool {
+	if pathutil.EqualFold(j.Dir, dir) {
+		return true
+	}
+	have := j.Dir
+	if j.ShownDir == "" {
+		have = pathutil.Resolve(have)
+	}
+	return pathutil.EqualFold(have, pathutil.Resolve(dir))
+}
+
 func canonicalVars(vars map[string]string) string {
 	if len(vars) == 0 {
 		return ""
@@ -109,11 +123,10 @@ func uniqueIDWithHash(hashHex func(string) string, existing []job.Job, dir, targ
 	// Same identity keeps its id (idempotent re-add), including a
 	// legacy 6-hex id stored before the short-id format.
 	for _, j := range existing {
-		exFolded, ferr := foldDir(j.Dir)
-		if ferr != nil {
-			exFolded = pathutil.Fold(j.Dir)
+		if j.Target != target || canonicalVars(j.Vars) != canonicalVars(vars) {
+			continue
 		}
-		if canonicalInput(exFolded, j.Target, j.Vars) == input {
+		if InDir(j, dir) {
 			return j.ID, nil
 		}
 	}

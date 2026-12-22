@@ -11,10 +11,13 @@ import (
 	"encoding/hex"
 	"path/filepath"
 	"strings"
+
+	"away/internal/pathutil"
 )
 
-// Name returns the lock name for a job folder.
+// Name returns the lock name for a job folder: one name for one real
+// folder, whichever link leads there.
 func Name(dir string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(dir))))
+	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(pathutil.Resolve(dir)))))
 	return "run-" + hex.EncodeToString(sum[:6])
 }

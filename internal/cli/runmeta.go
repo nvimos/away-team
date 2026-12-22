@@ -24,7 +24,7 @@ func runMetaFor(jobID string, f runlogs.File, jobs map[string]job.Job) runMeta {
 	var dir, target string
 	var vars map[string]string
 	if j, ok := jobs[jobID]; ok {
-		dir, target, vars = j.Dir, j.Target, j.Vars
+		dir, target, vars = j.Shown(), j.Target, j.Vars
 	} else if f.Path != "" {
 		if h, err := runlogs.ReadHeader(f.Path); err == nil {
 			dir, target, vars = h.Dir, h.Target, h.Vars
@@ -32,6 +32,9 @@ func runMetaFor(jobID string, f runlogs.File, jobs map[string]job.Job) runMeta {
 	}
 	if dir != "" {
 		m.dirKey = dir
+		if j, ok := jobs[jobID]; ok {
+			m.dirKey = j.Dir // one colour per real folder, as in away list
+		}
 		if b := filepath.Base(filepath.Clean(dir)); b != "" && b != "." && b != string(filepath.Separator) {
 			m.base = b
 		}
