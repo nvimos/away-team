@@ -9,17 +9,21 @@ import (
 	"away/internal/runlogs"
 )
 
-func TestFooterExit(t *testing.T) {
+func TestParseFooter(t *testing.T) {
 	t.Parallel()
-	cases := []struct{ name, text, want string }{
-		{"footer", "body\n# {\"end\":\"x\",\"exit\":2}\n", "2"},
-		{"no footer", "body\nstill going\n", "-"},
-		{"empty", "", "-"},
-		{"bad json", "# {nope\n", "-"},
+	cases := []struct {
+		name, text string
+		exit       int
+		ok         bool
+	}{
+		{"footer", "body\n# {\"end\":\"x\",\"exit\":2}\n", 2, true},
+		{"no footer", "body\nstill going\n", 0, false},
+		{"empty", "", 0, false},
+		{"bad json", "# {nope\n", 0, false},
 	}
 	for _, c := range cases {
-		if got := footerExit(c.text); got != c.want {
-			t.Errorf("%s: footerExit = %q, want %q", c.name, got, c.want)
+		if got, ok := parseFooter(c.text); ok != c.ok || ok && got.Exit != c.exit {
+			t.Errorf("%s: parseFooter = %+v, %v", c.name, got, ok)
 		}
 	}
 }

@@ -50,6 +50,36 @@ func TestInfoLatestRows(t *testing.T) {
 	}
 }
 
+// Totals add up a job's runs; runs and jobs without a usage are left out.
+func TestInfoUsageTotals(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	foot := func(use string) string { return `# {"end":"x","exit":0` + use + "}\n" }
+	writeRunLog(t, state, "aa", "20261214T100000.000Z.log", foot(`,"usage":{"in":1000,"out":20,"cost":0.25}`))
+	writeRunLog(t, state, "aa", "20261214T110000.000Z.log", foot(`,"usage":{"in":500,"out":5}`))
+	writeRunLog(t, state, "aa", "20261214T120000.000Z.log", foot(""))
+	writeRunLog(t, state, "bb", "20261214T120000.000Z.log", foot(""))
+	groups, err := runlogs.List(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	printUsageTotals(&out, groups)
+	want := `
+agent use per job (kept logs):
+id  runs  tokens in  tokens out  cost $
+aa     2       1500          25  0.2500
+`
+	if out.String() != want {
+		t.Errorf("got:%s\nwant:%s", out.String(), want)
+	}
+	out.Reset()
+	printUsageTotals(&out, groups[1:])
+	if out.Len() != 0 {
+		t.Errorf("no usage must print nothing, got %q", out.String())
+	}
+}
+
 // printInfoRows aligns columns and prints "-" for removed jobs and empty sections.
 func TestInfoPrintRows(t *testing.T) {
 	t.Parallel()
