@@ -33,3 +33,6 @@ func classifyAlive(pid int, _ int64) AliveState {
 }
 
 func ancestorsOf(int) map[int]int64 { return map[int]int64{} }
+
+// processes is not built here: away ps then shows the run process alone.
+func processes() ([]Process, bool) { return nil, false }

@@ -173,19 +173,10 @@ type processEntry32W struct {
 // the caller, never by pid alone).
 func ancestorsOf(pid int) map[int]int64 {
 	out := map[int]int64{}
-	snap, _, _ := procCreateToolhelp32Snap.Call(uintptr(th32csSnapProcess), 0)
-	if snap == 0 || snap == uintptr(^uintptr(0)) {
-		return out
-	}
-	defer syscall.CloseHandle(syscall.Handle(snap))
 	parents := map[int]int{}
-	var ent processEntry32W
-	ent.Size = uint32(unsafe.Sizeof(ent))
-	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&ent)))
-	for r != 0 {
-		parents[int(ent.ProcessID)] = int(ent.ParentProcessID)
-		ent.Size = uint32(unsafe.Sizeof(ent))
-		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&ent)))
+	procs, _ := processes()
+	for _, p := range procs {
+		parents[p.PID] = p.PPID
 	}
 	seen := map[int]bool{pid: true}
 	cur := pid
@@ -199,4 +190,24 @@ func ancestorsOf(pid int) map[int]int64 {
 		cur = ppid
 	}
 	return out
+}
+
+// processes snapshots every process on the machine (Toolhelp32).
+func processes() ([]Process, bool) {
+	snap, _, _ := procCreateToolhelp32Snap.Call(uintptr(th32csSnapProcess), 0)
+	if snap == 0 || snap == uintptr(^uintptr(0)) {
+		return nil, false
+	}
+	defer syscall.CloseHandle(syscall.Handle(snap))
+	var out []Process
+	var ent processEntry32W
+	ent.Size = uint32(unsafe.Sizeof(ent))
+	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&ent)))
+	for r != 0 {
+		out = append(out, Process{PID: int(ent.ProcessID), PPID: int(ent.ParentProcessID),
+			Name: syscall.UTF16ToString(ent.ExeFile[:])})
+		ent.Size = uint32(unsafe.Sizeof(ent))
+		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&ent)))
+	}
+	return out, true
 }

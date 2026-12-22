@@ -63,6 +63,7 @@ var completionFlags = map[string][]string{
 	"run":        {"--wait"},
 	"runs":       {},
 	"info":       {},
+	"ps":         {"-k"},
 }
 
 // listStates are the filter words `away list` accepts (section 3; the

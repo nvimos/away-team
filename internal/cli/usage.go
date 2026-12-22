@@ -38,6 +38,18 @@ An empty section prints -. A nonzero task last result is explained when the
 code is in away's code table (e.g. 0x80070002: file not found).
 Colours follow away logs -l; none on a non-TTY or with NO_COLOR.
 `,
+	"ps": `away ps [-k]
+
+The running jobs and the processes each run started, oldest run first:
+  id  dir  target  pid  ppid  process
+A process is indented under its parent; the first one is the away process
+that runs the job. Nothing running: no output, exit 0. away ps itself and
+the processes it was started from are never listed.
+  -k   print only kill commands, one per process and line:
+       taskkill /T /F /PID <pid> on Windows, kill <pid> elsewhere.
+       away runs none of them; away stop <id> ends a run gracefully.
+On Linux and macOS only the run process is shown, not its children.
+`,
 	"runs": `away runs [.]
 
 Lists the runs away has executed, one line per retained run log,
