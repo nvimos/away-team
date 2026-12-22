@@ -20,6 +20,11 @@ func seedJobs(t *testing.T) (*store.Store, string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := &store.Store{Dir: dir}
+	for _, name := range []string{"a", "b", "c"} { // a job is added for a folder that exists
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	jA, _, err := st.Add(job.Job{Dir: filepath.Join(dir, "a"), Target: "all", State: job.StateActive})
 	if err != nil {
 		t.Fatal(err)

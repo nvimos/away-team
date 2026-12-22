@@ -710,3 +710,8 @@ is not counted by `make away-remaining`.
   Done when: backlog TASK-387 is Done, tested and committed.
   QUESTION FOR PROJECT DIRECTOR: which agent-restriction option(s): named opencode agent, separate agent config file, per-job clone with git hooks, or separate Windows user (proposal recommends 1 or 2 plus 3)?
 
+
+- [x] away: four tests fail on GitHub, where the temp path is a short name (ac: 2/3). TASK-433.
+  Done when: the four tests pass with a short temp path, and the test workflow is green.
+  Done 2026-12-22: test files only; `go test ./...` passes with a normal temp path,
+  and `internal/cli` also with an 8.3 one.

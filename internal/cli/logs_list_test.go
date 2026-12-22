@@ -36,7 +36,7 @@ func TestListJobIDColoredLikeDir(t *testing.T) {
 	}
 	home, _ := os.UserHomeDir()
 	wantID := "id: " + colorizeDir(colorTruecolor, j.Dir, j.ID) + "\n"
-	wantDir := "dir: " + tildeDir(j.Dir, home) + " target: all"
+	wantDir := "dir: " + tildeDir(j.Shown(), home) + " target: all"
 	if !strings.Contains(out, wantID) {
 		t.Fatalf("job id not coloured with the dir colour:\n%q\nwant %q", out, wantID)
 	}
@@ -66,10 +66,10 @@ func TestLogsListingColumnsColorAndStderr(t *testing.T) {
 	forceListColor(t, colorTruecolor)
 	lineByID := map[string][]logLine{
 		jA.ID: {
-			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000001.000Z.log")},
-			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: dirA, path: logPath(t, state, jA.ID, "20261213T000002.000Z.log")},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "1", base: "nvimos-away-team", target: "all", key: jA.Dir, path: logPath(t, state, jA.ID, "20261213T000001.000Z.log")},
+			{id: jA.ID, stamp: "2026-12-13-0000", bytes: "2", base: "nvimos-away-team", target: "all", key: jA.Dir, path: logPath(t, state, jA.ID, "20261213T000002.000Z.log")},
 		},
-		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: dirB, path: logPath(t, state, jB.ID, "20261213T000001.000Z.log")}},
+		jB.ID:     {{id: jB.ID, stamp: "2026-12-13-0000", bytes: "3", base: "moo", target: "deploy", key: jB.Dir, path: logPath(t, state, jB.ID, "20261213T000001.000Z.log")}},
 		"orphan0": {{id: "orphan0", stamp: "2026-12-13-0000", bytes: "4", base: "-", target: "-", key: "orphan0", path: logPath(t, state, "orphan0", "20261213T000001.000Z.log")}},
 	}
 	ids := []string{jA.ID, jB.ID, "orphan0"}

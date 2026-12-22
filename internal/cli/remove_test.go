@@ -354,12 +354,12 @@ func TestRemoveDotRemovesFolderJobs(t *testing.T) {
 		{Dir: sub, Target: "all", State: job.StateCancelled},
 		{Dir: other, Target: "all", State: job.StateFailed},
 	} {
+		if err := os.MkdirAll(j.Dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if _, _, err := st.Add(j); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.MkdirAll(here, 0o755); err != nil {
-		t.Fatal(err)
 	}
 	chdir(t, here)
 
@@ -375,7 +375,7 @@ func TestRemoveDotRemovesFolderJobs(t *testing.T) {
 		t.Fatalf("remove . left %d jobs, want 2 (subfolder + other folder): %+v", len(left), left)
 	}
 	for _, j := range left {
-		if j.Dir != sub && j.Dir != other {
+		if j.Shown() != sub && j.Shown() != other {
 			t.Errorf("remove . kept a current-folder job: %+v", j)
 		}
 	}
