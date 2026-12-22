@@ -154,6 +154,7 @@ func cancelByDirTarget(cfg Config, out, errw io.Writer, dir, target string) int 
 		fmt.Fprintf(errw, "away cancel: %v\n", err)
 		return ExitUsage
 	}
+	folder = pathutil.Resolve(folder)
 	for _, j := range jobs {
 		if j.Target == target && store.InDir(j, folder) {
 			return cancelByID(cfg, out, errw, j.ID)

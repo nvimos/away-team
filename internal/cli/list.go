@@ -71,6 +71,7 @@ func tildeDir(dir, home string) string {
 // compared as Windows paths. The result is never nil, so --json prints [].
 func jobsInDir(jobs []job.Job, dir string) []job.Job {
 	here := []job.Job{}
+	dir = pathutil.Resolve(dir)
 	for _, j := range jobs {
 		if store.InDir(j, dir) {
 			here = append(here, j)
