@@ -33,6 +33,7 @@ import (
 	"away/internal/power"
 	"away/internal/terminate"
 	"away/internal/toolpaths"
+	"away/internal/usage"
 )
 
 // awakener holds the stay-awake state for one run (away-spec.md section 7.4,
@@ -136,6 +137,8 @@ type RunResult struct {
 	Remaining string
 	// Count is the parsed count from the last status line, nil when absent.
 	Count *int
+	// Usage sums the "agent usage:" lines (TASK-386), nil when there are none.
+	Usage *usage.Usage
 	// Tail holds the last 10 output lines (combined stdout+stderr).
 	Tail []string
 	// Duration is the wall-clock time of the run.
@@ -458,6 +461,7 @@ func Run(ctx context.Context, opts Options) (RunResult, error) {
 		res.Remaining = rem
 		res.Count = cnt
 	}
+	res.Usage = capture.used()
 	res.Tail = tailLines(output, 10)
 
 	if haveKO && ko.attempted && !ko.killed && ko.err != nil {

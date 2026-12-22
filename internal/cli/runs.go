@@ -235,17 +235,26 @@ func colPad(s string, w int) string {
 	return strings.Repeat(" ", w-len(s))
 }
 
-// runExit reads the log's final line and returns the footer's exit
-// code, or "-" when there is no footer or the file is unreadable.
+// runExit returns the footer's exit code, or "-" when the log has no
+// footer or cannot be read.
 func runExit(path string) string {
+	o, ok := readFooter(path)
+	if !ok {
+		return "-"
+	}
+	return strconv.Itoa(o.Exit)
+}
+
+// readFooter reads the log's final line; ok is false when it is no footer.
+func readFooter(path string) (o runlogs.Outcome, ok bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "-"
+		return o, false
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return "-"
+		return o, false
 	}
 	const tail = 4096
 	off := fi.Size() - tail
@@ -254,25 +263,18 @@ func runExit(path string) string {
 	}
 	buf := make([]byte, fi.Size()-off)
 	if _, err := f.ReadAt(buf, off); err != nil && err != io.EOF {
-		return "-"
+		return o, false
 	}
-	return footerExit(string(buf))
+	return parseFooter(string(buf))
 }
 
-// footerExit extracts the exit code from text whose final line is a
-// run-log footer; "-" otherwise.
-func footerExit(text string) string {
+// parseFooter reads the footer that is the text's final line.
+func parseFooter(text string) (o runlogs.Outcome, ok bool) {
 	text = strings.TrimRight(text, "\r\n \t")
-	last := text
-	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
-		last = text[i+1:]
-	}
+	last := text[strings.LastIndexByte(text, '\n')+1:]
 	if !hasFooterLine(last) {
-		return "-"
+		return o, false
 	}
-	var o runlogs.Outcome
-	if json.Unmarshal([]byte(strings.TrimSpace(last)[2:]), &o) != nil {
-		return "-"
-	}
-	return strconv.Itoa(o.Exit)
+	err := json.Unmarshal([]byte(strings.TrimSpace(last)[2:]), &o)
+	return o, err == nil
 }

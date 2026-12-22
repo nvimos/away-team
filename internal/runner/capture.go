@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"away/internal/usage"
 )
 
 // maxCapturedBytes bounds the combined output retained in memory per run
@@ -29,6 +31,7 @@ type boundedCapture struct {
 	remaining string
 	count     *int
 	hasStatus bool
+	usage     *usage.Usage
 }
 
 func newBoundedCapture() *boundedCapture {
@@ -77,6 +80,7 @@ func (c *boundedCapture) finishLine() {
 		if rem, cnt, ok := parseStatusLine(string(c.line)); ok {
 			c.remaining, c.count, c.hasStatus = rem, cnt, true
 		}
+		c.usage = usage.Add(c.usage, parseUsage(c.line))
 	}
 	c.line = c.line[:0]
 	c.lineOverflow = false
@@ -97,6 +101,24 @@ func (c *boundedCapture) snapshot() (output string, remaining string, count *int
 		}
 	}
 	return output, remaining, count, hasStatus
+}
+
+// used returns the sum of the usage lines, an unterminated last one too;
+// nil when the run printed none.
+func (c *boundedCapture) used() *usage.Usage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lineOverflow {
+		return c.usage
+	}
+	return usage.Add(c.usage, parseUsage(c.line))
+}
+
+func parseUsage(line []byte) *usage.Usage {
+	if u, ok := usage.Parse(string(line)); ok {
+		return &u
+	}
+	return nil
 }
 
 // parseStatusLine applies the D1 status-line rule to one line: it returns

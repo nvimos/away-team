@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"away/internal/errcode"
 	"away/internal/job"
 	"away/internal/runlogs"
+	"away/internal/usage"
 )
 
 const infoUsage = "away info"
@@ -63,6 +65,8 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	now := cfgNow(cfg)
 	printInfoRows(out, level, false, perJobRows(groups, jobs, exitOf, now))
 
+	printUsageTotals(out, groups)
+
 	fmt.Fprintln(out, "\nrunner:")
 	printInfoRunner(out, cfg, dir)
 
@@ -70,6 +74,43 @@ func runInfo(cfg Config, out, errw io.Writer, argv []string) int {
 	printInfoRows(out, level, true, latestRows(groups, jobs, exitOf, now))
 	printDriftWarnings(out, drift)
 	return ExitOK
+}
+
+// printUsageTotals prints what each job's agents spent, summed over the
+// run logs still kept; nothing when no run reported any (TASK-386).
+func printUsageTotals(out io.Writer, groups []runlogs.JobLogs) {
+	rows := [][]string{{"id", "runs", "tokens in", "tokens out", "cost $"}}
+	for _, g := range groups {
+		var sum *usage.Usage
+		runs := 0
+		for _, f := range g.Files {
+			if o, ok := readFooter(f.Path); ok && o.Usage != nil {
+				sum = usage.Add(sum, o.Usage)
+				runs++
+			}
+		}
+		if sum != nil {
+			rows = append(rows, []string{g.JobID, strconv.Itoa(runs), strconv.FormatInt(sum.In, 10),
+				strconv.FormatInt(sum.Out, 10), fmt.Sprintf("%.4f", sum.Cost)})
+		}
+	}
+	if len(rows) == 1 {
+		return
+	}
+	fmt.Fprintln(out, "\nagent use per job (kept logs):")
+	w := make([]int, len(rows[0]))
+	for _, r := range rows {
+		for i, c := range r {
+			w[i] = max(w[i], len(c))
+		}
+	}
+	for _, r := range rows {
+		line := r[0] + colPad(r[0], w[0])
+		for i, c := range r[1:] {
+			line += "  " + colPad(c, w[i+1]) + c
+		}
+		fmt.Fprintln(out, line)
+	}
 }
 
 // infoRow is one runRow line (runCells column order) followed by
