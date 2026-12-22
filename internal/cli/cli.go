@@ -34,6 +34,7 @@ import (
 	"away/internal/power"
 	"away/internal/runner"
 	"away/internal/store"
+	"away/internal/terminate"
 )
 
 // Exit codes (away-spec.md section 3).
@@ -51,7 +52,7 @@ var subcommands = map[string]bool{
 	"add": true, "list": true, "jobs": true, "status": true, "enable": true,
 	"disable": true, "cancel": true, "resume": true, "reschedule": true, "prune": true,
 	"stop": true, "terminate": true, "logs": true, "tick-all": true, "remove": true,
-	"run": true, "runs": true, "info": true, "tail": true,
+	"run": true, "runs": true, "info": true, "tail": true, "ps": true,
 	"completion": true, "__complete": true, "contract": true,
 	"config": true, "targets": true,
 }
@@ -61,7 +62,7 @@ var subcommands = map[string]bool{
 // candidates and for `away help <prefix>` resolution. `help` sits with
 // the global synonyms at the end.
 var subcommandOrder = []string{
-	"add", "targets", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "tail", "runs", "info",
+	"add", "targets", "resume", "reschedule", "prune", "list", "jobs", "status", "logs", "tail", "runs", "info", "ps",
 	"run", "cancel", "remove", "stop", "terminate", "enable", "disable",
 	"tick-all", "help", "completion", "contract", "config",
 }
@@ -98,6 +99,8 @@ type Config struct {
 	// Now overrides the clock for the age column of runs, logs -l and
 	// info (tests). Nil means time.Now.
 	Now func() time.Time
+	// Processes overrides the process snapshot of `away ps` (tests).
+	Processes func() ([]terminate.Process, bool)
 	// WorkDir overrides the working directory add records as the job
 	// folder (scenario tests that must not chdir the process). Empty
 	// means os.Getwd.
@@ -236,6 +239,8 @@ func Main(cfg Config) int {
 		return runTail(ctx, cfg, out, errw, rest)
 	case "runs":
 		return runRuns(cfg, out, errw, rest)
+	case "ps":
+		return runPs(cfg, out, errw, rest)
 	case "info":
 		return runInfo(cfg, out, errw, rest)
 	case "enable":

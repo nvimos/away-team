@@ -119,3 +119,6 @@ func ancestorsOf(pid int) map[int]int64 {
 	}
 	return out
 }
+
+// processes is not built here: away ps then shows the run process alone.
+func processes() ([]Process, bool) { return nil, false }
