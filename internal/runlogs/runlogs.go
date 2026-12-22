@@ -23,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"away/internal/usage"
 )
 
 // Tunables. MaxFilesPerJob caps how many log files one job keeps (owner
@@ -72,6 +74,8 @@ type Outcome struct {
 	Error      string `json:"error,omitempty"`
 	Aborted    string `json:"aborted,omitempty"` // deliberate-stop cause (TASK-317); omitted otherwise
 	BytesCut   int64  `json:"bytes_cut"`
+
+	Usage *usage.Usage `json:"usage,omitempty"` // what the run's agents spent (TASK-386)
 }
 
 // StartOpts carries the injected seams (tests): Now for the file name and

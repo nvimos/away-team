@@ -64,3 +64,20 @@ func TestBoundedCaptureLines(t *testing.T) {
 		t.Fatalf("small snapshot = %q/%v, want verbatim/no-status", out3, ok3)
 	}
 }
+
+// Usage lines add up over the whole output, the unterminated last one too.
+func TestCaptureSumsUsageLines(t *testing.T) {
+	t.Parallel()
+	c := newBoundedCapture()
+	if c.used() != nil {
+		t.Error("no usage line: want nil")
+	}
+	for _, s := range []string{"agent usage: in=100 out", "=20 cost=0.5\r\n", "remaining work = yes\n", "agent usage: in=1 out=2"} {
+		if _, err := c.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if u := c.used(); u == nil || u.In != 101 || u.Out != 22 || u.Cost != 0.5 {
+		t.Errorf("usage = %+v", u)
+	}
+}

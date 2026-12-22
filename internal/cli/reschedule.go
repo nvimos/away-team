@@ -10,6 +10,7 @@ import (
 	"away/internal/args"
 	"away/internal/job"
 	"away/internal/pathutil"
+	"away/internal/store"
 )
 
 const rescheduleUsage = "away reschedule <id> --vars '<k=v ...>'"
@@ -89,7 +90,7 @@ func runReschedule(cfg Config, out, errw io.Writer, argv []string) int {
 				if k == i || cur[k].Target != cur[i].Target {
 					continue
 				}
-				if pathutil.Fold(cur[k].Dir) == pathutil.Fold(cur[i].Dir) &&
+				if store.InDir(cur[k], pathutil.Resolve(cur[i].Dir)) &&
 					maps.Equal(cur[k].Vars, vars) {
 					return nil, fmt.Errorf("job %s already has the same folder, target and vars", cur[k].ID)
 				}

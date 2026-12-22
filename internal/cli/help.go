@@ -121,6 +121,8 @@ var helpSections = []helpSection{
   away tail [<id>|.]                follow the latest run log (details: away tail --help)
   away runs [.]                     recent runs with exit code (details: away runs --help)
   away info                         one-screen overview (details: away info --help)
+  away ps                           running jobs and their processes (details: away ps --help)
+               -k                     print kill commands instead
 `,
 		notes: `      . = only the jobs of the current folder. The home folder shows as ~.
       For logs, one folder job shows its log; several show the grouped
@@ -139,9 +141,10 @@ var helpSections = []helpSection{
     -t         table: state, id, dir, target, vars; one row per job
   status       job counts and the state of the scheduled task
   info         runs per job, runner, recent runs
+  ps           the process tree of each running job; -k prints kill commands
 
 `,
-		detailed: []string{"logs", "tail", "runs", "info"},
+		detailed: []string{"logs", "tail", "runs", "info", "ps"},
 	},
 	{
 		name: "control", title: "Controlling runs", from: helpBasic,

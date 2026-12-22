@@ -105,6 +105,7 @@ Moved to `progress.md` §4 (single ledger). This section intentionally left empt
 | PR-bare-targets-fix (TASK-340) | merged into main as `97874b8` (was `63c7884`) | **merged** — harden ruleTargets, includes walker, TargetKnobs fixes, bare listing uses CheckTarget, spec §152, tests; build ok, no tests/vet per pause; worktree/branch removed | paths clean in main |
 | PR-logs-list-ids (TASK-345) | merged into main as `a25f619` (was `3c1a240`) | **merged** — log lines with id/timestamp/bytes/dir-basename/target, matching colours, logs root on stderr; `-v` all logs oldest->newest, `-r` reverse; spec/help/completion/tests; installed `v1.0.0-dev-ga25f619`; worktree/branch removed | paths clean in main |
 | PR-runs, PR-list-table, PR-info, PR-cmd-help, PR-run-dot, PR-run-meta, PR-runs-align, PR-runs-layout (2026-12-15) | merged `d4c55ac` .. `e601ce5` | **merged** — away runs/info, list -t, `.` selectors, run tables; build only, no tests/vet/review per PD; installed `v1.0.0-dev-ge601ce5`; branches removed (runs-layout folder still busy) | paths clean in main |
+| PR-ps (TASK-395), PR-resolved-folders (TASK-380), PR-run-usage (TASK-386) (2026-12-22) | joined in `PR-release26-away` | **merged** — `away ps [-k]`, one identity per real folder, agent token use per run and job; reviewed through OpenCode, `go vet` and `go test ./...` green on the joined branch; not installed | paths clean in main |
 
 `PR-blow-review` (worktree `../nvimos-away-team.ws/blow-review`) is in progress in
 another session (Project Director, 2026-12-15); that session owns its rebase and merge.

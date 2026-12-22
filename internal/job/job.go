@@ -37,8 +37,9 @@ func (s State) Terminal() bool {
 // Timestamps are pointers: nil means "never" (omitempty is a no-op on time.Time).
 // Times are stored and serialized in UTC; display converts to local.
 type Job struct {
-	ID       string            `json:"id"`  // >= 6 hex chars of SHA-256 over dir + "\n" + target + "\n" + sortedVars
-	Dir      string            `json:"dir"` // absolute, cleaned, native Windows path
+	ID       string            `json:"id"`                  // >= 6 hex chars of SHA-256 over dir + "\n" + target + "\n" + sortedVars
+	Dir      string            `json:"dir"`                 // absolute, cleaned, native Windows path; links resolved (TASK-380)
+	ShownDir string            `json:"shown_dir,omitempty"` // the path the user came by, for display; empty in older records
 	Target   string            `json:"target"`
 	Vars     map[string]string `json:"vars"` // normalized spelling, sorted by name at serialization
 	UI       bool              `json:"ui"`
@@ -74,6 +75,14 @@ type Job struct {
 	Reason     string `json:"reason,omitempty"`       // rejection / block reason
 	EnvRef     string `json:"env_ref,omitempty"`      // sidecar env capture (PATH, resolved make)
 	LastRunLog string `json:"last_run_log,omitempty"` // path of the capped per-run output log
+}
+
+// Shown is the folder as the user wrote it.
+func (j Job) Shown() string {
+	if j.ShownDir != "" {
+		return j.ShownDir
+	}
+	return j.Dir
 }
 
 // KV is one structured log field.

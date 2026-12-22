@@ -123,7 +123,8 @@ run_id := $(shell date -u +%Y%m%dT%H%M%SZ)
 sim = doc-wip/away-runs/$(run_id).sim.md
 prompt = You are $(model); effort $(effort). Run id: $(run_id). $$(cat away-prompt.md) ===== SIMULATION by another model ($(sim)) ===== $$(cat $(sim) 2>/dev/null || echo none)
 
-cmd_opencode = opencode run -m "$(model)" "$(prompt)"
+# agentlog makes the JSON events readable and prints the usage line away records
+cmd_opencode = opencode run --format json -m "$(model)" "$(prompt)" | go run ./tool/agentlog
 # cmd_vibe = vibe -p "$(prompt)" --trust
 
 # loud guard: a typo'd agent= (empty cmd_ expansion) must error at

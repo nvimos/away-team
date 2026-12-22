@@ -801,6 +801,7 @@ func runOne(ctx context.Context, opts Options, run RunFunc, j job.Job, infra map
 			Remaining:  res.Remaining,
 			Error:      errMsg,
 			Aborted:    abortCause,
+			Usage:      res.Usage,
 		}); err != nil {
 			opts.warnf(fmt.Sprintf("run log for %s could not be finished: %v", j.ID, err))
 		}

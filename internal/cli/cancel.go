@@ -149,13 +149,14 @@ func cancelByDirTarget(cfg Config, out, errw io.Writer, dir, target string) int 
 		fmt.Fprintf(errw, "away cancel: %v\n", err)
 		return ExitRejected
 	}
-	fold, err := resolveFoldDir(dir)
+	folder, err := userDir(dir)
 	if err != nil {
 		fmt.Fprintf(errw, "away cancel: %v\n", err)
 		return ExitUsage
 	}
+	folder = pathutil.Resolve(folder)
 	for _, j := range jobs {
-		if pathutil.Fold(j.Dir) == fold && j.Target == target {
+		if j.Target == target && store.InDir(j, folder) {
 			return cancelByID(cfg, out, errw, j.ID)
 		}
 	}
@@ -163,22 +164,18 @@ func cancelByDirTarget(cfg Config, out, errw io.Writer, dir, target string) int 
 	return ExitRejected
 }
 
-// resolveFoldDir normalizes a user-supplied dir (relative resolves against
-// the working directory, like add) to its folded comparison form.
-func resolveFoldDir(dir string) (string, error) {
+// userDir normalizes a user-supplied dir; a relative one resolves against
+// the working directory, like add.
+func userDir(dir string) (string, error) {
 	n, err := pathutil.Normalize(dir)
 	if err == nil {
-		return pathutil.Fold(n), nil
+		return n, nil
 	}
 	cwd, cerr := os.Getwd()
 	if cerr != nil {
 		return "", err
 	}
-	n, err = pathutil.Normalize(filepath.Join(cwd, dir))
-	if err != nil {
-		return "", err
-	}
-	return pathutil.Fold(n), nil
+	return pathutil.Normalize(filepath.Join(cwd, dir))
 }
 
 func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, timeout time.Duration) int {
@@ -210,7 +207,7 @@ func cancelInteractive(ctx context.Context, cfg Config, out, errw io.Writer, tim
 		return ExitOK
 	}
 	for i, j := range list {
-		fmt.Fprintf(out, "%2d) %-8s %-40s %s\n", i+1, j.State, pathutil.ToReport(j.Dir), j.Target)
+		fmt.Fprintf(out, "%2d) %-8s %-40s %s\n", i+1, j.State, pathutil.ToReport(j.Shown()), j.Target)
 	}
 	fmt.Fprintf(out, "cancel which? (e.g. 1-4, 2,3 10-20; timeout %s) ", dur.Duration{Seconds: int64(timeout / time.Second)}.String())
 
@@ -444,7 +441,7 @@ func runPrune(cfg Config, out, errw io.Writer, argv []string) int {
 		return ExitOK
 	}
 	for _, j := range pruned {
-		fmt.Fprintf(out, "prune %s (%s, %s)\n", j.ID, j.State, pathutil.ToReport(j.Dir))
+		fmt.Fprintf(out, "prune %s (%s, %s)\n", j.ID, j.State, pathutil.ToReport(j.Shown()))
 	}
 	if dryRun {
 		fmt.Fprintf(out, "dry run: %d job(s) would be pruned\n", len(pruned))

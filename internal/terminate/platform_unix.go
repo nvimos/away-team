@@ -5,6 +5,7 @@ package terminate
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
@@ -118,4 +119,13 @@ func ancestorsOf(pid int) map[int]int64 {
 		cur = ppid
 	}
 	return out
+}
+
+// processes asks ps, which Linux and macOS both have.
+func processes() ([]Process, bool) {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,comm=").Output()
+	if err != nil {
+		return nil, false
+	}
+	return parsePs(string(out)), true
 }
