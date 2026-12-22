@@ -108,11 +108,32 @@ func TestPsRowsLeaveOutSelfAndAncestors(t *testing.T) {
 	}
 }
 
-func TestPsRowsWithoutDiscoveryShowTheRunProcess(t *testing.T) {
+// Without a process list only the run processes show, and -k offers
+// nothing: one of them could be the caller's own.
+func TestPsWithoutProcessList(t *testing.T) {
 	t.Parallel()
-	_, jobs := psJobs(t)
-	rows := psRows(jobs, nil, false, 1, noIdentity)
-	if len(rows) != 2 || rows[0].pid != 100 || rows[1].pid != 200 {
+	cfg, _ := psJobs(t)
+	cfg.Processes = func() ([]terminate.Process, bool) { return nil, false }
+	code, out, errw := mainArgs(cfg, "ps")
+	if code != ExitOK || errw == "" || strings.Count(out, "\n") != 3 || !strings.Contains(out, "100     0  -") {
+		t.Errorf("ps: exit %d, out %q, stderr %q", code, out, errw)
+	}
+	code, out, errw = mainArgs(cfg, "ps", "-k")
+	if code != ExitRejected || out != "" || errw == "" {
+		t.Errorf("ps -k: exit %d, out %q, stderr %q", code, out, errw)
+	}
+}
+
+// One supervisor can run several jobs: its processes show once.
+func TestPsSharedRunProcessShowsOnce(t *testing.T) {
+	t.Parallel()
+	cfg, jobs := psJobs(t)
+	late := jobs["late"]
+	late.RunPID = 100
+	jobs["late"] = late
+	procs, _ := cfg.Processes()
+	rows := psRows(jobs, procs, true, 1, noIdentity)
+	if len(rows) != 3 || rows[2].id != "early" {
 		t.Errorf("rows %+v", rows)
 	}
 }

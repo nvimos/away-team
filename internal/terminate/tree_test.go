@@ -48,3 +48,12 @@ func TestProcessesFindsThisProcess(t *testing.T) {
 	}
 	t.Error("this process is not in the snapshot")
 }
+
+func TestParsePs(t *testing.T) {
+	t.Parallel()
+	got := parsePs("    1     0 systemd\n  812     1 /Applications/My App/tool\nbad line here\n")
+	want := []Process{{1, 0, "systemd"}, {812, 1, "tool"}}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

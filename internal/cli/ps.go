@@ -44,7 +44,13 @@ func runPs(cfg Config, out, errw io.Writer, argv []string) int {
 		snapshot, identity = cfg.Processes, func(int) int64 { return 0 }
 	}
 	procs, known := snapshot()
-	if !known && runtime.GOOS == "windows" {
+	if !known {
+		// Without the list a run that away ps itself is part of cannot be
+		// told apart, so -k offers nothing.
+		if res.Bool("k") {
+			fmt.Fprintln(errw, "away ps: cannot read the process list")
+			return ExitRejected
+		}
 		fmt.Fprintln(errw, "away ps: cannot read the process list; only the run processes are shown")
 	}
 	rows := psRows(jobs, procs, known, os.Getpid(), identity)
