@@ -23,9 +23,10 @@ type Usage struct {
 
 var lineRe = regexp.MustCompile(`^agent usage: in=(\d+) out=(\d+)(?: cost=(\d+(?:\.\d+)?))?$`)
 
-// Parse reads one whole output line; ok is false for any other line.
+// Parse reads one whole output line; ok is false for any other line, an
+// indented one too (agentlog indents what an agent read).
 func Parse(line string) (u Usage, ok bool) {
-	m := lineRe.FindStringSubmatch(strings.TrimSpace(line))
+	m := lineRe.FindStringSubmatch(strings.TrimRight(line, "\r\n "))
 	if m == nil {
 		return Usage{}, false
 	}

@@ -9,6 +9,7 @@ func TestParse(t *testing.T) {
 		"agent usage: in=100 out=20\r":        {100, 20, 0},
 		"the agent usage: in=1 out=2":         nil,
 		"agent usage: in=1":                   nil,
+		"  agent usage: in=1 out=2":           nil,
 		"agent usage: in=1 out=2 cost=free":   nil,
 	} {
 		got, ok := Parse(line)

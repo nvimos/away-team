@@ -26,6 +26,7 @@ type event struct {
 			Status string `json:"status"`
 			Title  string `json:"title"`
 			Error  string `json:"error"`
+			Output string `json:"output"`
 			Input  struct {
 				Command  string `json:"command"`
 				FilePath string `json:"filePath"`
@@ -89,6 +90,10 @@ func writeEvent(out io.Writer, line string) *usage.Usage {
 	case "tool_use":
 		s := p.State
 		fmt.Fprintf(out, "[%s] %s %s\n", p.Tool, s.Status, cmp.Or(s.Error, s.Input.Command, s.Input.FilePath, s.Title))
+		// Indented, so a usage line in a file the agent reads is not counted.
+		if o := strings.TrimSpace(s.Output); o != "" {
+			fmt.Fprintln(out, "  "+strings.ReplaceAll(o, "\n", "\n  "))
+		}
 	case "step_finish":
 		t := p.Tokens
 		return &usage.Usage{In: t.Input + t.Cache.Read + t.Cache.Write, Out: t.Output + t.Reasoning, Cost: p.Cost}
