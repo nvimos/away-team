@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -72,8 +71,9 @@ func tildeDir(dir, home string) string {
 // compared as Windows paths. The result is never nil, so --json prints [].
 func jobsInDir(jobs []job.Job, dir string) []job.Job {
 	here := []job.Job{}
+	dir = pathutil.Resolve(dir)
 	for _, j := range jobs {
-		if pathutil.EqualFold(filepath.Clean(j.Dir), filepath.Clean(dir)) {
+		if store.InDir(j, dir) {
 			here = append(here, j)
 		}
 	}
@@ -421,7 +421,7 @@ func runList(cfg Config, out, errw io.Writer, argv []string) int {
 		for _, j := range group {
 			var b block
 			b.lines = append(b.lines, listKV{"id", colorizeDir(level, j.Dir, j.ID)})
-			head := tildeDir(j.Dir, home) +
+			head := tildeDir(j.Shown(), home) +
 				" target: " + j.Target + " vars: " + sortedVarString(j.Vars)
 			if j.UI {
 				head += " ui"
@@ -491,7 +491,7 @@ func printJobTable(out io.Writer, jobs []job.Job, filter string, here bool, home
 				continue
 			}
 			vars := sortedVarString(j.Vars) // "-" when none
-			rows = append(rows, row{[]string{g.name, j.ID, tildeDir(j.Dir, home), j.Target, vars}, j.Dir})
+			rows = append(rows, row{[]string{g.name, j.ID, tildeDir(j.Shown(), home), j.Target, vars}, j.Dir})
 		}
 	}
 	if len(rows) == 0 {

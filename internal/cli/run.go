@@ -76,7 +76,7 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 		plk, perr := probe.AcquireLock(lockName)
 		if perr != nil {
 			if errors.Is(perr, store.ErrLockBusy) {
-				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), holderPID(dir, lockName))
+				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Shown()), holderPID(dir, lockName))
 				return ExitRejected
 			}
 			fmt.Fprintf(errw, "away run: %v\n", perr)
@@ -99,7 +99,7 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			if !existing.Stale(time.Now()) {
 				busyPID := fmt.Sprint(existing.PID)
 				_ = plk.Release()
-				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), busyPID)
+				fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Shown()), busyPID)
 				return ExitRejected
 			}
 			_ = runlock.Remove(dir, lockName)
@@ -167,7 +167,7 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 	lk, err := guard.AcquireLock(lockName)
 	if err != nil {
 		if errors.Is(err, store.ErrLockBusy) {
-			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Dir), holderPID(dir, lockName))
+			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %s)\n", pathutil.ToReport(j.Shown()), holderPID(dir, lockName))
 			return ExitRejected
 		}
 		fmt.Fprintf(errw, "away run: %v\n", err)
@@ -181,7 +181,7 @@ func runRun(ctx context.Context, cfg Config, out, errw io.Writer, argv []string)
 			_ = runlock.Remove(dir, lockName)
 		default: // a background run is starting in this folder
 			_ = lk.Release()
-			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %d)\n", pathutil.ToReport(j.Dir), cl.PID)
+			fmt.Fprintf(errw, "away run: %s is busy, another run in this folder is active (pid %d)\n", pathutil.ToReport(j.Shown()), cl.PID)
 			return ExitRejected
 		}
 	}

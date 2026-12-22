@@ -184,7 +184,7 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	// marker with a dead or gone PID (crash residue) is removable.
 	for _, j := range jobs {
 		if j.RunningSince != nil && match(j) && st.PIDAlive(j.RunPID, 0) {
-			fmt.Fprintf(errw, "away remove: job %s is running (dir %s); cancel it first, then remove (a stale marker after a crash can be cleared with --running)\n", j.ID, pathutil.ToReport(j.Dir))
+			fmt.Fprintf(errw, "away remove: job %s is running (dir %s); cancel it first, then remove (a stale marker after a crash can be cleared with --running)\n", j.ID, pathutil.ToReport(j.Shown()))
 			return ExitUsage
 		}
 	}
@@ -200,7 +200,7 @@ func runRemove(cfg Config, out, errw io.Writer, argv []string) int {
 	perState := map[job.State]int{}
 	for _, j := range removed {
 		perState[j.State]++
-		fmt.Fprintf(out, "removed %s  dir=%s  target=%s\n", j.ID, pathutil.ToReport(j.Dir), j.Target)
+		fmt.Fprintf(out, "removed %s  dir=%s  target=%s\n", j.ID, pathutil.ToReport(j.Shown()), j.Target)
 	}
 	if len(removed) == 0 {
 		fmt.Fprintln(out, "removed 0")

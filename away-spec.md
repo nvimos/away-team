@@ -210,7 +210,8 @@ Units: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `mo` 
 ## 4. Admission: `away add`
 
 ### 4.1 Job identity
-- Normalized folder: absolute, cleaned path, case-folded.
+- Normalized folder: absolute, cleaned path, case-folded, with symlinks, junctions and `subst` drives followed to the real folder (TASK-380). A drive path that leads to a network share stays a drive path: cmd.exe cannot start in a `\\server\share` folder. A folder that cannot be resolved (gone, share offline) keeps its cleaned path.
+- The real folder is the job's `dir`: its id, its run lock and make's working directory. The path the user came by is stored as `shown_dir` and is what `list` and messages print. Records from before this keep their id; adding the job again fills in `shown_dir`.
 - Stored vars: user vars normalized to Makefile spelling, sorted by name. `DRY` is never stored.
 - Job id: first 2 base-36 alphanumeric characters (lower-case `0-9a-z`) of SHA-256 over `normalizedDir + "\n" + target + "\n" + sortedVars`. Extended by one character on collision. Existing legacy 6-hex ids stay valid and an identity already in the store keeps its id.
 

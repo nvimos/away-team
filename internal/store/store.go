@@ -587,7 +587,10 @@ func (s *Store) Add(j job.Job) (job.Job, bool, error) {
 	if err != nil {
 		return job.Job{}, false, fmt.Errorf("store: add: %w", err)
 	}
-	j.Dir = nd
+	if j.ShownDir == "" {
+		j.ShownDir = nd
+	}
+	j.Dir = pathutil.Resolve(nd)
 	if strings.TrimSpace(j.Target) == "" {
 		return job.Job{}, false, fmt.Errorf("store: add: empty target")
 	}
@@ -616,6 +619,10 @@ func (s *Store) Add(j job.Job) (job.Job, bool, error) {
 				cur[i].UI = j.UI
 				cur[i].MaxRun = j.MaxRun
 				cur[i].Checker = j.Checker
+				if cur[i].ShownDir == "" { // a record from before links were resolved
+					cur[i].ShownDir = cur[i].Dir
+					cur[i].Dir = j.Dir
+				}
 				if err := tx.Save(cur); err != nil {
 					return err
 				}
